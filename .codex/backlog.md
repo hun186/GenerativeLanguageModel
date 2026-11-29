@@ -163,3 +163,5 @@
 - [ ] #390 fresh integration gates; then #391 incremental and #392/#393. Do not merge duplicate #389; native phases and live acceptance pending.
 
 - [ ] #391 fresh gates; then #392 groups/#393 quality/#394 repair. Larger exact/approximate aggregate and physical pressure tests pending.
+
+- [ ] #392 fresh gates; #393/#394, #395 TLS fixture, #396 central design. CENTRAL-01 registry, IPC, auto-start, runtime adapters, dashboard, PKI/history.
