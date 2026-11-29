@@ -112,3 +112,94 @@ def test_central_registry_capacity_and_concurrent_registration():
         RunObservation(True, 1, 0, 0)
     with pytest.raises(ValueError):
         registry.publish("private/path", "a" * 32, RunObservation(0, 1, 0, 0), register=True)
+
+
+def test_central_singleton_real_cross_process_crash_recovery(tmp_path):
+    import sys
+    import subprocess
+    import os
+    import select
+    from czjLLM.job_manager.central_singleton import SingletonLease, LOCK_NAME
+    if sys.platform != "linux":
+        pytest.skip("Linux flock and runtime permissions")
+    runtime = tmp_path / "runtime"
+    child = subprocess.Popen(
+        [sys.executable, "-u", "-c",
+         "import sys,time; from czjLLM.job_manager.central_singleton import SingletonLease; "
+         "lease=SingletonLease.try_acquire(sys.argv[1]); "
+         "print('owned' if lease else 'busy',flush=True); time.sleep(60)", str(runtime)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert select.select([child.stdout], [], [], 10)[0], "child did not report readiness"
+        assert child.stdout.readline().strip() == "owned"
+        inode = (runtime / LOCK_NAME).stat().st_ino
+        assert SingletonLease.try_acquire(runtime) is None
+    finally:
+        child.kill()
+        child.communicate(timeout=10)
+    with SingletonLease.try_acquire(runtime):
+        assert SingletonLease.try_acquire(runtime) is None
+        assert (runtime / LOCK_NAME).stat().st_ino == inode
+        assert (runtime / LOCK_NAME).stat().st_mode & 0o077 == 0
+    assert (runtime / LOCK_NAME).exists()
+    lease = SingletonLease.try_acquire(runtime)
+    assert lease is not None
+    lease.close()
+    lease.close()
+
+
+def test_central_singleton_rejects_unsafe_runtime_and_lock_paths(tmp_path):
+    import sys
+    import os
+    from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavailable, LOCK_NAME
+    if sys.platform != "linux":
+        pytest.skip("Linux filesystem permissions")
+    directory = tmp_path / "runtime"
+    directory.mkdir(mode=0o700)
+    directory.chmod(0o755)
+    with pytest.raises(SingletonUnavailable):
+        SingletonLease.try_acquire(directory)
+    directory.chmod(0o700)
+    target = tmp_path / "target"
+    target.write_text("untouched", encoding="utf-8")
+    link = directory / LOCK_NAME
+    link.symlink_to(target)
+    with pytest.raises(SingletonUnavailable):
+        SingletonLease.try_acquire(directory)
+    assert target.read_text(encoding="utf-8") == "untouched"
+    link.unlink()
+    os.mkfifo(link, 0o600)
+    with pytest.raises(SingletonUnavailable):
+        SingletonLease.try_acquire(directory)
+    link.unlink()
+    link.write_text("", encoding="utf-8")
+    link.chmod(0o644)
+    with pytest.raises(SingletonUnavailable):
+        SingletonLease.try_acquire(directory)
+    link.chmod(0o600)
+    os.link(link, tmp_path / "hardlink")
+    with pytest.raises(SingletonUnavailable):
+        SingletonLease.try_acquire(directory)
+    alias = tmp_path / "alias"
+    alias.symlink_to(directory, target_is_directory=True)
+    with pytest.raises(SingletonUnavailable):
+        SingletonLease.try_acquire(alias)
+    with pytest.raises(SingletonUnavailable):
+        SingletonLease.try_acquire("relative")
+
+
+def test_central_singleton_simultaneous_contenders(tmp_path):
+    import sys
+    from concurrent.futures import ThreadPoolExecutor
+    from czjLLM.job_manager.central_singleton import SingletonLease
+    if sys.platform != "linux":
+        pytest.skip("Linux flock")
+    directory = tmp_path / "runtime"
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        leases = list(pool.map(lambda _: SingletonLease.try_acquire(directory), range(24)))
+    acquired = [lease for lease in leases if lease is not None]
+    try:
+        assert len(acquired) == 1
+    finally:
+        for lease in acquired:
+            lease.close()
