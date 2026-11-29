@@ -635,11 +635,11 @@ def test_real_mutual_tls_requires_operator_certificate(tmp_path):
     run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
         "-subj", "/CN=Test Operator CA", "-keyout", "ca.key", "-out", "ca.pem",
         "-addext", "basicConstraints=critical,CA:TRUE")
-    for name, extension in (("server", "subjectAltName=IP:127.0.0.1\\nextendedKeyUsage=serverAuth"),
+    for name, extension in (("server", "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth"),
                             ("client", "extendedKeyUsage=clientAuth")):
         run("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=" + name,
             "-keyout", name + ".key", "-out", name + ".csr")
-        (tmp_path / (name + ".ext")).write_text(extension + "\\n", encoding="ascii")
+        (tmp_path / (name + ".ext")).write_text(extension + "\n", encoding="ascii")
         run("x509", "-req", "-in", name + ".csr", "-CA", "ca.pem", "-CAkey", "ca.key",
             "-CAcreateserial", "-days", "2", "-out", name + ".pem", "-extfile", name + ".ext")
     key = tmp_path / "server.key"
