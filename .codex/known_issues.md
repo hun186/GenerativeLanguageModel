@@ -158,3 +158,7 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - WEB-05B2: no provider-native prefill/decode, no GPU inference, no physical long-context timing acceptance; coverage of all calls is not SSE success rate.
 
 - WEB-05C1: exact retained samples/sorting are bounded, not constant memory/time; >200k rows/512 MiB or group limit fail closed. Physical stress test and continuous-writer behavior remain unverified.
+
+- WEB-05D1: first 32 groups, aliases generation-scoped; physical measurements unverified. #395 TLS test escaped newline fixed separately; fresh gates pending.
+
+- CENTRAL-01: registry is volatile, capacity includes terminal entries, lost contact prevents idle close until reconciled. No cross-process auth, persisted tombstone or atomic shutdown/registration yet. Real Linux scheduler acceptance pending.

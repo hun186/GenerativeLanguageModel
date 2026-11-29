@@ -132,3 +132,7 @@
 - WEB-05B2 #390: #387 merged `ee29524` after CI 46114030025, scan 46114030027 and clean exact-head review. #390 reads accepted #388 SSE metadata into shared distributions, prior CI 45974649806/scan 45974649835 and review passed. Selected #390 over overlapping #389 because subsequent incremental/quality stack is based on #390. Fresh gates pending; physical timing unverified.
 
 - WEB-05C1 #391: #390 merged `98641a9` after CI 46120057133, scan 46120057141 and clean review. Incremental exact Audit aggregation with verified cursor, cache and bounded state. Previous CI 45980618463/scan 45980619710 and review passed. Fresh integration gates pending; physical large-run performance unverified.
+
+- #391 merged `97419af` after CI 46124131740, scan 46124131764, clean review. WEB-05D1 #392 grouped comparison prior CI 45993167051/scan 45993166949 and review passed; fresh gates pending. #395 TLS test newline corrected separately. CENTRAL-01 on-demand registry prioritized.
+
+- #392 merged `399274c` after CI 46247523224, scan 46247523200 and exact review. CENTRAL-01 #397 prior CI 46247658736/scan 46247658713 pass; review P1 requested context sync, addressed here; fresh gates pending. #395 default port/CA test fixes submitted.
