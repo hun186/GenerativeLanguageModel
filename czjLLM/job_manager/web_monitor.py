@@ -337,6 +337,14 @@ class _LocalHTTPServer(HTTPServer):
             raise
 
 
+def _allowed_authorities(address, port, tls):
+    names = [address] if tls else ["127.0.0.1", "localhost"]
+    hosts = [f"{name}:{port}" for name in names]
+    if port == (443 if tls else 80):
+        hosts.extend(names)
+    return hosts
+
+
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         # Do not log untrusted URL/header strings to GLM.
@@ -359,8 +367,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         port = self.server.server_port
         tls = self.server.tls_context is not None
-        hosts = ([f"{self.server.server_address[0]}:{port}"] if tls else
-                 [f"127.0.0.1:{port}", f"localhost:{port}"])
+        hosts = _allowed_authorities(self.server.server_address[0], port, tls)
         scheme = "https" if tls else "http"
         origins = [f"{scheme}://{host}" for host in hosts]
         # Duplicate security headers are rejected, not interpreted ambiguously.

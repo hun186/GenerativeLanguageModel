@@ -634,7 +634,8 @@ def test_real_mutual_tls_requires_operator_certificate(tmp_path):
 
     run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
         "-subj", "/CN=Test Operator CA", "-keyout", "ca.key", "-out", "ca.pem",
-        "-addext", "basicConstraints=critical,CA:TRUE")
+        "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign")
     for name, extension in (("server", "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth"),
                             ("client", "extendedKeyUsage=clientAuth")):
         run("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=" + name,
@@ -660,6 +661,7 @@ def test_real_mutual_tls_requires_operator_certificate(tmp_path):
             conn.close()
     try:
         context = ssl.create_default_context(cafile=str(tmp_path / "ca.pem"))
+        context.verify_flags |= ssl.VERIFY_X509_STRICT
         with pytest.raises((OSError, http.client.HTTPException)):
             request(context)
         context.load_cert_chain(str(tmp_path / "client.pem"), str(tmp_path / "client.key"))
@@ -675,3 +677,11 @@ def test_real_mutual_tls_requires_operator_certificate(tmp_path):
         assert request(context)[0] == 200
     finally:
         client.close()
+
+
+def test_default_port_authority_accepts_only_exact_canonical_host():
+    from czjLLM.job_manager.web_monitor import _allowed_authorities
+    assert _allowed_authorities("192.168.1.5", 443, True) == ["192.168.1.5:443", "192.168.1.5"]
+    assert _allowed_authorities("192.168.1.5", 9010, True) == ["192.168.1.5:9010"]
+    assert set(_allowed_authorities("127.0.0.1", 80, False)) == {
+        "127.0.0.1:80", "localhost:80", "127.0.0.1", "localhost"}
