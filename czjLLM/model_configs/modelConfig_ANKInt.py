@@ -32,13 +32,20 @@ models = [
     }),
     ("inkling-2-mini:latest", [16, 32, 64, 128], {
         64: {
-            "nProcess": 2,
             "workers_per_endpoint": 1,
             "max_concurrent_per_endpoint": 1,
+            "llm_read_timeout_sec": 900,
+            "llm_round_timeout_sec": 1200,
+            "llm_max_retries": 0,
+            "thinking_level": "low",
         },
         128: {
             "workers_per_endpoint": 1,
             "max_concurrent_per_endpoint": 1,
+            "llm_read_timeout_sec": 900,
+            "llm_round_timeout_sec": 1200,
+            "llm_max_retries": 0,
+            "thinking_level": "low",
         },
     }),
     ("gpt-oss:latest", [4, 8, 16, 32, 64, 128], {
