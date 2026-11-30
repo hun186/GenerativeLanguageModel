@@ -171,3 +171,5 @@
 - [ ] #398 fresh gates, then detached readiness candidate #400, authenticated registration IPC, producer adapter. Preserve operator config.
 
 - [ ] #400 P1 re-review and fresh CI; integrate after #398 accepted. CENTRAL-02C versioned bounded numeric registration protocol + authenticated Unix transport; then runtime client.
+
+- [ ] #401 packet tests/review, then actual singleton listener with serialized registration vs idle closure; producer adapter/reconnect, HTTP, persistent PKI.

@@ -259,7 +259,7 @@ def test_central_registration_packet_validation_and_no_mutation():
     run, gen = "1" * 32, "a" * 32
     packet = encode_registration(run, gen, RunObservation(0, 10, 0, 0), register=True)
     data = json.loads(packet)
-    invalid = [b"", b"not-json", b"\\xff", b"[" * 2048,
+    invalid = [b"", b"not-json", bytes([255]), b"[" * 2048,
                b"x" * (MAX_PACKET_BYTES + 1),
                packet.replace(b'"schema":1', b'"schema":1,"schema":1')]
     for changed in ({"schema": True}, {"schema": 2}, {"op": "cancel"},

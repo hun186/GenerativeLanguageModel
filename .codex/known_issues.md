@@ -166,3 +166,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - CENTRAL-02A same UID and trusted parent filesystem required, no fork while holding lease; actual daemon/IPC and scheduler acceptance pending.
 
 - Detached session cannot escape container/cgroup scheduler cleanup. Candidate has fixed lifetime and readiness only, not production monitor; no actual operator deployment acceptance. No credentials or raw payload.
+
+- CENTRAL-02C1 no durable replay protection, same-UID malicious processes outside trust; registry handler not integrated into listener. No real scheduler acceptance.
