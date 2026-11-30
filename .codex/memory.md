@@ -134,3 +134,5 @@
 - WEB-05C1 #391: #390 merged `98641a9` after CI 46120057133, scan 46120057141 and clean review. Incremental exact Audit aggregation with verified cursor, cache and bounded state. Previous CI 45980618463/scan 45980619710 and review passed. Fresh integration gates pending; physical large-run performance unverified.
 
 - #391 merged `97419af` after CI 46124131740, scan 46124131764, clean review. WEB-05D1 #392 grouped comparison prior CI 45993167051/scan 45993166949 and review passed; fresh gates pending. #395 TLS test newline corrected separately. CENTRAL-01 on-demand registry prioritized.
+
+- #392 merged `399274c` after CI 46247523224, scan 46247523200 and exact review. CENTRAL-01 #397 prior CI 46247658736/scan 46247658713 pass; review P1 requested context sync, addressed here; fresh gates pending. #395 default port/CA test fixes submitted.
