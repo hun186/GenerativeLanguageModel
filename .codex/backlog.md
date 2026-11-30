@@ -167,3 +167,7 @@
 - [ ] #392 fresh gates; #393/#394, #395 TLS fixture, #396 central design. CENTRAL-01 registry, IPC, auto-start, runtime adapters, dashboard, PKI/history.
 
 - [ ] CENTRAL-01 #397 fresh gates, CENTRAL-02 singleton/daemon/local IPC, 03 runtime adapter, 04 dashboard, 05 persistent PKI/ENV, 06 history. #393/#394 integration and #395 TLS review pending.
+
+- [ ] #398 fresh gates, then detached readiness candidate #400, authenticated registration IPC, producer adapter. Preserve operator config.
+
+- [ ] #400 P1 re-review and fresh CI; integrate after #398 accepted. CENTRAL-02C versioned bounded numeric registration protocol + authenticated Unix transport; then runtime client.

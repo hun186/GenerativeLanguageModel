@@ -136,3 +136,7 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - WEB-05D1: anonymous generation-scoped groups. On-demand central daemon preferred over mandatory systemd; defaults unchanged until acceptance.
 
 - CENTRAL-01: Linux on-demand singleton daemon, not mandatory systemd; preserve command and fail-open computation. No success inference from lost contact. Idle decision advisory until serialized with registration.
+
+- Use kernel flock, not PID file, no forced termination of unrelated processes. Linux only; no mandatory systemd.
+
+- Keep systemd optional. Candidate separate from real daemon; production needs bounded IPC, registration vs idle shutdown serialized, reconnect and explicit failure.
