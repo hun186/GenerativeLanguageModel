@@ -162,3 +162,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - WEB-05D1: first 32 groups, aliases generation-scoped; physical measurements unverified. #395 TLS test escaped newline fixed separately; fresh gates pending.
 
 - CENTRAL-01: registry is volatile, capacity includes terminal entries, lost contact prevents idle close until reconciled. No cross-process auth, persisted tombstone or atomic shutdown/registration yet. Real Linux scheduler acceptance pending.
+
+- CENTRAL-02A same UID and trusted parent filesystem required, no fork while holding lease; actual daemon/IPC and scheduler acceptance pending.
