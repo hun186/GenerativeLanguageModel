@@ -64,10 +64,22 @@ def _project_workers(meter, view, salt, audit_path, *, wall_ns, monotonic_s):
     monotonic_s = time.monotonic() if monotonic_s is None else monotonic_s
     count = 0
     calls = []
+    coverage = {"visible_running_rows": len(running), "rows_with_active_observations": 0,
+                "rows_without_item_dir": 0, "rows_without_records": 0,
+                "rows_with_terminal_records_only": 0}
     for item in running:
         key = item["key"]
         current = evidence.get(key, {})
-        count += current.get("active_count", 0)
+        active_count = current.get("active_count", 0)
+        count += active_count
+        if active_count:
+            coverage["rows_with_active_observations"] += 1
+        elif key not in item_dirs:
+            coverage["rows_without_item_dir"] += 1
+        elif current.get("count", 0):
+            coverage["rows_with_terminal_records_only"] += 1
+        else:
+            coverage["rows_without_records"] += 1
         for call in current.get("active_calls", []):
             if len(calls) >= MAX_PAGE_ACTIVITY_CALLS:
                 break
@@ -87,6 +99,7 @@ def _project_workers(meter, view, salt, audit_path, *, wall_ns, monotonic_s):
             "calls": calls, "count": count, "omitted": count - len(calls),
             "running_rows_without_observations": sum(
                 not evidence.get(row["key"], {}).get("active_count") for row in running),
+            "coverage": coverage,
             "gpu_utilization_known": False}
 
 
