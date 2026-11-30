@@ -165,3 +165,7 @@
 - [ ] #391 fresh gates; then #392 groups/#393 quality/#394 repair. Larger exact/approximate aggregate and physical pressure tests pending.
 
 - [ ] #392 fresh gates; #393/#394, #395 TLS fixture, #396 central design. CENTRAL-01 registry, IPC, auto-start, runtime adapters, dashboard, PKI/history.
+
+- [ ] CENTRAL-01 #397 fresh gates, CENTRAL-02 singleton/daemon/local IPC, 03 runtime adapter, 04 dashboard, 05 persistent PKI/ENV, 06 history. #393/#394 integration and #395 TLS review pending.
+
+- [ ] WEB-04C1 fresh gates; shared same-run host/exact endpoint aliases, whole-run bounded event projection; physical SSE/lease/native probe/browser/large Audit/sink UAT pending.

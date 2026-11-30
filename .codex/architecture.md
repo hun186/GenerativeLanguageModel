@@ -176,3 +176,7 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - WEB-05C1: shared AuditAccumulator; incremental reader retains numeric samples and hashed template groups, consumes complete CSV records, verifies file generation/checkpoint and suppresses incomplete results. Background reader caches complete snapshots. Desktop full snapshot behavior retained.
 
 - WEB-05D1 per-generation HMAC model/endpoint aliases, context/source, max32 groups with unidentified/omitted counts. Upcoming on-demand Central Monitor isolates projections per run and listener lifetime.
+
+- CENTRAL-01: pure in-memory locked RunRegistry; full per-run snapshots keyed by run ID and generation, monotonic sequence/counters, explicit terminal state, lost-contact hold. On-demand independent daemon planned; no IPC or runtime integration yet.
+
+- WEB-04C1 partitions visible running rows by active observation, missing locator, absent records or terminal-only records. Uses same bounded reader; no extra scan or raw paths. Future host vs exact endpoint aliases must not conflate IP with URL.

@@ -134,3 +134,7 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - WEB-05C1: reuse complete logical CSV framing and canonical path checks; no partial percentiles. Prefer exact bounded statistics to undisclosed sampling; later approximation must explicitly identify error/coverage.
 
 - WEB-05D1: anonymous generation-scoped groups. On-demand central daemon preferred over mandatory systemd; defaults unchanged until acceptance.
+
+- CENTRAL-01: Linux on-demand singleton daemon, not mandatory systemd; preserve command and fail-open computation. No success inference from lost contact. Idle decision advisory until serialized with registration.
+
+- Keep visible-row coverage separate from whole-run loads and physical GPU; host IP is not exact endpoint URL. No runtime restart for active batch.
