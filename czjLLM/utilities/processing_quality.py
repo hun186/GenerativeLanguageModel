@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import stat as stat_module
 from pathlib import Path
 import threading
 from uuid import UUID, uuid4
@@ -196,11 +197,17 @@ class QualityAccumulator:
     preserves the original offline reporting contract and event semantics.
     """
     def __init__(self, *, max_events: int | None = None,
-                 max_identity_chars: int | None = None):
+                 max_identity_chars: int | None = None,
+                 include_queue_recovery: bool = False):
         for name, value in (("max_events", max_events),
                             ("max_identity_chars", max_identity_chars)):
             if value is not None and (type(value) is not int or value < 1):
                 raise ValueError("invalid quality retention budget: " + name)
+        if type(include_queue_recovery) is not bool:
+            raise ValueError("invalid queue recovery projection option")
+        self._include_queue_recovery = include_queue_recovery
+        self._queue_recovered = 0
+        self._queue_operator_required = 0
         self._max_events = max_events
         self._max_identity_chars = max_identity_chars
         self._retained_identity_chars = 0
@@ -227,6 +234,7 @@ class QualityAccumulator:
         return QualityAccumulator(
             max_events=self._max_events,
             max_identity_chars=self._max_identity_chars,
+            include_queue_recovery=self._include_queue_recovery,
         )
 
     def add(self, record: dict) -> bool:
@@ -376,6 +384,11 @@ class QualityAccumulator:
             # Stage control-plane exceptions, not provider or document rates.
             self._stage_orchestration_failures += 1
             self._codes[code] += 1
+        elif event == "queue_recovery":
+            if code == "VERIFIED_EXISTING_TODO":
+                self._queue_recovered += 1
+            elif code == "OPERATOR_ACTION_REQUIRED":
+                self._queue_operator_required += 1
         elif event == "worker_phase_failure":
             # Captured leaf Worker phase exceptions, not failed API requests.
             self._worker_phase_failures += 1
@@ -404,7 +417,7 @@ class QualityAccumulator:
         # Successful re-write can recover a previously rejected document.
         failed_docs = self._schema_rejected - self._writeback_confirmed
         decided = failed_docs | self._writeback_confirmed
-        return {
+        result = {
             "events": len(self._event_signatures),
             "slice_validation_attempts": validations,
             "slice_initial_invalid": self._json_invalid,
@@ -426,6 +439,10 @@ class QualityAccumulator:
             "document_schema_reject_pct": round(100 * len(failed_docs) / len(decided), 2) if decided else None,
             "error_codes": dict(self._codes.most_common()),
         }
+        if self._include_queue_recovery:
+            result.update(queue_recovered_events=self._queue_recovered,
+                          queue_operator_required_events=self._queue_operator_required)
+        return result
 
 
 def _reject_nonstandard_json_constant(value: str):
@@ -444,10 +461,14 @@ class QualityTailReader:
     _FINGERPRINT_BYTES = 512
 
     def __init__(self, path: str = "", *, accumulator: QualityAccumulator | None = None,
-                 max_line_bytes: int | None = None):
+                 max_line_bytes: int | None = None,
+                 strict_file_bytes: int | None = None):
         if max_line_bytes is not None and (
                 type(max_line_bytes) is not int or max_line_bytes < 1):
             raise ValueError("invalid quality JSONL line budget")
+        if strict_file_bytes is not None and (type(strict_file_bytes) is not int or strict_file_bytes < 1):
+            raise ValueError("invalid strict quality file budget")
+        self._strict_file_bytes = strict_file_bytes
         self._max_line_bytes = max_line_bytes
         self.path = str(path or "")
         self.offset = 0
@@ -477,14 +498,32 @@ class QualityTailReader:
         tail = fp.read(span)
         return head, tail
 
+    def _open(self):
+        if self._strict_file_bytes is None:
+            return open(self.path, "rb")
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(self.path, flags)
+        try:
+            info = os.fstat(fd)
+            if not stat_module.S_ISREG(info.st_mode):
+                raise ValueError("unsafe quality source")
+            if info.st_size > self._strict_file_bytes:
+                raise QualityCapacityExceeded("quality file byte budget exceeded")
+            return os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
+
     def poll(self) -> tuple[bool, dict]:
         if not self.path:
             return False, self.accumulator.snapshot()
         try:
-            with open(self.path, "rb") as fp:
+            with self._open() as fp:
                 stat = os.fstat(fp.fileno())
                 identity = (stat.st_dev, stat.st_ino)
                 size = stat.st_size
+                if self._strict_file_bytes is not None and size > self._strict_file_bytes:
+                    raise QualityCapacityExceeded("quality file byte budget exceeded")
                 reset = False
                 if self._file_identity is not None:
                     if (identity != self._file_identity or size < self.offset
@@ -505,10 +544,13 @@ class QualityTailReader:
                     # final newline counts against this bound. An oversized
                     # line is NOT a corrupt event to skip: exact totals are
                     # unavailable until a separate offline inspection.
-                    line = fp.readline(
-                        self._max_line_bytes + 1
-                        if self._max_line_bytes is not None else -1
-                    )
+                    limit = self._max_line_bytes + 1 if self._max_line_bytes is not None else -1
+                    if self._strict_file_bytes is not None:
+                        remaining = size - fp.tell()
+                        if remaining <= 0:
+                            break
+                        limit = remaining if limit < 0 else min(remaining, limit)
+                    line = fp.readline(limit)
                     if not line:
                         break
                     if (self._max_line_bytes is not None and
@@ -545,4 +587,6 @@ class QualityTailReader:
                     fp, self.offset)
                 return changed, self.accumulator.snapshot()
         except OSError:
+            if self._strict_file_bytes is not None:
+                raise
             return False, self.accumulator.snapshot()

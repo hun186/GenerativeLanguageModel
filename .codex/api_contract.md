@@ -170,6 +170,7 @@ Accepted through #239; historical chronology is archived.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
 - 04D3 optional audit{status,calls,failures,scanned_bytes,total_bytes}; complete counts only; 200k rows/512MiB; explicit invalid_request legacy fallback.
 - 04D4A optional performance only on observed audit: 8 distributions count/P50/P95/max, cache numerator/denominator and coverage, effective source counts, SSE coverage; strict legacy fallback.
-- 04D4B comparison-update-v1:/comparison-v1: strict 32KiB/32 groups, registered Run/generation/diagnostic sequence; legacy 2048B unchanged.
-- api_contract.md-20261202-central04d4b2.md (1d5683eecaf18abc1b48571f062d18b001503974); earlier archive indexes retained inside.
-- 04D4B2 GET /api/runs/{32hex}/comparison: bearer, schema1 reported/unknown states, 404 absent/503 unavailable. Comparison update requires accepted fresh complete diagnostic sequence, matching counts, immutable generation; no heartbeat refresh.
+- Earlier Central archive index: api_contract.md-20261202-central04d4b2.md.
+- 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups; matching registered generation, fresh accepted complete diagnostic sequence/counts, no lifecycle refresh; bearer GET /api/runs/{32hex}/comparison, 404/503. Legacy 2048B unchanged.
+- api_contract.md-20261202-central04d5a.md (2d32813bcc400e51a309ec4d247d58da5ba3fc7d); previous archive indexes retained.
+- 04D5A internal Quality projection {status,counts,incidents}; fixed counts/codes, only observed carries numbers, 64MiB/50k events/4M identity chars/64KiB line; no IPC yet.

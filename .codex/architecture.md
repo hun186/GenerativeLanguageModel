@@ -191,6 +191,7 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - architecture.md-20261202-central04d4a.md (4924f79042dd9ae5c984909c48be1ce5feffd79c).
 - 04D4A optional aggregate performance in existing 2048B diagnostic slot; validated fixed metrics/cache/SSE coverage, no extra scan; group comparison separate.
 - architecture.md-20261202-central04d4b1.md (83053f35ec9e7bd7d36982e60696773ce6f7ab07).
-- 04D4B1 separate bounded anonymous group projection/codec (32KiB/32 groups), exact sequence envelope; existing 2048B paths unchanged. Integration deferred.
 - architecture.md-20261202-central04d4b2.md (7aad86fcc420c2077506658fa019a119f78598fb); earlier archive indexes retained inside.
-- 04D4B2 stores bounded immutable group packet per registered Run, tied to accepted complete diagnostic sequence; newer diagnostic clears slot. Same-UID IPC and bearer HTTP; browser checks ID/sequence.
+- 04D4B separate 32KiB/32 groups, immutable slot tied to accepted complete diagnostic sequence; newer sample clears; same-UID/bearer and browser ID/sequence check.
+- architecture.md-20261202-central04d5a.md (deb9e46aaaf90c86d497a5e088917cb8a87d4fda); previous archive indexes retained.
+- 04D5A quality reader reuses QualityRunTailReader/Accumulator, exact audit-derived path, strict opt-in byte/IO and queue counters, hides incomplete/unsafe counts; transport deferred.
