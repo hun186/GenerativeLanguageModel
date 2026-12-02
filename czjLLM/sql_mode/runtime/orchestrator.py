@@ -420,6 +420,11 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
     
     # 3) 計量器就緒
     registry, meter_fn, low, high = init_meter(ctx)
+    if central is not None:
+        try:
+            central.configure_documents(meter_fn, getattr(ctx, "llm_call_audit_path", ""))
+        except Exception:
+            pass
     # The GUI runs in a separate process: publish the exact job-local meter
     # path once it exists. Do not scan unrelated projects or entire drives.
     if gui is not None and callable(

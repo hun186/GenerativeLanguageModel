@@ -1066,7 +1066,8 @@ def test_central_dashboard_run_selection_contract():
     assert 'latest=null' in JS and 'detail.replaceChildren()' in JS
     assert 'select.value=selected' in JS
     assert '目前中控未觀察到所選 Run' in JS
-    assert 'Worker、Audit、Quality 尚未接入' in JS
+    assert 'Audit、Quality 尚未接入' in JS
+    assert 'data.run_id!==id' in JS and 'diagnosticRequest.abort()' in JS
     assert 'innerHTML' not in JS
 
 def test_central_diagnostics_identity_sequence_and_freshness():
@@ -1153,3 +1154,92 @@ def test_central_diagnostics_real_service_transport():
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=5)
+
+def test_central_document_reporter_real_meter_worker_and_http(tmp_path):
+    import http.client
+    import json
+    import sys
+    import time
+    from types import SimpleNamespace
+    from urllib.parse import urlsplit
+    from uuid import uuid4
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.central_service import query_dashboard_link, query_diagnostic
+    from czjLLM.job_manager.worker_dispatch_observation import write_worker_dispatch_observation
+    if sys.platform != "linux":
+        pytest.skip("Linux local service")
+    # Short socket path even on hosted CI with long tmp_path.
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix="glm-docs-") as root:
+        runtime = Path(root) / "run"
+        reporters = []
+        for n in (1, 2):
+            item = tmp_path / ("PRIVATE_ITEM_" + str(n))
+            item.mkdir()
+            audit = tmp_path / ("llm_call_audit_20261102-" + str(n) + ".csv")
+            audit.write_text("prompt_file,model,base_url,ok,error\n", encoding="utf-8")
+            meter = tmp_path / ("meter_" + str(n) + ".json")
+            meter.write_text(json.dumps({"rows": {"PRIVATE_ROW": {
+                "status": "in_progress", "total": 3, "done": 0, "queue_running": n,
+                "item_dir": str(item), "temp_txt": "PRIVATE_NAME"}}}), encoding="utf-8")
+            for _ in range(n):
+                write_worker_dispatch_observation(
+                    audit_path=str(audit), item_dir=str(item), prompt_file=str(item / "chunk.txt"),
+                    worker_call_id=uuid4().hex, model_spec={"model_name": "PRIVATE_MODEL",
+                    "base_url": "http://127.0.0.1:11434"}, status="calling")
+            reporter = CentralRuntimeMonitor(runtime, interval=0.1, idle_timeout=2, dashboard_port=0)
+            reporter.configure_documents(meter, audit)
+            reporters.append((reporter, meter))
+        try:
+            for reporter, _ in reporters:
+                reporter.start(SimpleNamespace(total=20,n=8), SimpleNamespace(n=7))
+            deadline = time.monotonic() + 20
+            for n, (reporter, _) in enumerate(reporters, 1):
+                while True:
+                    data = query_diagnostic(runtime, reporter.run_id)
+                    if data and data["status"] == "reported" and data["observation"]["workers"] is not None:
+                        break
+                    assert time.monotonic() < deadline
+                    time.sleep(0.1)
+                assert data["observation"]["documents"]["active"] == 1
+                assert data["observation"]["workers"]["count"] == n
+            link = urlsplit(query_dashboard_link(runtime))
+            def read(rid, authorized=True):
+                conn = http.client.HTTPConnection(link.hostname, link.port, timeout=3)
+                try:
+                    headers = {"Authorization": "Bearer " + link.fragment} if authorized else {}
+                    conn.request("GET", "/api/runs/" + rid + "/diagnostics", headers=headers)
+                    response = conn.getresponse()
+                    return response.status, response.read()
+                finally:
+                    conn.close()
+            first, meter = reporters[0]
+            assert read(first.run_id, False)[0] == 401
+            for n, (reporter, _) in enumerate(reporters, 1):
+                code, raw = read(reporter.run_id)
+                assert code == 200 and json.loads(raw)["observation"]["workers"]["count"] == n
+                assert b"PRIVATE" not in raw and reporter.generation.encode() not in raw
+            meter.write_text("{", encoding="utf-8")
+            deadline = time.monotonic() + 12
+            while True:
+                code, raw = read(first.run_id)
+                data = json.loads(raw)
+                if code == 200 and data["status"] == "reported" and data["observation"]["documents"] is None:
+                    break
+                assert time.monotonic() < deadline
+                time.sleep(0.1)
+            assert json.loads(read(reporters[1][0].run_id)[1])["observation"]["workers"]["count"] == 2
+        finally:
+            for reporter, _ in reporters:
+                reporter.finish("interrupted")
+                reporter.close()
+
+
+def test_central_document_coverage_unknown_is_not_zero():
+    from czjLLM.job_manager.central_document_reporter import coverage_observation
+    assert coverage_observation(1, {"status": "stale"}).documents is None
+    view = {"status":"observed", "all":0,"active":0,"errors":0,"matching":0,"omitted":0,
+            "workers":{"status":"waiting_for_audit"}}
+    obs = coverage_observation(2,view)
+    assert obs.documents == (0,0,0,0,0) and obs.workers is None

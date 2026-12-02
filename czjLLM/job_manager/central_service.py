@@ -173,7 +173,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                     from czjLLM.job_manager.central_dashboard import DashboardServer
                     try:
                         dashboard = DashboardServer(path.parent, dashboard_port,
-                                                    snapshot_provider=registry.snapshot)
+                                                    snapshot_provider=registry.snapshot,
+                                                    diagnostic_provider=registry.diagnostic_snapshot)
                         dashboard.start_managed()
                     except (OSError, ValueError, RuntimeError):
                         if dashboard is not None:

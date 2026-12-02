@@ -140,7 +140,7 @@ class DocumentMonitor:
                 self._audit_observed_at = None
                 self._audit_reader = IncrementalAuditReader()
 
-    def refresh_once(self):
+    def refresh_once(self, *, include_audit=True):
         with self._lock:
             path, audit_path, generation = self._path, self._audit_path, self._generation
             reader = self._audit_reader
@@ -155,13 +155,14 @@ class DocumentMonitor:
             # No exception details, stale rows, or synthetic successful empty run.
             view = {"status": "unavailable", "rows": []}
         audit_started = self._clock()
-        audit = reader.read(audit_path)
+        audit = reader.read(audit_path) if include_audit else None
         with self._lock:
             if self._generation == generation:
                 self._view = view
                 self._observed_at = started
-                self._audit = audit
-                self._audit_observed_at = audit_started
+                if include_audit:
+                    self._audit = audit
+                    self._audit_observed_at = audit_started
 
     def run(self, stop):
         while not stop.is_set():

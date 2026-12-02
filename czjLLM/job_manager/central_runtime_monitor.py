@@ -26,6 +26,7 @@ class CentralRuntimeMonitor:
         self._terminal = None
         self._thread = None
         self._bars = None
+        self._document_reporter = None
         self.last_status = None
         self.last_observation = None
 
@@ -55,6 +56,14 @@ class CentralRuntimeMonitor:
         except (OSError, ValueError):
             return None
 
+    def configure_documents(self, meter_path, audit_path):
+        """Bind the producer's exact run-local sources before starting."""
+        if self._thread is not None or self._document_reporter is not None:
+            return
+        from czjLLM.job_manager.central_document_reporter import CentralDocumentReporter
+        self._document_reporter = CentralDocumentReporter(
+            self.runtime_dir, self.run_id, self.generation, meter_path, audit_path)
+
     def start(self, scheduled_bar, completed_bar):
         if self._thread is not None:
             return
@@ -63,6 +72,11 @@ class CentralRuntimeMonitor:
             target=self._run, args=(scheduled_bar, completed_bar),
             name="glm-central-reporter", daemon=True)
         self._thread.start()
+        if self._document_reporter is not None:
+            try:
+                self._document_reporter.start()
+            except Exception:
+                pass
 
     def _run(self, scheduled_bar, completed_bar):
         previous = None
@@ -131,5 +145,7 @@ class CentralRuntimeMonitor:
         """No terminal inference on exceptional unwind or lost contact."""
         self._stop.set()
         self._wake.set()
+        if self._document_reporter is not None:
+            self._document_reporter.close()
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=0.1)
