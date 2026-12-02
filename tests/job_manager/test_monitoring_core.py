@@ -1823,3 +1823,76 @@ def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
         finally:
             reporter.finish("interrupted")
             reporter.close()
+
+def test_central_worker_activity_real_dispatch_and_legacy_shape(tmp_path):
+    import json
+    from uuid import uuid4
+    from czjLLM.job_manager.web_document_monitor import DocumentMonitor
+    from czjLLM.job_manager.worker_dispatch_observation import write_worker_dispatch_observation
+    from czjLLM.job_manager import central_worker_activity as activity
+    item=tmp_path/"PRIVATE_ITEM"
+    item.mkdir()
+    audit=tmp_path/"llm_call_audit_20261102-worker.csv"
+    meter=tmp_path/"meter.json"
+    meter.write_text(json.dumps({"rows":{"PRIVATE_ROW":{
+        "status":"in_progress","total":30,"done":0,"queue_running":25,
+        "item_dir":str(item),"temp_txt":"PRIVATE_NAME"}}}),encoding="utf-8")
+    for i in range(25):
+        write_worker_dispatch_observation(audit_path=str(audit),item_dir=str(item),
+            prompt_file=str(item/"chunk.txt"),worker_call_id=uuid4().hex,
+            model_spec={"model_name":"PRIVATE_MODEL","base_url":"http://127.0.0.1:11434"},
+            status="calling",stream_activity={"event":"received","elapsed_s":2.0,
+                "last_chunk_elapsed_s":1.0,"chunks":1,"thinking_seen":True,"content_seen":False})
+    legacy=DocumentMonitor()
+    legacy.set_path(str(meter));legacy.set_audit_path(str(audit))
+    legacy.refresh_once(include_audit=False)
+    assert "model_alias" not in legacy.snapshot()["workers"]["calls"][0]
+    assert activity.project(legacy.snapshot()) is None
+    central=DocumentMonitor(central_activity=True)
+    central.set_path(str(meter));central.set_audit_path(str(audit))
+    central.refresh_once(include_audit=False)
+    view=central.snapshot()
+    data=activity.project(view)
+    assert data["count"]==25 and data["omitted"]==1 and len(data["calls"])==24
+    assert len({x["model_alias"] for x in data["calls"]})==1
+    call=data["calls"][0]
+    assert call["stream_event"]=="received" and call["thinking_seen"] is True
+    assert call["stream_elapsed_seconds"]>=2 and call["last_chunk_gap_seconds"]>=1
+    a,g="1"*32,"2"*32
+    packet=activity.encode_update(a,g,3,data)
+    assert len(packet)<=activity.MAX_PACKET and activity.decode_update(packet)==(a,g,3,data)
+    assert b"PRIVATE" not in packet and b"127.0.0.1" not in packet
+    reply={"schema":1,"run_id":a,"status":"reported","sequence":3,"activity":data}
+    assert activity.decode_reply(activity.encode_reply(reply),a)==reply
+    assert activity.decode_reply(activity.encode_reply(reply),g) is None
+    from copy import deepcopy
+    for key,value in (("model_alias","PRIVATE_MODEL"),("chunks",True),
+                      ("stream_event","failed"),("last_chunk_gap_seconds",1e10)):
+        bad=deepcopy(data);bad["calls"][0][key]=value
+        with pytest.raises(ValueError):
+            activity.validate(bad)
+    bad=deepcopy(data);bad["omitted"]=0
+    with pytest.raises(ValueError):
+        activity.validate(bad)
+    assert activity.project({"status":"stale"}) is None
+
+
+def test_central_worker_activity_maximum_packet_and_strict_unknown():
+    from czjLLM.job_manager import central_worker_activity as a
+    call={"row_alias":"1"*20,"model_alias":"2"*20,"endpoint_alias":"3"*20,
+          "status":"calling","stream_event":"received","chunks":65536,
+          "thinking_seen":True,"content_seen":True,"observation_age_seconds":999999999.999,
+          "stream_elapsed_seconds":1999999999.999,"last_chunk_gap_seconds":1999999999.999}
+    data={"scope":a.SCOPE,"count":3072,"omitted":3048,
+          "running_rows_without_observations":0,"calls":[dict(call) for _ in range(24)]}
+    run,gen="a"*32,"b"*32
+    packet=a.encode_update(run,gen,9007199254740991,data)
+    assert len(packet)<=a.MAX_PACKET
+    assert a.decode_update(packet)[3]==data
+    assert a.decode_read(a.encode_read(run))==run
+    with pytest.raises(ValueError):
+        a.decode_update(packet+b"x"*a.MAX_PACKET)
+    with pytest.raises(ValueError):
+        a.decode_update(packet.replace(b'"schema":1',b'"schema":1,"schema":1'))
+    with pytest.raises(ValueError):
+        a.encode_reply({"schema":1,"run_id":run,"status":"stale","sequence":1,"activity":data})

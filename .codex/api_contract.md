@@ -160,8 +160,8 @@ Accepted through #239; historical chronology is archived.
 - WEB-05A `/api/v1/status.audit`: strict YES/NO, numeric counts/P50/P95/max, calls/failures and provider/heuristic coverage; unknown null; stale/unsafe/dropped hides. Original 8 MiB/20k bounds superseded by WEB-05C1.
 - WEB-05B2 `audit.stream_timing`: all-Audit denominator, observed/unreported/invalid/no_text(subset), client_monotonic_completed_sse; count/P50/P95/max TTFT, first thinking/content, chunks. Missing null, zero valid; phase_metrics.ttft client P50; native prefill/decode null.
 - WEB-05C1: 4MiB/read, 512MiB file, 200k rows,4096 template groups supersede 8MiB/20k. catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
-- WEB-05D1 `audit.comparison`: max32 anonymous model/endpoint/context/source groups, separate unidentified/omitted rows; group calls/failures, latency, throughput, TTFT/cache coverage. No raw labels or GPU inference; heuristics nonadditive.
-- RunRegistry.publish: bounded monotonic counters/sequence, 32hex run/generation, immutable generation/terminal; duplicate no refresh, lost20s, idle7200s(0 disables), max256/no eviction.
+- WEB-05D1 audit.comparison: max32 anonymous model/endpoint/context/source groups, unidentified/omitted, distributions/cache coverage; no raw labels/GPU inference; heuristics nonadditive.
+- RunRegistry.publish: monotonic counters/sequence, 32hex IDs, immutable generation/terminal, duplicate no refresh, lost20s, idle7200s(0 disables), max256/no eviction.
 - SingletonLease: owner-private absolute dir, persistent flock; trusted ancestors. central-service.sock GLM-CENTRAL-SERVICE-1.
 - Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject unknown/duplicate/truncated; fixed status, None ambiguous; Linux 5s counters/UUID/frozen terminal/rethrow Ctrl+C/2s join; no durable/sink ACK.
 - snapshot-v1 schema1/128KiB/256, None unknown, no idle refresh; local bearer GET /api/runs[/{32hex}],401/404/503,1s cache. GLM_WEB_PORT, dashboard-link-v1 same UID, bind fail-open. diagnostics-update-v1:/diagnostics-v1: strict 2048B, nullable coverage, generation/sequence, 8s expiry, terminal/lost/stale hide; GET /api/runs/{32hex}/diagnostics.
@@ -170,7 +170,8 @@ Accepted through #239; historical chronology is archived.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
 - 04D3 optional audit{status,calls,failures,scanned_bytes,total_bytes}; complete counts only; 200k rows/512MiB; explicit invalid_request legacy fallback.
 - 04D4A observed audit only: eight distributions count/P50/P95/max, cache numerator/denominator, effective/SSE coverage; strict legacy fallback.
-- 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups; matching registered generation, fresh accepted complete diagnostic sequence/counts, no lifecycle refresh; bearer GET /api/runs/{32hex}/comparison, 404/503. Legacy 2048B unchanged.
+- 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups, fresh accepted complete diagnostic sequence/generation/counts; bearer GET /api/runs/{32hex}/comparison, 404/503; no lifecycle refresh.
 - 04D5A Quality {status,counts,incidents}, observed only carries fixed numeric fields; 64MiB/50k events/4M identity chars/64KiB line.
-- api_contract.md-20261202-central04d5b.md (0baf852efae8d3dd5f6726d2a1b3796c3a743f24); prior archive indexes retained.
-- 04D5B quality-update-v1:/quality-v1: 2048B, exact registered generation, independent monotonic sequence, 8s receipt expiry, terminal/lost hide; GET /api/runs/{32hex}/quality bearer 404/503.
+- 04D5B quality-update-v1:/quality-v1 2048B, exact generation/independent sequence, 8s receipt expiry; bearer GET /api/runs/{32hex}/quality, 404/503; terminal/lost hide.
+- api_contract.md-20261202-central04d6a.md (45b5f2d6d1a70df7998a63ac264b3f0a18331427); prior indexes retained.
+- 04D6A worker-activity-update-v1:/worker-activity-v1 codec, 16KiB/24 calls/12 visible rows; 20hex aliases, fixed stream flags and bounded nullable timing; exact Run/generation/diagnostic sequence envelope. Transport deferred.

@@ -187,5 +187,6 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04D4B group transient unreported between aggregate/attach; stale/terminal/lost hidden; old daemon rejects, no restart; physical/resource UAT pending.
 - 04D5A incomplete/unsealed/corrupt/IO/capacity -> unknown; archive checks not authenticated/tamper-proof live history.
 - #416 P2 fixed bounded archive hashing/replay and late active creation; fresh gates pending.
-- known_issues.md-20261202-central04d5b.md (22941a944958589d507571a1586d109a4c4d2bf4); prior archive indexes retained.
-- 04D5B quality observations separate in time from Audit and progress; no durable sink or provider proof. Old daemon rejects new operation; no automatic restart. Live browser/resource UAT pending.
+- 04D5B quality independent of Audit/progress; no sink/provider proof. Old daemon rejects; no restart. Browser/resource UAT pending.
+- known_issues.md-20261202-central04d6a.md (1fc1025a31cc8f74099917690cfa685ffddea59b); prior indexes retained.
+- 04D6A activity is last observed visible-page call evidence, not Worker process identity, all-Run activity or GPU utilization. No live transport yet; browser/resource UAT pending.
