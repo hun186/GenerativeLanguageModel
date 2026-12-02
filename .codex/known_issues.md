@@ -168,3 +168,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - Detached session cannot escape container/cgroup scheduler cleanup. Candidate has fixed lifetime and readiness only, not production monitor; no actual operator deployment acceptance. No credentials or raw payload.
 
 - CENTRAL-02C1 no durable replay protection, same-UID malicious processes outside trust; registry handler not integrated into listener. No real scheduler acceptance.
+
+- Old per-run monitor disappears on Ctrl+C; observed interruption is not guaranteed server cancellation/sink ACK. Unreported interruption remains lost contact; service restarts can lose history. Actual scheduler UAT pending.

@@ -184,3 +184,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-02B1 detached Python process in own session acquires singleton; private same-UID Unix SOCK_SEQPACKET readiness socket only. Parent exit independence tested; no HTTP, Run registration or runtime entry integration.
 
 - CENTRAL-02C1 one connected Linux Unix seqpacket, same UID via SO_PEERCRED, bounded numeric JSON to RunRegistry; caller owns close. No listener/runtime/HTTP yet.
+
+- CENTRAL-02C2 internal single-threaded Linux service owns singleton and private seqpacket; explicit registry interruption accepted, lost contact holds idle. Readiness not activity. No runtime startup, TCP/HTTP or durable store yet.
