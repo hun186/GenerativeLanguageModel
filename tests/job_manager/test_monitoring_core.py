@@ -888,3 +888,109 @@ def test_central_dashboard_actual_http_service_and_security():
                 dashboard.shutdown()
                 thread.join(timeout=3)
             assert not thread.is_alive()
+
+def test_managed_central_dashboard_lifetime_and_link():
+    import http.client
+    import json
+    import socket
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import (
+        query_dashboard_link, query_service_snapshot, publish_service)
+    from czjLLM.job_manager.central_service_client import publish_reconnecting
+    if sys.platform != "linux":
+        pytest.skip("Linux private service")
+    with tempfile.TemporaryDirectory(prefix="glm-managed-") as root:
+        runtime = Path(root) / "run"
+        assert query_dashboard_link(runtime) is None
+        assert not runtime.exists()
+        a, b, gen = "1"*32, "2"*32, "a"*32
+        assert publish_reconnecting(runtime, a, gen, RunObservation(1, 20, 8, 7),
+                                   idle_timeout=3, dashboard_port=0) == "accepted"
+        link = query_dashboard_link(runtime)
+        assert link is not None
+        url = urlsplit(link)
+        assert url.hostname == "127.0.0.1" and len(url.fragment) == 43
+        assert publish_reconnecting(runtime, b, gen, RunObservation(1, 30, 5, 3),
+                                   idle_timeout=3, dashboard_port=0) == "accepted"
+        assert query_dashboard_link(runtime) == link
+
+        def read():
+            conn = http.client.HTTPConnection(url.hostname, url.port, timeout=2)
+            try:
+                conn.request("GET", "/api/runs", headers={"Authorization": "Bearer " + url.fragment})
+                response = conn.getresponse()
+                assert response.status == 200
+                return json.loads(response.read())
+            finally:
+                conn.close()
+
+        assert len(read()["runs"]) == 2
+        assert publish_service(runtime, a, gen, RunObservation(2, 20, 8, 7, "interrupted")) == "accepted"
+        assert publish_service(runtime, b, gen, RunObservation(2, 30, 5, 3, "completed")) == "accepted"
+        deadline = time.monotonic() + 8
+        with socket.create_connection((url.hostname, url.port), timeout=0.5) as slow:
+            slow.sendall(b"GET /")
+            while query_service_snapshot(runtime) is not None:
+                assert time.monotonic() < deadline
+                query_dashboard_link(runtime)
+                time.sleep(0.1)
+        while query_dashboard_link(runtime) is not None:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        while True:
+            try:
+                conn = socket.create_connection((url.hostname, url.port), timeout=0.2)
+                conn.close()
+            except OSError:
+                break
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+
+
+def test_managed_central_dashboard_port_conflict_is_fail_open():
+    import socket
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import query_dashboard_link, query_service_snapshot
+    from czjLLM.job_manager.central_service_client import publish_reconnecting
+    if sys.platform != "linux":
+        pytest.skip("Linux private service")
+    with tempfile.TemporaryDirectory(prefix="glm-conflict-") as root, socket.socket() as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen(1)
+        runtime = Path(root) / "run"
+        assert publish_reconnecting(runtime, "1"*32, "2"*32,
+            RunObservation(1, 5, 2, 1, "completed"), idle_timeout=2,
+            dashboard_port=occupied.getsockname()[1]) == "accepted"
+        assert query_dashboard_link(runtime) is None
+        assert query_service_snapshot(runtime)["counts"]["completed"] == 1
+        assert occupied.getsockname()[1] > 0
+        deadline = time.monotonic() + 7
+        while query_service_snapshot(runtime) is not None:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+
+
+def test_central_runtime_dashboard_env_fail_open(monkeypatch):
+    import sys
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    if sys.platform != "linux":
+        pytest.skip("Linux central mode")
+    monkeypatch.setenv("GLM_UI_MODE", "central")
+    monkeypatch.setenv("GLM_WEB_HOST", "127.0.0.1")
+    monkeypatch.setenv("GLM_WEB_PORT", "9011")
+    reporter = CentralRuntimeMonitor.from_environment()
+    assert reporter is not None and reporter.dashboard_port == 9011
+    monkeypatch.setenv("GLM_WEB_PORT", "bad")
+    assert CentralRuntimeMonitor.from_environment().dashboard_port is None
+    monkeypatch.setenv("GLM_WEB_PORT", "9011")
+    monkeypatch.setenv("GLM_WEB_HOST", "0.0.0.0")
+    assert CentralRuntimeMonitor.from_environment().dashboard_port is None

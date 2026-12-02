@@ -157,3 +157,4 @@
 - #405 initial real SIGINT subprocess exceeded 20s startup deadline before readiness. Added phase diagnostics and bounded 90s startup window; registration and exit deadlines unchanged. Exact cause not yet proven. Fresh CI required.
 - CENTRAL-04A source adds same-UID snapshot-v1 IPC, strict bounded full registry read and real service/idle regression. No auto-launch on read or HTTP. Fresh gates and physical UAT pending.
 - CENTRAL-04B1 explicit loopback HTTP dashboard with real snapshot IPC, transient capability, 5s refresh and independent row bars; real HTTP/service regression added. Hosted CI/browser UAT pending.
+- #404-407 accepted through b36f2d5 (hosted gates/review, no physical UAT). 04B2 candidate adds singleton-owned HTTP, private same-UID link, idle close and conflict tests; CI pending.
