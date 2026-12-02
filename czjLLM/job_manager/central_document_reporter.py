@@ -1,8 +1,9 @@
 """CENTRAL-04D2 producer-owned document coverage, isolated from heartbeats."""
 import threading
+from dataclasses import replace
 
 from czjLLM.job_manager.central_diagnostics import (
-    DiagnosticObservation, DOC_FIELDS, WORKER_FIELDS,
+    DiagnosticObservation, DOC_FIELDS, WORKER_FIELDS, AUDIT_FIELDS,
 )
 from czjLLM.job_manager.central_service import publish_diagnostic
 from czjLLM.job_manager.web_document_monitor import DocumentMonitor, REFRESH_SECONDS
@@ -26,6 +27,22 @@ def coverage_observation(sequence, view):
         return DiagnosticObservation(sequence, docs, tuple(workers[k] for k in WORKER_FIELDS))
     except (KeyError, ValueError, TypeError):
         return base
+
+
+def audit_observation(view):
+    """Keep full-snapshot counts separate from incomplete scan byte progress."""
+    unknown = ("unavailable_or_over_budget", None, None, None, None)
+    if not isinstance(view, dict):
+        return unknown
+    state = view.get("status")
+    if state not in ("observed", "catching_up", "waiting_for_audit",
+                     "unavailable_or_over_budget", "stale"):
+        return unknown
+    value = tuple(view.get(key) for key in AUDIT_FIELDS)
+    try:
+        return DiagnosticObservation(0, audit=value).audit
+    except (TypeError, ValueError):
+        return unknown
 
 
 class CentralDocumentReporter:
@@ -52,17 +69,24 @@ class CentralDocumentReporter:
         sequence = 0
         while not self._stop.is_set():
             try:
-                self._monitor.refresh_once(include_audit=False)
+                self._monitor.refresh_once()
                 obs = coverage_observation(sequence, self._monitor.snapshot())
+                obs = replace(obs, audit=audit_observation(self._monitor.audit_snapshot()))
             except Exception:
-                obs = DiagnosticObservation(sequence)
+                obs = DiagnosticObservation(sequence, audit=audit_observation(None))
             if self._stop.is_set():
                 break
             sequence += 1
             try:
                 # No daemon launch, and no dependency on acknowledgement.
                 # Next full sample naturally repairs a not-yet-registered run.
-                publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs)
+                status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs)
+                if status == "invalid_request" and obs.audit is not None and not self._stop.is_set():
+                    # Old daemon accepts the strict legacy coverage shape.
+                    # Only explicit rejection permits fallback; ambiguous replies
+                    # must not overwrite a potentially accepted observation.
+                    publish_diagnostic(self._runtime_dir, self._run_id, self._generation,
+                                       replace(obs, audit=None))
             except Exception:
                 pass
             self._stop.wait(self._interval)

@@ -179,3 +179,4 @@
 - [ ] Central 03/04A-C live scheduler/browser UAT; 04D1 CI and 04D2 integration; 04D Audit/Quality, 05 TLS/auth, 06 history; #399 integration. No physical rollout.
 - backlog.md-20261202-central04d2.md (e5f15a931ec07de84263608f65a81cd6e6a158f7).
 - [ ] 04D2 hosted/browser UAT; detailed Worker calls, Audit/Quality and multi-run resource/UAT remain.
+- [ ] 04D3 CI/browser UAT; 04D4 token/TTFT/model comparison; detailed Worker calls, Quality, resource validation remain.
