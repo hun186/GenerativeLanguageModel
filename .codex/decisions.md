@@ -164,3 +164,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 04D5B independent quality slot/thread; same generation, bounded complete/unknown projection, no heartbeat/idle refresh or Audit sequence coupling.
 - 04D6A reuse existing redacted dispatch view, opt-in numeric timing and model alias; keep legacy web shape unchanged. Separate bounded packet, tie to diagnostic sequence in integration.
 - 04D6B attach after accepted diagnostic ACK including legacy coverage fallback; no new scans or lifecycle refresh; exact ID/sequence UI.
+- 04D6C require functional/capacity/isolation assertions; collect resource samples separately without unstable hosted timing thresholds or production overhead claims.

@@ -171,8 +171,8 @@ Accepted through #239; historical chronology is archived.
 - 04D3 optional audit{status,calls,failures,scanned_bytes,total_bytes}; complete counts only; 200k rows/512MiB; explicit invalid_request legacy fallback.
 - 04D4A observed audit only: eight distributions count/P50/P95/max, cache numerator/denominator, effective/SSE coverage; strict legacy fallback.
 - 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups, fresh accepted complete diagnostic sequence/generation/counts; bearer GET /api/runs/{32hex}/comparison, 404/503; no lifecycle refresh.
-- 04D5A Quality {status,counts,incidents}, observed only carries fixed numeric fields; 64MiB/50k events/4M identity chars/64KiB line.
+- 04D5A Quality {status,counts,incidents}: observed-only fixed numbers; 64MiB/50k events/4M identity chars/64KiB line.
 - 04D5B quality-update-v1:/quality-v1 2048B, exact generation/independent sequence, 8s expiry; bearer GET /api/runs/{32hex}/quality,404/503, terminal/lost hide.
-- 04D6A worker activity: 16KiB/24 calls/12 visible rows, fixed 20hex aliases, nullable bounded last-observed timing, no raw identifiers.
-- api_contract.md-20261202-central04d6b.md (eed0fd3b38da547c389db5acaf37db50d6cf760f); previous indexes retained.
-- 04D6B worker-activity-update-v1:/worker-activity-v1 16KiB/24 calls, exact generation/accepted fresh diagnostic sequence and coverage, GET /api/runs/{32hex}/worker-activity bearer 404/503; terminal/lost/stale hide.
+- 04D6B worker-activity-update-v1:/worker-activity-v1 16KiB/24 calls/12 rows, 20hex aliases, nullable timing; exact generation/accepted fresh diagnostic seq/coverage; bearer GET /api/runs/{32hex}/worker-activity 404/503; terminal/lost/stale hide.
+- api_contract.md-20261202-central04d6c.md (ed89a132ce9991ac8a87add153ffec83b49ffa4a); previous indexes retained.
+- 04D6C no API changes; regression covers max256 registry admission and all four detail slots with existing byte caps.
