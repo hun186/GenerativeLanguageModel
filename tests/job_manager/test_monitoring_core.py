@@ -1833,6 +1833,7 @@ def test_central_worker_activity_real_dispatch_and_legacy_shape(tmp_path):
     item=tmp_path/"PRIVATE_ITEM"
     item.mkdir()
     audit=tmp_path/"llm_call_audit_20261102-worker.csv"
+    audit.write_text("prompt_file,model,base_url,ok,error\n", encoding="utf-8")
     meter=tmp_path/"meter.json"
     meter.write_text(json.dumps({"rows":{"PRIVATE_ROW":{
         "status":"in_progress","total":30,"done":0,"queue_running":25,
