@@ -18,6 +18,9 @@ from czjLLM.job_manager.central_registration_ipc import (
     handle_registration, encode_registration, SERVICE_READY, _STATUSES,
 )
 from czjLLM.job_manager.central_run_registry import RunRegistry
+from czjLLM.job_manager.central_snapshot import (
+    SNAPSHOT_REQUEST, MAX_SNAPSHOT_BYTES, decode_snapshot,
+)
 from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavailable
 
 SOCKET_NAME = "central-service.sock"
@@ -32,7 +35,7 @@ def _path(runtime_dir):
     return path
 
 
-def _exchange(runtime_dir, packet):
+def _exchange(runtime_dir, packet, *, max_reply=512):
     if sys.platform != "linux":
         return None
     try:
@@ -46,7 +49,7 @@ def _exchange(runtime_dir, packet):
                 return None
             if client.send(packet) != len(packet):
                 return None
-            reply, _, flags, _ = client.recvmsg(512)
+            reply, _, flags, _ = client.recvmsg(max_reply)
             if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
                 return None
             return reply
@@ -56,6 +59,12 @@ def _exchange(runtime_dir, packet):
 
 def probe_service(runtime_dir):
     return _exchange(runtime_dir, b"ping") == SERVICE_READY
+
+
+def query_service_snapshot(runtime_dir):
+    """Read an existing service only; no launch, registration or idle refresh."""
+    reply = _exchange(runtime_dir, SNAPSHOT_REQUEST, max_reply=MAX_SNAPSHOT_BYTES)
+    return decode_snapshot(reply)
 
 
 def publish_service(runtime_dir, run_id, generation, observation, *, register=False):
@@ -132,7 +141,7 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20):
                     except socket.timeout:
                         continue
                     with conn:
-                        handle_registration(conn, registry, allow_readiness=True)
+                        handle_registration(conn, registry, allow_readiness=True, allow_snapshot=True)
                 return 0
             finally:
                 try:

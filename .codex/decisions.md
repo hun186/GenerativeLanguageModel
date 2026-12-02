@@ -150,3 +150,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - CENTRAL-03A2 preserve auto/web/desktop/off; explicit central mode has no HTTP listener. Single background writer observes actual console counters, never regresses or infers terminal on exception; existing post-writeback classification is sole normal terminal authority.
 
 - CENTRAL-03B first explicit terminal state is immutable; freeze observed counters at transition, fallback only to full prior valid observation. Original KeyboardInterrupt propagates; no changes to shutdown or sink semantics.
+- CENTRAL-04A reuse same-UID IPC for exact snapshot-v1 request, strict 128KiB response, no arbitrary path/filter, no auto-launch or idle refresh; distinguish absent from empty.

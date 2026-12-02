@@ -155,3 +155,4 @@
 - CENTRAL-03B source: real SIGINT wrapper rethrows original KeyboardInterrupt; freezes first explicit terminal observation, preserves other Run. Tests include actual service and signal to a subprocess using controlled coordinator fixture, not live GLM/LLM. CI/review pending.
 - #404 second hosted run passed queue safety gate but failed analogous effective-model policy source inspection; retargeted ordering assertion to coordinator and verified public delegation; fresh gates pending.
 - #405 initial real SIGINT subprocess exceeded 20s startup deadline before readiness. Added phase diagnostics and bounded 90s startup window; registration and exit deadlines unchanged. Exact cause not yet proven. Fresh CI required.
+- CENTRAL-04A source adds same-UID snapshot-v1 IPC, strict bounded full registry read and real service/idle regression. No auto-launch on read or HTTP. Fresh gates and physical UAT pending.

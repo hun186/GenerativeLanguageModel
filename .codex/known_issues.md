@@ -179,3 +179,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - CENTRAL-03B delivery is best effort, not a guarantee on repeated Ctrl+C/SIGKILL, blocked IPC, pre-registration interruption or process exit. Lost contact stays nonterminal; no remote cancel or durable ACK. Physical scheduler UAT pending.
 - #404 second CI failure was another pre-wrapper source inspection, not a failed runtime ordering assertion. Existing policy-before-worker assertion preserved.
 - #405 subprocess readiness timeout remains unverified root cause; distinguish import vs registration, allow bounded cold startup. No change to production IPC timeouts.
+- CENTRAL-04A read failures return None (unknown, not empty); snapshot covers one volatile service lifetime only. No durable history, HTTP or remote authorization yet.
