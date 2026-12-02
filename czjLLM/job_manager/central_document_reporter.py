@@ -5,7 +5,8 @@ from dataclasses import replace
 from czjLLM.job_manager.central_diagnostics import (
     DiagnosticObservation, DOC_FIELDS, WORKER_FIELDS, AUDIT_FIELDS,
 )
-from czjLLM.job_manager.central_service import publish_diagnostic, publish_comparison
+from czjLLM.job_manager.central_service import publish_diagnostic, publish_comparison, publish_worker_activity
+from czjLLM.job_manager.central_worker_activity import project as project_activity
 from czjLLM.job_manager.central_audit_comparison import project as project_comparison
 from czjLLM.job_manager.central_audit_performance import project as project_performance
 from czjLLM.job_manager.web_document_monitor import DocumentMonitor, REFRESH_SECONDS
@@ -55,7 +56,7 @@ class CentralDocumentReporter:
         self._runtime_dir = runtime_dir
         self._run_id = run_id
         self._generation = generation
-        self._monitor = DocumentMonitor()
+        self._monitor = DocumentMonitor(central_activity=True)
         self._monitor.set_path(str(meter_path) if meter_path else "")
         self._monitor.set_audit_path(str(audit_path) if audit_path else "")
         self._interval = interval
@@ -71,9 +72,13 @@ class CentralDocumentReporter:
         sequence = 0
         while not self._stop.is_set():
             groups = None
+            workers = None
             try:
                 self._monitor.refresh_once()
-                obs = coverage_observation(sequence, self._monitor.snapshot())
+                document_view = self._monitor.snapshot()
+                obs = coverage_observation(sequence, document_view)
+                if obs.workers is not None:
+                    workers = project_activity(document_view)
                 audit_view = self._monitor.audit_snapshot()
                 audit = audit_observation(audit_view)
                 obs = replace(obs, audit=audit)
@@ -85,6 +90,7 @@ class CentralDocumentReporter:
                         pass
             except Exception:
                 groups = None
+                workers = None
                 obs = DiagnosticObservation(sequence, audit=audit_observation(None))
             if self._stop.is_set():
                 break
@@ -100,10 +106,16 @@ class CentralDocumentReporter:
                     # Old daemon accepts the strict legacy coverage shape.
                     # Only explicit rejection permits fallback; ambiguous replies
                     # must not overwrite a potentially accepted observation.
-                    publish_diagnostic(self._runtime_dir, self._run_id, self._generation,
-                                       replace(obs, audit=None))
-                elif status in ("accepted", "duplicate") and groups is not None and not self._stop.is_set():
-                    publish_comparison(self._runtime_dir, self._run_id, self._generation, obs.sequence, groups)
+                    obs = replace(obs, audit=None)
+                    status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs)
+                if status in ("accepted", "duplicate") and not self._stop.is_set():
+                    if workers is not None:
+                        try:
+                            publish_worker_activity(self._runtime_dir,self._run_id,self._generation,obs.sequence,workers)
+                        except Exception:
+                            pass
+                    if obs.audit is not None and groups is not None and not self._stop.is_set():
+                        publish_comparison(self._runtime_dir,self._run_id,self._generation,obs.sequence,groups)
             except Exception:
                 pass
             self._stop.wait(self._interval)

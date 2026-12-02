@@ -171,3 +171,4 @@
 - #415 merged b19c67d; #416 P2 fixes 47bfc96. 04D5B candidate independent bounded quality reporter, versioned IPC/registry/selected Run HTTP and UI; real source and freshness tests; gates pending.
 - 04D6A candidate central-only anonymized worker activity projection/16KiB codec, 24-call visible-page bound, numeric last-observed clocks; real dispatch/legacy tests. Integration 04D6B pending.
 - #417 merged eba66d9; #418 P2 fixes enforce observed-row capacity and gap>=age; fresh gates pending.
+- #417 merged eba66d9; #418 P2 fixes ad94470; 04D6B candidate worker detail transport tied to diagnostic sequence and coverage; dual-Run IPC/HTTP tests; gates pending.
