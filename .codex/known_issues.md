@@ -193,4 +193,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04E1 sequential samples not atomic; no physical throughput/sink/browser certification.
 - 05A manual mTLS; existing daemon unchanged; no RBAC/revocation/hot reload. #395/#396 unmerged.
 - known_issues.md-20261203-central05b1.md (833d096a81ffe3dd4d6d1cdf84e16a045c7fb152); prior indexes retained.
-- 05B1 Linux/OpenSSL CLI; expired/corrupt/partial identity refused; trusted same-UID filesystem/PATH. Enrollment, renewal, managed TLS, physical UAT pending.
+- 05B1 Linux/OpenSSL; refuse expired/corrupt/partial PKI, require CA constraints/key consistency. Renewal/enrollment/managed TLS/physical UAT pending.
+

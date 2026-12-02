@@ -110,3 +110,39 @@ def test_refuse_unsafe_ancestors_or_partial_identity(tmp_path):
     with pytest.raises(pki.PKIUnavailable):
         pki.ensure_server_identity(tmp_path/"public","0.0.0.0")
     assert not (tmp_path/"public").exists()
+
+def test_pki_rejects_self_trusted_non_ca_and_corrupt_private_components(tmp_path):
+    identity=pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")
+    saved=_bytes(identity.directory)
+    for dest,source in (("ca.pem","server.pem"),("ca.key","server.key")):
+        (identity.directory/dest).write_bytes(saved[source])
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")
+    assert identity.ca.read_bytes()==saved["server.pem"]
+    for name,content in saved.items():
+        (identity.directory/name).write_bytes(content)
+    assert pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")==identity
+    executable=shutil.which("openssl")
+    for name in ("ca","server"):
+        key=identity.directory/(name+".key")
+        raw=subprocess.check_output([executable,"rsa","-in",str(key),"-traditional",
+                                     "-outform","DER"],stderr=subprocess.DEVNULL,timeout=30)
+        # Last PKCS#1 INTEGER is the CRT coefficient, not the public modulus.
+        damaged=raw[:-1]+bytes([raw[-1]^1])
+        import base64
+        import textwrap
+        pem=("-----BEGIN RSA PRIVATE KEY-----\n"
+             +"\n".join(textwrap.wrap(base64.b64encode(damaged).decode("ascii"),64))
+             +"\n-----END RSA PRIVATE KEY-----\n").encode("ascii")
+        key.write_bytes(pem)
+        def public():
+            return subprocess.check_output([executable,"pkey","-in",str(key),"-pubout"],
+                                           stderr=subprocess.DEVNULL,timeout=30)
+        original_public=subprocess.check_output([executable,"x509","-in",
+                         str(identity.directory/(name+".pem")),"-pubkey","-noout"],timeout=30)
+        assert public()==original_public
+        with pytest.raises(pki.PKIUnavailable):
+            pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")
+        assert key.read_bytes()==pem
+        key.write_bytes(saved[name+".key"])
+    assert _bytes(identity.directory)==saved

@@ -175,3 +175,4 @@
 - #399/421 merged 7b9f021/9dd1872. CI 256 slots 7.01MiB serialized sample; four fixtures 4.061s, service CPU .03s/RSS +132KiB, test process .09s/+612KiB. 04E1 read-only evidence CLI; physical UAT pending.
 - memory.md-20261203-central05b1.md (b926cb77ae9d0125bbc4407396e6f2b013c3c077); prior indexes retained.
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
+- #423 P2: explicit server CA constraints/usage and private key consistency checks; real non-CA and corrupted CRT fixtures; fresh gates pending.

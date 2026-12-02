@@ -99,6 +99,16 @@ def _validate(executable, directory, host):
     _private_dir(directory)
     for name in FILES:
         _private_file(directory / name)
+    # Explicitly trusted non-CA leaf certificates can pass verify against
+    # themselves. Require the generated dedicated root CA extension policy.
+    extensions = _openssl(executable, directory, "x509", "-in", "ca.pem",
+                          "-noout", "-ext", "basicConstraints,keyUsage,extendedKeyUsage",
+                          capture=True)
+    lines = [line.strip() for line in extensions.decode("ascii").splitlines()]
+    if lines != ["X509v3 Basic Constraints: critical", "CA:TRUE, pathlen:0",
+                 "X509v3 Key Usage: critical", "Certificate Sign, CRL Sign",
+                 "X509v3 Extended Key Usage:", "TLS Web Server Authentication"]:
+        raise PKIUnavailable("invalid server CA constraints or usage")
     # Dedicated server CA; never automatically use it as the client CA.
     _openssl(executable, directory, "verify", "-x509_strict", "-check_ss_sig",
              "-trusted", "ca.pem", "ca.pem")
@@ -106,6 +116,8 @@ def _validate(executable, directory, host):
              "-purpose", "sslserver", "-verify_ip", host,
              "-trusted", "ca.pem", "server.pem")
     for name in ("ca", "server"):
+        _openssl(executable, directory, "pkey", "-in", name+".key",
+                 "-passin", "pass:", "-check", "-noout")
         cert_public = _openssl(executable, directory, "x509", "-in", name+".pem",
                                "-pubkey", "-noout", capture=True)
         key_public = _openssl(executable, directory, "pkey", "-in", name+".key",
