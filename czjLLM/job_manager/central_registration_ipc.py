@@ -1,0 +1,103 @@
+"""CENTRAL-02C1: bounded same-UID registration packet handler.
+
+No listener or producer integration yet. One AF_UNIX SOCK_SEQPACKET
+connection, one request and one reply, owned/closed by the caller.
+"""
+import json
+import os
+import socket
+import struct
+import sys
+
+from czjLLM.job_manager.central_run_registry import RunObservation, _identifier
+
+MAX_PACKET_BYTES = 2048
+IO_TIMEOUT = 0.5
+_FIELDS = frozenset({"schema", "op", "run_id", "generation", "sequence",
+                     "total", "scheduled", "completed", "state"})
+_STATUSES = frozenset({"accepted", "not_registered", "capacity_exceeded",
+                       "identity_conflict", "duplicate", "out_of_order",
+                       "terminal", "counter_regression", "invalid_request"})
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate field")
+        result[key] = value
+    return result
+
+
+def _decode(packet):
+    if type(packet) is not bytes or not 0 < len(packet) <= MAX_PACKET_BYTES:
+        raise ValueError("invalid packet size")
+    try:
+        data = json.loads(packet.decode("utf-8"), object_pairs_hook=_unique_object)
+        if type(data) is not dict or data.keys() != _FIELDS:
+            raise ValueError("invalid fields")
+        if type(data["schema"]) is not int or data["schema"] != 1:
+            raise ValueError("invalid schema")
+        if data["op"] not in ("register", "update"):
+            raise ValueError("invalid operation")
+        run_id = _identifier(data["run_id"])
+        generation = _identifier(data["generation"])
+        obs = RunObservation(data["sequence"], data["total"], data["scheduled"],
+                             data["completed"], data["state"])
+        return run_id, generation, obs, data["op"] == "register"
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError("invalid registration packet") from None
+
+
+def encode_registration(run_id, generation, observation, *, register=False):
+    """Encode a full snapshot; no arbitrary objects or fields on the wire."""
+    _identifier(run_id)
+    _identifier(generation)
+    if type(observation) is not RunObservation or type(register) is not bool:
+        raise ValueError("invalid observation")
+    data = {"schema": 1, "op": "register" if register else "update",
+            "run_id": run_id, "generation": generation,
+            "sequence": observation.sequence, "total": observation.total,
+            "scheduled": observation.scheduled, "completed": observation.completed,
+            "state": observation.state}
+    return json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+
+
+def apply_packet(registry, packet):
+    """Pure packet validation before registry mutation, fixed safe status."""
+    try:
+        run_id, generation, obs, register = _decode(packet)
+    except ValueError:
+        return "invalid_request"
+    return registry.publish(run_id, generation, obs, register=register)
+
+
+def handle_registration(conn, registry):
+    """One bounded request on a connected same-UID Linux Unix seqpacket.
+
+    Return True only if a fixed reply was sent. Unauthorized peers receive
+    no reply and cannot mutate the registry. Caller closes the connection.
+    """
+    if sys.platform != "linux":
+        return False
+    try:
+        if (conn.family != socket.AF_UNIX
+                or conn.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE) != socket.SOCK_SEQPACKET):
+            return False
+        _, uid, _ = struct.unpack("3i", conn.getsockopt(
+            socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+        if uid != os.geteuid():
+            return False
+        conn.settimeout(IO_TIMEOUT)
+        packet, _, flags, _ = conn.recvmsg(MAX_PACKET_BYTES)
+        if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+            status = "invalid_request"
+        else:
+            status = apply_packet(registry, packet)
+        if status not in _STATUSES:
+            return False
+        reply = json.dumps({"schema": 1, "status": status},
+                           separators=(",", ":")).encode("ascii")
+        return conn.send(reply) == len(reply)
+    except (OSError, ValueError, struct.error):
+        return False

@@ -248,3 +248,69 @@ def test_central_candidate_does_not_replace_unrelated_file(tmp_path):
         path.write_text("keep", encoding="ascii")
         assert run_candidate(runtime, idle_timeout=1) == 3
         assert path.read_text(encoding="ascii") == "keep"
+
+
+def test_central_registration_packet_validation_and_no_mutation():
+    import json
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    from czjLLM.job_manager.central_registration_ipc import (
+        encode_registration, apply_packet, MAX_PACKET_BYTES)
+    registry = RunRegistry()
+    run, gen = "1" * 32, "a" * 32
+    packet = encode_registration(run, gen, RunObservation(0, 10, 0, 0), register=True)
+    data = json.loads(packet)
+    invalid = [b"", b"not-json", bytes([255]), b"[" * 2048,
+               b"x" * (MAX_PACKET_BYTES + 1),
+               packet.replace(b'"schema":1', b'"schema":1,"schema":1')]
+    for changed in ({"schema": True}, {"schema": 2}, {"op": "cancel"},
+                    {"sequence": True}, {"total": -1}, {"completed": 2**53},
+                    {"scheduled": 1.5}, {"state": "lost_contact"},
+                    {"generation": "path"}, {"run_id": "unknown"},
+                    {"path": "/private/file"}):
+        invalid.append(json.dumps({**data, **changed}).encode())
+    for item in invalid:
+        assert apply_packet(registry, item) == "invalid_request"
+    assert registry.snapshot()["runs"] == []
+    assert apply_packet(registry, packet) == "accepted"
+    assert apply_packet(registry, packet) == "duplicate"
+    update = encode_registration(run, gen, RunObservation(1, 10, 2, 1))
+    assert apply_packet(registry, update) == "accepted"
+    assert registry.snapshot()["runs"][0]["completed"] == 1
+    assert gen not in str(registry.snapshot())
+
+
+def test_central_registration_real_unix_packets_and_truncation():
+    import json
+    import socket
+    import sys
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    from czjLLM.job_manager.central_registration_ipc import (
+        encode_registration, handle_registration, MAX_PACKET_BYTES)
+    if sys.platform != "linux":
+        pytest.skip("Linux Unix peer credentials")
+    registry = RunRegistry()
+    run, gen = "1" * 32, "a" * 32
+    packet = encode_registration(run, gen, RunObservation(0, 3, 0, 0), register=True)
+    def exchange(raw):
+        left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        with left, right:
+            left.settimeout(1)
+            left.sendall(raw)
+            assert handle_registration(right, registry)
+            response = json.loads(left.recv(1024))
+            assert response.keys() == {"schema", "status"}
+            assert response["schema"] == 1
+            return response["status"]
+    # A valid packet with excess trailing whitespace is still rejected if
+    # the transport truncated the original datagram.
+    assert exchange(packet + b" " * MAX_PACKET_BYTES) == "invalid_request"
+    assert registry.snapshot()["runs"] == []
+    assert exchange(packet) == "accepted"
+    assert exchange(packet) == "duplicate"
+    assert exchange(encode_registration(run, "b" * 32, RunObservation(1, 3, 1, 0))) == "identity_conflict"
+    assert exchange(encode_registration(run, gen, RunObservation(1, 3, 3, 3, "completed"))) == "accepted"
+    assert registry.snapshot()["counts"]["completed"] == 1
+    # Stream socket is not the accepted transport.
+    left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    with left, right:
+        assert not handle_registration(right, registry)
