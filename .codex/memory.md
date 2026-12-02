@@ -158,3 +158,4 @@
 - CENTRAL-04A source adds same-UID snapshot-v1 IPC, strict bounded full registry read and real service/idle regression. No auto-launch on read or HTTP. Fresh gates and physical UAT pending.
 - CENTRAL-04B1 explicit loopback HTTP dashboard with real snapshot IPC, transient capability, 5s refresh and independent row bars; real HTTP/service regression added. Hosted CI/browser UAT pending.
 - #404-407 accepted through b36f2d5 (hosted gates/review, no physical UAT). 04B2 candidate adds singleton-owned HTTP, private same-UID link, idle close and conflict tests; CI pending.
+- 04C1 source: exact-ID read-only Run detail route and browser selection from one snapshot, unknown/absent distinction; HTTP isolation tests and static UI contract added. CI/browser UAT pending.

@@ -195,3 +195,4 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-04A same authenticated local seqpacket listener serves bounded read-only registry snapshots; no lifecycle refresh, no generation token, no HTTP yet.
 - CENTRAL-04B1 separate opt-in local HTTP diagnostic process reads 04A; fixed loopback, transient capability, no control/launch. Daemon listener integration deferred.
 - 04B2 singleton owns optional HTTP worker; locked registry reads, HTTP close before lease release; initial port via ENV, private link IPC.
+- 04C1 selected Run keyed by full UUID; detail HTTP projection or same-snapshot browser selection; no alternate identity fallback.

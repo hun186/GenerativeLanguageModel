@@ -153,3 +153,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - CENTRAL-04A reuse same-UID IPC for exact snapshot-v1 request, strict 128KiB response, no arbitrary path/filter, no auto-launch or idle refresh; distinguish absent from empty.
 - CENTRAL-04B1 ephemeral fragment/bearer, exact Host/Origin, no CORS/storage/raw paths; separate diagnostic listener until daemon integration.
 - 04B2 first daemon configuration wins, no producer bind/reconfigure; ephemeral capability only via same-UID IPC, no credential file.
+- 04C1 exact ID and bearer for detail; 404 not observed vs 503 unknown. UI uses one snapshot and keeps selection without switching to another Run.

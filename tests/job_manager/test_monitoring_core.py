@@ -994,3 +994,77 @@ def test_central_runtime_dashboard_env_fail_open(monkeypatch):
     monkeypatch.setenv("GLM_WEB_PORT", "9011")
     monkeypatch.setenv("GLM_WEB_HOST", "0.0.0.0")
     assert CentralRuntimeMonitor.from_environment().dashboard_port is None
+
+def test_central_dashboard_run_detail_isolated_and_unavailable():
+    import http.client
+    import json
+    import sys
+    import threading
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    if sys.platform != "linux":
+        pytest.skip("Linux local dashboard")
+    registry = RunRegistry()
+    a, b, gen = "1"*32, "2"*32, "a"*32
+    assert registry.publish(a, gen, RunObservation(3, 20, 8, 7, "interrupted"), register=True) == "accepted"
+    assert registry.publish(b, gen, RunObservation(9, 70, 41, 22), register=True) == "accepted"
+    live = [registry]
+    with DashboardServer("/unused", 0,
+                         snapshot_provider=lambda: live[0].snapshot() if live[0] is not None else None) as server:
+        auth = {"Authorization": "Bearer " + server.access}
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        def read(path, headers=None):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            try:
+                conn.request("GET", path, headers=headers or {})
+                response = conn.getresponse()
+                return response.status, response.read()
+            finally:
+                conn.close()
+        try:
+            path = "/api/runs/" + a
+            assert read(path)[0] == 401
+            assert read(path, {**auth, "Origin": "http://untrusted.invalid"})[0] == 403
+            status, body = read(path, auth)
+            assert status == 200
+            data = json.loads(body)
+            assert data.keys() == {"schema", "scope", "run"}
+            assert data["schema"] == 1
+            assert data["run"]["run_id"] == a
+            assert data["run"]["state"] == "interrupted"
+            assert data["run"]["completed"] == 7
+            assert data["run"]["sink_readback_verified"] is False
+            assert b.encode() not in body and gen.encode() not in body
+            status, body = read("/api/runs/" + b, auth)
+            assert status == 200 and json.loads(body)["run"]["completed"] == 22
+            assert read("/api/runs/" + "f"*32, auth) == (404, b'{"status":"not_observed"}')
+            for invalid in ("../", a.upper()+"x", a+"?other="+b, a+"/", "%31"*32):
+                assert read("/api/runs/"+invalid, auth)[0] == 404
+            # Missing snapshot is not the same as a valid snapshot without this ID.
+            import time
+            live[0] = None
+            deadline = time.monotonic() + 4
+            while True:
+                code, body = read(path, auth)
+                if code == 503:
+                    break
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+            assert body == b'{"status":"unavailable"}'
+            assert read("/api/runs/" + "f"*32, auth)[0] == 503
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+        assert not thread.is_alive()
+
+
+def test_central_dashboard_run_selection_contract():
+    from czjLLM.job_manager.central_dashboard_assets import HTML, JS
+    assert 'id="run-select"' in HTML and 'id="detail"' in HTML and 'id="back"' in HTML
+    assert 'latest.runs.find(row=>row.run_id===selected)' in JS
+    assert 'latest=null' in JS and 'detail.replaceChildren()' in JS
+    assert 'select.value=selected' in JS
+    assert '目前中控未觀察到所選 Run' in JS
+    assert 'Worker、Audit、Quality 尚未接入' in JS
+    assert 'innerHTML' not in JS
