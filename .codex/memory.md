@@ -160,3 +160,4 @@
 - #404-407 accepted through b36f2d5 (hosted gates/review, no physical UAT). 04B2 candidate adds singleton-owned HTTP, private same-UID link, idle close and conflict tests; CI pending.
 - 04C1 source: exact-ID read-only Run detail route and browser selection from one snapshot, unknown/absent distinction; HTTP isolation tests and static UI contract added. CI/browser UAT pending.
 - 04D1 candidate adds numeric per-run diagnostic IPC, independent sequence, identity checks and 8s expiry; real transport/freshness tests. No production producer/UI yet; CI pending.
+- #408/409 merged through 3518f18; 04D2 candidate reuses exact run meter/audit sources in separate background reader, numeric IPC and selected Run HTTP/UI. Real meter/worker fixtures and actual transport tests; hosted/browser UAT pending.

@@ -176,24 +176,18 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - WEB-05C1: shared AuditAccumulator; incremental reader retains numeric samples and hashed template groups, consumes complete CSV records, verifies file generation/checkpoint and suppresses incomplete results. Background reader caches complete snapshots. Desktop full snapshot behavior retained.
 
 - WEB-05D1 per-generation HMAC model/endpoint aliases, context/source, max32 groups with unidentified/omitted counts. Upcoming on-demand Central Monitor isolates projections per run and listener lifetime.
-
 - CENTRAL-01: pure in-memory locked RunRegistry; full per-run snapshots keyed by run ID and generation, monotonic sequence/counters, explicit terminal state, lost-contact hold. On-demand independent daemon planned; no IPC or runtime integration yet.
-
 - CENTRAL-02A Linux singleton lease uses owner-only runtime directory, persistent private lock inode and nonblocking flock. Independent daemon must acquire itself and hold through listener cleanup; no PID authority.
-
 - CENTRAL-02B1 detached Python process in own session acquires singleton; private same-UID Unix SOCK_SEQPACKET readiness socket only. Parent exit independence tested; no HTTP, Run registration or runtime entry integration.
-
 - CENTRAL-02C1 one connected Linux Unix seqpacket, same UID via SO_PEERCRED, bounded numeric JSON to RunRegistry; caller owns close. No listener/runtime/HTTP yet.
-
 - CENTRAL-02C2 internal single-threaded Linux service owns singleton and private seqpacket; explicit registry interruption accepted, lost contact holds idle. Readiness not activity. No runtime startup, TCP/HTTP or durable store yet.
-
 - CENTRAL-03A1 explicit monitoring-side service client starts the actual service, uses existing authenticated IPC, retries missing/ambiguous registration with the same snapshot. No synchronous compute integration, no heartbeat scheduling or durable state.
-
 - CENTRAL-03A2: GLM_UI_MODE=central opts Linux shared SQL/Table/ES orchestrator into one per-run background reporter; UUID identity, 5s observed console counters, bounded normal terminal report; no per-run HTTP or computation dependency. Legacy modes unchanged.
-
 - CENTRAL-03B public coordinator wrapper reports KeyboardInterrupt as interrupted, rethrows; terminal counters captured at transition, single IPC writer; no worker termination or durable history inference.
 - CENTRAL-04A same authenticated local seqpacket listener serves bounded read-only registry snapshots; no lifecycle refresh, no generation token, no HTTP yet.
 - CENTRAL-04B1 separate opt-in local HTTP diagnostic process reads 04A; fixed loopback, transient capability, no control/launch. Daemon listener integration deferred.
 - 04B2 singleton owns optional HTTP worker; locked registry reads, HTTP close before lease release; initial port via ENV, private link IPC.
 - 04C1 selected Run keyed by full UUID; detail HTTP projection or same-snapshot browser selection; no alternate identity fallback.
 - 04D1 bounded per-run diagnostic slot shares registry lock; separate sequence/time, no heartbeat/idle refresh, numeric visible-page coverage only.
+- architecture.md-20261202-central04d2.md (a01f746283ed884b86cb5dfba1d602bcb03f33e8).
+- 04D2 per-run document reader independent of heartbeat; exact producer paths, numeric projection only; selected-ID HTTP diagnostic read, abort stale selection.

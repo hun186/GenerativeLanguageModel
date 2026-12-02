@@ -184,3 +184,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.
 - 04C1 details expose registry observation only, not Worker/Audit/Quality; selected missing/unknown clears prior data. Browser UAT pending.
 - 04D1 no runtime diagnostic producer yet; terminal/lost/stale hide live coverage; no historical or GPU inference. CI/physical UAT pending.
+- 04D2 covers numeric visible-page Worker/document coverage only; not individual call rows or whole-run activity. Source unavailable -> null; browser/live scheduler UAT pending.

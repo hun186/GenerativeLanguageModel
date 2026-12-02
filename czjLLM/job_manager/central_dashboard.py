@@ -17,11 +17,12 @@ class DashboardServer(HTTPServer):
     allow_reuse_address = False
     request_queue_size = 8
 
-    def __init__(self, runtime_dir, port, *, snapshot_provider=None):
+    def __init__(self, runtime_dir, port, *, snapshot_provider=None, diagnostic_provider=None):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux loopback dashboard only")
         self.runtime_dir = runtime_dir
         self.snapshot_provider = snapshot_provider
+        self.diagnostic_provider = diagnostic_provider
         self._stop = threading.Event()
         self._active_lock = threading.Lock()
         self._active = None
@@ -81,6 +82,12 @@ class DashboardServer(HTTPServer):
             self._thread.join(timeout=2)
         self.server_close()
 
+    def diagnostic(self, run_id):
+        if self.diagnostic_provider is not None:
+            return self.diagnostic_provider(run_id)
+        from czjLLM.job_manager.central_service import query_diagnostic
+        return query_diagnostic(self.runtime_dir, run_id)
+
     def snapshot(self):
         now = time.monotonic()
         if self._cached_at is None or now - self._cached_at >= 1:
@@ -132,7 +139,8 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path in assets:
             return self._send(200, *assets[self.path])
         detail = re.fullmatch(r"/api/runs/([0-9a-f]{32})", self.path)
-        if self.path != "/api/runs" and detail is None:
+        diagnostic = re.fullmatch(r"/api/runs/([0-9a-f]{32})/diagnostics", self.path)
+        if self.path != "/api/runs" and detail is None and diagnostic is None:
             return self._send(404, "not found")
         supplied = self.headers.get_all("Authorization")
         expected = "Bearer " + self.server.access
@@ -140,6 +148,13 @@ class _Handler(BaseHTTPRequestHandler):
                 or not supplied[0].isascii()
                 or not hmac.compare_digest(supplied[0], expected)):
             return self._send(401, "unauthorized")
+        if diagnostic is not None:
+            data = self.server.diagnostic(diagnostic.group(1))
+            if data is None:
+                return self._send(503, '{"status":"unavailable"}', "application/json")
+            status = 404 if data["status"] == "not_observed" else 200
+            return self._send(status, json.dumps(data, ensure_ascii=True, allow_nan=False,
+                                                 separators=(",", ":")), "application/json")
         snap = self.server.snapshot()
         if snap is None:
             return self._send(503, '{"status":"unavailable"}', "application/json")

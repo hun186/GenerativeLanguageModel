@@ -176,13 +176,6 @@
 
 - [ ] #402 process tests/review, upstream integration; next producer auto-start/reconnect and best-effort explicit Ctrl+C terminal reporting, durable history, HTTP/PKI. No changes to operator invocation until acceptance.
 
-- [ ] CENTRAL-03A1 client source/real subprocess regression gates and upstream integration; CENTRAL-03A2 wire background producer, stable run identity/heartbeat, fail-open defaults; CENTRAL-03B terminal Ctrl+C report. No physical rollout yet.
-
-- [ ] CENTRAL-03A2 source integration and real concurrent reporter tests pending CI/review; CENTRAL-03B explicit KeyboardInterrupt reporting, scheduler UAT, CENTRAL-04 HTTP dashboard remain open. #399 needs context merge.
-
-- [ ] CENTRAL-03B source and subprocess signal regression pending gates; live scheduler acceptance, CENTRAL-04 dashboard and CENTRAL-06 durable history remain open.
-- [ ] CENTRAL-04A local snapshot IPC gates; CENTRAL-04B loopback Dashboard, 04C/D per-run readers and diagnostics, 05 TLS/auth, 06 history remain open.
-- [ ] 04B1 dashboard CI/browser UAT; 04B2 daemon listener lifecycle, 04C/D readers, 05 TLS/auth, 06 history pending.
-- [ ] 04B2 CI/browser/scheduler UAT; 04C/D per-run diagnostics, 05 TLS/auth, 06 history, #399 integration.
-- [ ] 04C1 CI/browser UAT; 04D actual per-run Worker/Audit/Quality transport and isolation.
-- [ ] 04D1 CI; 04D2 wire per-run DocumentMonitor producer and UI; Audit/Quality later.
+- [ ] Central 03/04A-C live scheduler/browser UAT; 04D1 CI and 04D2 integration; 04D Audit/Quality, 05 TLS/auth, 06 history; #399 integration. No physical rollout.
+- backlog.md-20261202-central04d2.md (e5f15a931ec07de84263608f65a81cd6e6a158f7).
+- [ ] 04D2 hosted/browser UAT; detailed Worker calls, Audit/Quality and multi-run resource/UAT remain.
