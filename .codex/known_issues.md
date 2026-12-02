@@ -174,14 +174,13 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - CENTRAL-03A1 source-only: caller must run off computation thread and own identity/sequence; bounded socket probes may extend startup deadline. Hosted CI and real GLM scheduler UAT pending; restart restores only reported snapshots, not historical runs.
 
 - CENTRAL-03A2 Linux opt-in only; per-UID /tmp lifetime, console counters not sink readback, terminal best effort (2s join). Exceptional unwind stops reporter without guessing terminal state; Ctrl+C explicit report pending. Hosted CI and physical scheduler UAT pending.
-- #404 initial CI failure was static source-location regression after lifecycle wrapper; assertions now target actual coordinator and verify public delegation. Fresh hosted run needed.
-
 - CENTRAL-03B delivery is best effort, not a guarantee on repeated Ctrl+C/SIGKILL, blocked IPC, pre-registration interruption or process exit. Lost contact stays nonterminal; no remote cancel or durable ACK. Physical scheduler UAT pending.
-- #404 second CI failure was another pre-wrapper source inspection, not a failed runtime ordering assertion. Existing policy-before-worker assertion preserved.
-- #405 subprocess readiness timeout remains unverified root cause; distinguish import vs registration, allow bounded cold startup. No change to production IPC timeouts.
+- #405 cold subprocess readiness cause unverified; bounded startup window, no production IPC timeout change.
 - CENTRAL-04A read failures return None (unknown, not empty); snapshot covers one volatile service lifetime only. No durable history, HTTP or remote authorization yet.
 - CENTRAL-04B1 requires interactive private link; no remote/TLS/automatic lifecycle or browser UAT. 1s cache; unavailable reported unknown.
 - 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.
 - 04C1 details expose registry observation only, not Worker/Audit/Quality; selected missing/unknown clears prior data. Browser UAT pending.
 - 04D1 no runtime diagnostic producer yet; terminal/lost/stale hide live coverage; no historical or GPU inference. CI/physical UAT pending.
 - 04D2 covers numeric visible-page Worker/document coverage only; not individual call rows or whole-run activity. Source unavailable -> null; browser/live scheduler UAT pending.
+- known_issues.md-20261202-central04d3.md (91bb287b5450f717ed87b5b29c6d10b17d932354).
+- 04D3 audit counts are completed CSV observations, not provider attempts or sink proof; incomplete/unsafe scan hides counts. Old daemon supports only coverage; live UAT pending.

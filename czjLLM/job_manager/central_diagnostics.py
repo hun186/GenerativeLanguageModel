@@ -11,6 +11,9 @@ from czjLLM.job_manager.monitoring_core import MAX_COUNT
 
 DOC_FIELDS = ("all", "active", "errors", "matching", "omitted")
 WORKER_FIELDS = ("count", "omitted", "running_rows_without_observations")
+AUDIT_FIELDS = ("status", "calls", "failures", "scanned_bytes", "total_bytes")
+AUDIT_MAX_BYTES = 512 * 1024 * 1024
+AUDIT_MAX_ROWS = 200000
 MAX_DIAGNOSTIC_AGE = 8
 MAX_DIAGNOSTIC_PACKET = 2048
 READ_PREFIX = b"diagnostics-v1:"
@@ -43,11 +46,13 @@ class DiagnosticObservation:
     sequence: int
     documents: tuple | None = None
     workers: tuple | None = None
+    audit: tuple | None = None
 
     def __post_init__(self):
         _count(self.sequence)
         _counts(self.documents, DOC_FIELDS)
         _counts(self.workers, WORKER_FIELDS)
+        _validate_audit(self.audit)
         if self.workers is not None and self.documents is None:
             raise ValueError("worker coverage requires document view")
         if self.documents is not None:
@@ -60,13 +65,38 @@ class DiagnosticObservation:
                 raise ValueError("invalid worker coverage")
 
     def public(self):
-        return {"sequence": self.sequence,
-                "documents": dict(zip(DOC_FIELDS, self.documents)) if self.documents is not None else None,
-                "workers": dict(zip(WORKER_FIELDS, self.workers)) if self.workers is not None else None}
+        result = {"sequence": self.sequence,
+                  "documents": dict(zip(DOC_FIELDS, self.documents)) if self.documents is not None else None,
+                  "workers": dict(zip(WORKER_FIELDS, self.workers)) if self.workers is not None else None}
+        if self.audit is not None:
+            result["audit"] = dict(zip(AUDIT_FIELDS, self.audit))
+        return result
+
+
+def _validate_audit(value):
+    if value is None:
+        return
+    if type(value) is not tuple or len(value) != len(AUDIT_FIELDS):
+        raise ValueError("invalid audit fields")
+    state, calls, failures, scanned, total = value
+    if state == "observed":
+        if (_count(failures) > _count(calls) or calls > AUDIT_MAX_ROWS
+                or scanned is not None or total is not None):
+            raise ValueError("invalid audit totals")
+    elif state == "catching_up":
+        if (calls is not None or failures is not None
+                or _count(scanned) > _count(total) or total > AUDIT_MAX_BYTES):
+            raise ValueError("invalid audit scan progress")
+    elif state in ("waiting_for_audit", "unavailable_or_over_budget", "stale"):
+        if any(v is not None for v in value[1:]):
+            raise ValueError("unknown audit cannot carry totals")
+    else:
+        raise ValueError("invalid audit status")
 
 
 def _from_public(data):
-    if type(data) is not dict or data.keys() != {"sequence", "documents", "workers"}:
+    required = {"sequence", "documents", "workers"}
+    if type(data) is not dict or data.keys() not in (required, required | {"audit"}):
         raise ValueError("invalid diagnostic fields")
     def unpack(value, fields):
         if value is None:
@@ -74,8 +104,13 @@ def _from_public(data):
         if type(value) is not dict or value.keys() != set(fields):
             raise ValueError("invalid coverage fields")
         return tuple(value[key] for key in fields)
+    audit = data.get("audit")
+    if "audit" in data:
+        if type(audit) is not dict or audit.keys() != set(AUDIT_FIELDS):
+            raise ValueError("invalid audit fields")
+        audit = tuple(audit[key] for key in AUDIT_FIELDS)
     return DiagnosticObservation(data["sequence"], unpack(data["documents"], DOC_FIELDS),
-                                 unpack(data["workers"], WORKER_FIELDS))
+                                 unpack(data["workers"], WORKER_FIELDS), audit)
 
 
 def _unique(pairs):

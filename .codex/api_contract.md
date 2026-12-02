@@ -168,5 +168,7 @@ Accepted through #239; historical chronology is archived.
 - `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
-- Central exact archives: central02c2.md (219290db4583d0c09534afb9ab5e219f0c44cb7d); central03a1.md (86eec84b716c6a8d450b8b5ef1b075c786d56545); central03a2.md (65f214db22404f20bb5c577e67cb27af49b224d7); central03b.md (e354bbeb4f453e366214ea8b10aa86d5d2a4ac0d); central04a.md (80fb2f74c3da7c7e324af3c0665bcf478dccf25d); central04b1.md (616769461ee1edc8b61570a0c87a448a2ea18d4c); central04b2.md (9dcae2246aaf8dce7488bc63db6058d1c77663d3); central04c1.md (a78a337bc49bca8a196abd38c995264227a9048b); central04d1.md (ce6bb91b2fbde780b7bd428927aa0d4993606e4a) (prefix api_contract.md-20261202-).
+- Earlier Central exact archive index: api_contract.md-20261202-central04d3.md (full exact history retained).
 - api_contract.md-20261202-central04d2.md (696d62950ccd0051e3e44a9b38015d38b87b94bc).
+- 04D3 optional audit{status,calls,failures,scanned_bytes,total_bytes}: complete counts only; 200k rows/512MiB; old shape accepted, explicit invalid_request fallback only.
+- api_contract.md-20261202-central04d3.md (2d092f3ef2c973b8026272a58d83e70e1550b146).

@@ -1066,7 +1066,7 @@ def test_central_dashboard_run_selection_contract():
     assert 'latest=null' in JS and 'detail.replaceChildren()' in JS
     assert 'select.value=selected' in JS
     assert '目前中控未觀察到所選 Run' in JS
-    assert 'Audit、Quality 尚未接入' in JS
+    assert 'Quality、Token 與模型效能尚未接入' in JS
     assert 'data.run_id!==id' in JS and 'diagnosticRequest.abort()' in JS
     assert 'innerHTML' not in JS
 
@@ -1243,3 +1243,111 @@ def test_central_document_coverage_unknown_is_not_zero():
             "workers":{"status":"waiting_for_audit"}}
     obs = coverage_observation(2,view)
     assert obs.documents == (0,0,0,0,0) and obs.workers is None
+
+def test_central_audit_projection_strict_legacy_and_new_shapes():
+    from czjLLM.job_manager.central_diagnostics import DiagnosticObservation, encode_update, decode_update
+    from czjLLM.job_manager.central_document_reporter import audit_observation
+    run, gen = "1"*32, "2"*32
+    old = DiagnosticObservation(1)
+    assert "audit" not in old.public()
+    assert decode_update(encode_update(run, gen, old)) == (run, gen, old)
+    complete = audit_observation({"status":"observed","calls":5,"failures":1,"model":"PRIVATE"})
+    assert complete == ("observed",5,1,None,None)
+    sample = DiagnosticObservation(2, audit=complete)
+    assert decode_update(encode_update(run, gen, sample)) == (run, gen, sample)
+    assert b"PRIVATE" not in encode_update(run, gen, sample)
+    assert audit_observation({"status":"catching_up","scanned_bytes":10,"total_bytes":20}) == ("catching_up",None,None,10,20)
+    for bad in [("observed",True,0,None,None), ("observed",1,2,None,None),
+                ("catching_up",1,0,1,2), ("catching_up",None,None,3,2),
+                ("stale",1,0,None,None), ("observed",200001,0,None,None)]:
+        with pytest.raises(ValueError):
+            DiagnosticObservation(3, audit=bad)
+    assert audit_observation({"status":"observed","calls":0,"failures":0})[1:3] == (0,0)
+
+
+def test_central_audit_real_incremental_files_and_http(tmp_path):
+    import http.client
+    import json
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.central_service import query_dashboard_link, query_diagnostic
+    if sys.platform != "linux":
+        pytest.skip("Linux private service")
+    with tempfile.TemporaryDirectory(prefix="glm-audit-") as root:
+        runtime = Path(root) / "run"
+        header = "ok,prompt_file,token_usage_source,input_tokens,output_tokens,elapsed_seconds\n"
+        good = "YES,PRIVATE_FILE,llm_api_usage,100,20,2\n"
+        bad = "NO,PRIVATE_FILE,llm_api_usage,100,20,2\n"
+        reporters = []
+        for n in (1, 2):
+            audit = tmp_path / ("llm_call_audit_20261102-" + str(n) + ".csv")
+            audit.write_text(header + good*n + bad*(n-1), encoding="utf-8")
+            reporter = CentralRuntimeMonitor(runtime, interval=0.2, idle_timeout=2, dashboard_port=0)
+            reporter.configure_documents("", audit)
+            reporters.append((reporter, audit))
+        def wait(reporter, state, calls=None):
+            deadline = time.monotonic() + 20
+            while True:
+                data = query_diagnostic(runtime, reporter.run_id)
+                if data and data["status"] == "reported":
+                    audit = data["observation"].get("audit")
+                    if audit and audit["status"] == state and (calls is None or audit["calls"] == calls):
+                        return audit
+                assert time.monotonic() < deadline
+                time.sleep(0.1)
+        try:
+            for reporter, _ in reporters:
+                reporter.start(SimpleNamespace(total=10,n=5), SimpleNamespace(n=2))
+            a, audit = reporters[0]
+            b, _ = reporters[1]
+            assert wait(a,"observed",1)["failures"] == 0
+            assert wait(b,"observed",3)["failures"] == 1
+            with audit.open("a", encoding="utf-8") as fp:
+                fp.write(bad)
+            assert wait(a,"observed",2)["failures"] == 1
+            assert wait(b,"observed",3)["failures"] == 1
+            link = urlsplit(query_dashboard_link(runtime))
+            conn = http.client.HTTPConnection(link.hostname, link.port, timeout=3)
+            try:
+                conn.request("GET", "/api/runs/"+a.run_id+"/diagnostics",
+                             headers={"Authorization":"Bearer "+link.fragment})
+                response = conn.getresponse()
+                raw = response.read()
+                assert response.status == 200
+                assert json.loads(raw)["observation"]["audit"]["calls"] == 2
+                assert b"PRIVATE" not in raw and b.run_id.encode() not in raw
+            finally:
+                conn.close()
+            audit.write_text(header + "MAYBE,PRIVATE_FILE,llm_api_usage,100,20,2\n", encoding="utf-8")
+            assert wait(a,"unavailable_or_over_budget")["calls"] is None
+            assert wait(b,"observed",3)["calls"] == 3
+        finally:
+            for reporter, _ in reporters:
+                reporter.finish("interrupted")
+                reporter.close()
+
+
+def test_central_audit_old_daemon_fallback_only_explicit_rejection(monkeypatch):
+    from czjLLM.job_manager import central_document_reporter as module
+    for status in ("invalid_request", None, "accepted"):
+        reporter = module.CentralDocumentReporter("/unused","1"*32,"2"*32,"","")
+        observations = []
+        def publish(_runtime, _run, _gen, obs):
+            observations.append(obs)
+            if len(observations) == 2:
+                reporter._stop.set()
+            return status
+        monkeypatch.setattr(module,"publish_diagnostic",publish)
+        # Stop at next wait, without suppressing fallback inside this iteration.
+        monkeypatch.setattr(reporter._stop,"wait",lambda _: reporter._stop.set())
+        reporter._run()
+        assert observations[0].audit is not None
+        assert len(observations) == (2 if status == "invalid_request" else 1)
+        if len(observations) == 2:
+            assert observations[1].audit is None
+            assert observations[1].sequence == observations[0].sequence
