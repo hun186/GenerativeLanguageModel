@@ -177,15 +177,15 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 
 - WEB-05D1 per-generation HMAC model/endpoint aliases, context/source, max32 groups with unidentified/omitted counts. Upcoming on-demand Central Monitor isolates projections per run and listener lifetime.
 - CENTRAL-01: pure in-memory locked RunRegistry; full per-run snapshots keyed by run ID and generation, monotonic sequence/counters, explicit terminal state, lost-contact hold. On-demand independent daemon planned; no IPC or runtime integration yet.
-- CENTRAL-02A Linux singleton lease uses owner-only runtime directory, persistent private lock inode and nonblocking flock. Independent daemon must acquire itself and hold through listener cleanup; no PID authority.
+- CENTRAL-02A owner-private Linux flock lease, persistent lock inode, no PID authority.
 - CENTRAL-02B1 detached candidate: own session, singleton, same-UID readiness; parent exit independent. Superseded by real service.
 - CENTRAL-02C1 one connected Linux Unix seqpacket, same UID via SO_PEERCRED, bounded numeric JSON to RunRegistry; caller owns close. No listener/runtime/HTTP yet.
 - CENTRAL-02C2 singleton private seqpacket, serial admission/idle, lost contact nonterminal; superseded by runtime and HTTP integration.
 - CENTRAL-03A1 detached client retries same full snapshot on missing/ambiguous registration; authenticated IPC, no computation dependency.
 - CENTRAL-03A2 explicit Linux central SQL/Table/ES reporter, UUID/5s console counters, bounded terminal report; legacy modes unchanged.
-- CENTRAL-03B public coordinator wrapper reports KeyboardInterrupt as interrupted, rethrows; terminal counters captured at transition, single IPC writer; no worker termination or durable history inference.
-- CENTRAL-04A same authenticated local seqpacket listener serves bounded read-only registry snapshots; no lifecycle refresh, no generation token, no HTTP yet.
-- CENTRAL-04B1 separate opt-in local HTTP diagnostic process reads 04A; fixed loopback, transient capability, no control/launch. Daemon listener integration deferred.
+- CENTRAL-03B wrapper freezes first terminal counts, rethrows Ctrl+C; no worker termination or durable inference.
+- CENTRAL-04A authenticated bounded registry snapshots; no lifecycle refresh, generation hidden.
+- CENTRAL-04B1 loopback diagnostic HTTP, transient capability, no control/launch.
 - 04B2 singleton owns optional HTTP worker; locked registry reads, HTTP close before lease release; initial port via ENV, private link IPC.
 - 04C1 selected Run keyed by full UUID; detail HTTP projection or same-snapshot browser selection; no alternate identity fallback.
 - 04D1 bounded per-run diagnostic slot shares registry lock; separate sequence/time, no heartbeat/idle refresh, numeric visible-page coverage only.
@@ -195,3 +195,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 04D3 diagnostic observation optional audit projection; same per-run reader, bounded incremental scan, legacy coverage fallback on explicit invalid_request; selected Run UI only.
 - architecture.md-20261202-central04d4a.md (4924f79042dd9ae5c984909c48be1ce5feffd79c).
 - 04D4A optional aggregate performance in existing 2048B diagnostic slot; validated fixed metrics/cache/SSE coverage, no extra scan; group comparison separate.
+- architecture.md-20261202-central04d4b1.md (83053f35ec9e7bd7d36982e60696773ce6f7ab07).
+- 04D4B1 separate bounded anonymous group projection/codec (32KiB/32 groups), exact sequence envelope; existing 2048B paths unchanged. Integration deferred.

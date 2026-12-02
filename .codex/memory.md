@@ -164,3 +164,4 @@
 - #408–410 accepted through a06cf6c. 04D3 candidate reuses IncrementalAuditReader via per-run background DocumentMonitor, strict nullable complete counts vs byte catch-up, legacy explicit rejection fallback, real file/HTTP tests. CI/browser UAT pending.
 - #411 merged 208bc67; 04D4A candidate adds bounded aggregate Audit distributions, weighted provider cache, effective source and SSE coverage; real CSV/HTTP and packet tests; CI/browser UAT pending. 04D4B grouped comparison separate.
 - #413 P2 equal samples can produce tiny percentile inversion; bounded relative tolerance 1e-15 and producer normalization, real CSV regression; fresh CI/review pending.
+- #413 P2 fixed f15cd52. 04D4B1 candidate adds strict 32KiB group projection/codec and real AuditComparison tests; service/runtime/HTTP wiring remains 04D4B2. Hosted CI pending.
