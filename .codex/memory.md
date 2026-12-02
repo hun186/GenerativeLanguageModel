@@ -142,3 +142,5 @@
 - #400 CENTRAL-02B1 prior CI 46375161402/scan 46375161457 passed; P1 context sync addressed here, fresh gates pending; #398 integrated main and review requested. Candidate only.
 
 - CENTRAL-02C1 #401 adds strict registration packet codec and authenticated local handler; first-head scan passed, CI pending. #400 P1 context addressed; #398/#399 fresh integration gates pending.
+
+- #398/#400/#401 integrated CI failed archive-index regression. Restored required direct references, archived exact pre-fix contracts, parent d6ca758 integrated; fresh gates pending.
