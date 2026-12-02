@@ -172,5 +172,6 @@
 - 04D6A candidate central-only anonymized worker activity projection/16KiB codec, 24-call visible-page bound, numeric last-observed clocks; real dispatch/legacy tests. Integration 04D6B pending.
 - #417 merged eba66d9. #418 worker codec P2 capacity/clock/fixture fixes d7b3eb4; #419 worker transport/UI fb235c2; fresh Linux gates pending.
 - 04D6C candidate: 256-entry registry capacity and packet accounting, 4 actual per-run file reporters + owned service/HTTP, controlled blocked Quality and heartbeat/diagnostic isolation, procfs CPU/RSS/IO samples. CI pending; not production performance proof.
-- memory.md-20261202-pr399-reconcile.md (42085245398079e8c02ddbce14a4e52ae8e6210b); prior indexes retained.
 - #418/419/420 merged af7160c/1de183f/bae3963; CI+Review passed. #399 conflict reconciliation preserves main and exact archives; operator UAT in docs/usage/web_worker_coverage_uat_20261130.md. Physical central UAT pending.
+- memory.md-20261202-central04e1.md (43ea60a8ca0550d0898c1a0898c0619bf4da0249); earlier indexes retained.
+- #418/419/420 merged; #399 reconciled candidate f410d58. 04E1 read-only selected Run evidence collector and physical A/B/browser procedure; CI resource output enabled, new real IPC tests. No physical test yet.

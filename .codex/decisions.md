@@ -166,3 +166,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 04D6B attach after accepted diagnostic ACK including legacy coverage fallback; no new scans or lifecycle refresh; exact ID/sequence UI.
 - 04D6C require functional/capacity/isolation assertions; collect resource samples separately without unstable hosted timing thresholds or production overhead claims.
 - Reconcile #399 onto main without replacing newer central source/context; preserve legacy row partition and exact archives; IP != exact endpoint URL.
+- 04E1 no automatic workload or sink mutation, operator-controlled isolated A/B; no hardcoded overhead threshold; capture CI resource output without claiming physical results.

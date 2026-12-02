@@ -189,6 +189,7 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - #416 P2 fixed bounded archive hashing/replay and late active creation; fresh gates pending.
 - 04D5B independent Quality; no sink/provider proof.
 - 04D6B last-observed visible-page only; transient unreported, old daemon rejects; no GPU/process identity.
-- 04D6C local fixtures only, procfs indicative, no production performance threshold. Physical/browser UAT pending.
-- known_issues.md-20261202-pr399-reconcile.md (9631a012cfd9b5ab7303596190391efa9f62c1be); prior indexes retained.
-- 2026-11-30 local web UAT nonstream, not central/browser/GPU/sink/large-Audit proof; missing observation cause unknown. #399 gates pending.
+- 04D6C local fixtures only; no production performance threshold.
+- 11/30 web UAT nonstream, no central/browser/GPU/sink/large-Audit proof; missing cause unknown.
+- known_issues.md-20261202-central04e1.md (6cdb95ac2d8b10c18a4f974ba77cced04d8eb4fa); earlier indexes retained.
+- 04E1 sequential samples can mismatch; no atomic cross-run view, physical throughput/sink/browser always unverified. CI resource samples indicative only; real A/B pending.
