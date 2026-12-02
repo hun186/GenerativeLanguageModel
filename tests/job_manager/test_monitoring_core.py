@@ -397,3 +397,85 @@ def test_central_service_preserves_non_socket(tmp_path):
         with pytest.raises(SingletonUnavailable):
             run_service(runtime, idle_timeout=1)
         assert path.read_text(encoding="ascii") == "preserve"
+
+
+def test_central_client_autostarts_actual_service_and_reuses_snapshot():
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import SOCKET_NAME, probe_service
+    from czjLLM.job_manager.central_service_client import publish_reconnecting
+    if sys.platform != "linux":
+        pytest.skip("Linux private Unix service")
+    with tempfile.TemporaryDirectory(prefix="glm-cli-") as root:
+        runtime = Path(root) / "run"
+        run, gen = "1"*32, "a"*32
+        obs = RunObservation(8, 20, 12, 9, "interrupted")
+        assert publish_reconnecting(runtime, run, gen, obs, idle_timeout=3) == "accepted"
+        inode = (runtime / SOCKET_NAME).stat().st_ino
+        assert publish_reconnecting(runtime, run, gen, obs, idle_timeout=3) == "duplicate"
+        assert publish_reconnecting(runtime, run, "b"*32, obs, idle_timeout=3) == "identity_conflict"
+        assert (runtime / SOCKET_NAME).stat().st_ino == inode
+        deadline = time.monotonic() + 8
+        while (runtime / SOCKET_NAME).exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not probe_service(runtime)
+        assert not (runtime / SOCKET_NAME).exists()
+
+
+def test_central_client_reconnects_after_real_service_crash():
+    import subprocess
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import probe_service, SOCKET_NAME
+    from czjLLM.job_manager.central_service_client import publish_reconnecting
+    if sys.platform != "linux":
+        pytest.skip("Linux private Unix service")
+    with tempfile.TemporaryDirectory(prefix="glm-crash-") as root:
+        runtime = Path(root) / "run"
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "czjLLM.job_manager.central_service", str(runtime)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run, gen = "2"*32, "c"*32
+        try:
+            deadline = time.monotonic() + 8
+            while not probe_service(runtime):
+                assert proc.poll() is None and time.monotonic() < deadline
+                time.sleep(0.05)
+            assert publish_reconnecting(runtime, run, gen, RunObservation(2, 20, 10, 6)) == "accepted"
+        finally:
+            proc.kill()
+            proc.wait(timeout=5)
+        # The stale socket is removed by the new lease owner, not the client.
+        assert not probe_service(runtime)
+        latest = RunObservation(5, 20, 14, 9, "interrupted")
+        assert publish_reconnecting(runtime, run, gen, latest, idle_timeout=3) == "accepted"
+        assert publish_reconnecting(runtime, run, gen, latest, idle_timeout=3) == "duplicate"
+        assert publish_reconnecting(runtime, run, gen, RunObservation(4, 20, 13, 8)) == "out_of_order"
+        deadline = time.monotonic() + 8
+        while (runtime / SOCKET_NAME).exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not (runtime / SOCKET_NAME).exists()
+
+
+def test_central_client_rejects_invalid_startup_and_preserves_unsafe_socket():
+    import sys
+    import tempfile
+    from pathlib import Path
+    from czjLLM.job_manager.central_service import SOCKET_NAME
+    from czjLLM.job_manager.central_service_client import ensure_service
+    if sys.platform != "linux":
+        pytest.skip("Linux private Unix service")
+    with tempfile.TemporaryDirectory(prefix="glm-unsafe-") as root:
+        runtime = Path(root) / "run"
+        runtime.mkdir(mode=0o700)
+        path = runtime / SOCKET_NAME
+        path.write_text("keep", encoding="ascii")
+        assert not ensure_service(runtime, startup_timeout=float("nan"))
+        assert not ensure_service(runtime, startup_timeout=0.5)
+        assert path.read_text(encoding="ascii") == "keep"

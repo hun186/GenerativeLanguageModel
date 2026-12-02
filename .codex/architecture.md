@@ -186,3 +186,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-02C1 one connected Linux Unix seqpacket, same UID via SO_PEERCRED, bounded numeric JSON to RunRegistry; caller owns close. No listener/runtime/HTTP yet.
 
 - CENTRAL-02C2 internal single-threaded Linux service owns singleton and private seqpacket; explicit registry interruption accepted, lost contact holds idle. Readiness not activity. No runtime startup, TCP/HTTP or durable store yet.
+
+- CENTRAL-03A1 explicit monitoring-side service client starts the actual service, uses existing authenticated IPC, retries missing/ambiguous registration with the same snapshot. No synchronous compute integration, no heartbeat scheduling or durable state.

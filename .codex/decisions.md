@@ -144,3 +144,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - Use strict JSON + peer credentials; no pickle, raw paths or control commands. Keep readiness candidate separate until daemon integration.
 
 - Do not infer terminal state from socket failure/heartbeat. Explicit interruption only; shutdown serialized in service thread. Only stale owner socket with ECONNREFUSED may be removed under lock.
+
+- CENTRAL-03A1 use actual service module (not readiness candidate), fixed subprocess args and detached session, no kill on timeout; preserve caller identity/sequence, treat missing reply as ambiguous and explicit rejection as final for that attempt.

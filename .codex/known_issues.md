@@ -170,3 +170,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - CENTRAL-02C1 no durable replay protection, same-UID malicious processes outside trust; registry handler not integrated into listener. No real scheduler acceptance.
 
 - Old per-run monitor disappears on Ctrl+C; observed interruption is not guaranteed server cancellation/sink ACK. Unreported interruption remains lost contact; service restarts can lose history. Actual scheduler UAT pending.
+
+- CENTRAL-03A1 source-only: caller must run off computation thread and own identity/sequence; bounded socket probes may extend startup deadline. Hosted CI and real GLM scheduler UAT pending; restart restores only reported snapshots, not historical runs.
