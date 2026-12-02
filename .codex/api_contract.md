@@ -146,9 +146,9 @@ Accepted through #239; historical chronology is archived.
 - GUI `effective_tok_per_s_est` = `(input_tokens - cached_input_tokens + output_tokens) / elapsed_seconds` for valid `provider_usage` (including 0). Otherwise labeled heuristic only with at least two prior near-stable same model/endpoint/task/stage/source template sizes, maximum 50% discount of stable floor. Missing identity/components/history => no sample, not zero or provider hit. Separate provider/heuristic counts.
 - `total_tok_per_s` / `effective_tok_per_s_est` measure request-level elapsed throughput including network/queue/TTFT, not pure GPU/kernel speed or billing savings; heuristic stays labeled.
 ## Archived History
-- Exact post-#359 pre-#360 contract: `.codex/archive/api_contract.md-20261126-135900.md` (Git blob `040c2439a36503adc82119026b954f816e653fba`).
-- Exact pre-policy main contract: `.codex/archive/api_contract.md-20261126-100300.md` (Git blob `cb07616d8500d44c10c6386ce69d36ec6ee86657`); previous archives unchanged.
-- `.codex/archive/api_contract.md-20261027-213700.md` — **exact pre-compaction** snapshot (Git blob `b1ef36b488496a83059bf82123c391b719cd3aab`) preserving dated decisions, prior review statuses, PR SHA/CI evidence and older archival references; consult only when tracing history.
+- Exact #359: `api_contract.md-20261126-135900.md` (`040c2439a36503adc82119026b954f816e653fba`).
+- Exact pre-policy: `api_contract.md-20261126-100300.md` (`cb07616d8500d44c10c6386ce69d36ec6ee86657`).
+- Exact original: `api_contract.md-20261027-213700.md` (`b1ef36b488496a83059bf82123c391b719cd3aab`).
 - #239 accepted on `46b7c7290417421a6dc09e114f82c1066ce0179d`; Linux passed; Windows operator-deferred.
 ## 2026-10-28 protected report and split-lineage contract (accepted PR #241 and #242)
 - Quality/failure reports refuse symlink/non-`.json` output, reserved `processing_quality_events_*.jsonl.manifest.json` (even cross-directory), same-source overwrite and partial writes. Atomic legitimate output; `--since` inclusive/`--before` exclusive strict producer-local `YYYY-MM-DDTHH:MM:SS`, unknown zones rejected; unfiltered v1 unchanged.
@@ -164,4 +164,6 @@ Accepted through #239; historical chronology is archived.
 - CENTRAL-01 RunRegistry.publish(run_id,generation,RunObservation,register=False): 32-hex IDs, nonnegative bounded ints, sequence increases, generation immutable, scheduled/completed nonregressing, terminal immutable. Lost contact at 20s is nonterminal; duplicates do not refresh. Idle 7200s (0 disables), advisory only; max256 entries, no eviction. Snapshot excludes generation.
 - CENTRAL-02A SingletonLease.try_acquire(absolute private dir): lease or None (contention); SingletonUnavailable for unsafe paths/platform. close releases descriptor, never unlinks lock; trusted ancestors.
 - CENTRAL-02B1 readiness-only protocol: ping → GLM-CENTRAL-READY-1; same UID, short bounded wait, fixed launcher command, owner socket cleanup under lease. Candidate fixed lifetime, not Run idle semantics.
-- Prior exact contract: `.codex/archive/api_contract.md-20261130-central02b1.md` (Git blob `9157c9bc0eaafca2c043abd897e03f85548b95b6`).
+- Prior exact: `api_contract.md-20261130-central02b1.md` (`9157c9bc0eaafca2c043abd897e03f85548b95b6`).
+- Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
+- Pre-index fix: api_contract.md-20261202-pr400-pre-index-fix.md (de47ca453a6e5d43517d537a00b538023c52746e).

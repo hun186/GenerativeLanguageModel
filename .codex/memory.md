@@ -140,3 +140,5 @@
 - #397 merged 0a3afa0 (CI 46374682167, scan 46374682252, exact review). #398 singleton prior CI 46251228596/scan 46251228613 and exact review passed; integrated main, new gates pending.
 
 - #400 CENTRAL-02B1 prior CI 46375161402/scan 46375161457 passed; P1 context sync addressed here, fresh gates pending; #398 integrated main and review requested. Candidate only.
+
+- #398/#400 integrated CI failed archive-index regression. Restored required direct references, preserved both exact pre-fix contracts; parent d8ffe03 integrated. Fresh gates pending.
