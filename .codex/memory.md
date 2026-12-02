@@ -170,3 +170,4 @@
 - #415 merged b19c67d; #416 two P2 races fixed: final active identity/size even initially absent; strict archive hash descriptor and replay budgets; fresh review/CI pending.
 - #415 merged b19c67d; #416 P2 fixes 47bfc96. 04D5B candidate independent bounded quality reporter, versioned IPC/registry/selected Run HTTP and UI; real source and freshness tests; gates pending.
 - 04D6A candidate central-only anonymized worker activity projection/16KiB codec, 24-call visible-page bound, numeric last-observed clocks; real dispatch/legacy tests. Integration 04D6B pending.
+- #417 merged eba66d9; #418 P2 fixes enforce observed-row capacity and gap>=age; fresh gates pending.

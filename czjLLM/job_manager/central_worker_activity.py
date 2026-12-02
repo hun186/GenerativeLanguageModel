@@ -38,7 +38,7 @@ def validate(data):
         ("count","omitted","running_rows_without_observations"))
     calls = data["calls"]
     if (type(calls) is not list or len(calls) > MAX_PAGE_ACTIVITY_CALLS
-            or count > PAGE_SIZE * MAX_CALLS_PER_ROW or missing > PAGE_SIZE
+            or missing > PAGE_SIZE or count > (PAGE_SIZE - missing) * MAX_CALLS_PER_ROW
             or count != len(calls) + omitted
             or len(calls) != min(count, MAX_PAGE_ACTIVITY_CALLS)):
         raise ValueError("invalid worker activity coverage")
@@ -76,7 +76,7 @@ def validate(data):
         if state == "assigned" and age is not None:
             raise ValueError("assigned state has no call clock")
         if (elapsed is not None and (age is None or elapsed < age)
-                or gap is not None and (elapsed is None or gap > elapsed or chunks == 0)
+                or gap is not None and (elapsed is None or age is None or not age <= gap <= elapsed or chunks == 0)
                 or elapsed is not None and chunks and gap is None):
             raise ValueError("inconsistent worker clock")
     if len(rows) + missing > PAGE_SIZE or any(n > MAX_CALLS_PER_ROW for n in rows.values()):
@@ -102,6 +102,7 @@ def project(view):
             return None
         aliases = {r["alias"] for r in view["rows"]}
         if (len(aliases) != visible or len(view["rows"]) != visible
+                or data["count"] > (visible - data["running_rows_without_observations"]) * MAX_CALLS_PER_ROW
                 or any(call["row_alias"] not in aliases for call in data["calls"])
                 or len({call["row_alias"] for call in data["calls"]})
                    + data["running_rows_without_observations"] > visible):

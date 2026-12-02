@@ -1896,3 +1896,26 @@ def test_central_worker_activity_maximum_packet_and_strict_unknown():
         a.decode_update(packet.replace(b'"schema":1',b'"schema":1,"schema":1'))
     with pytest.raises(ValueError):
         a.encode_reply({"schema":1,"run_id":run,"status":"stale","sequence":1,"activity":data})
+
+def test_central_worker_activity_rejects_impossible_row_capacity_and_clock():
+    from copy import deepcopy
+    from czjLLM.job_manager import central_worker_activity as a
+    call={"row_alias":"1"*20,"model_alias":"2"*20,"endpoint_alias":"3"*20,
+          "status":"calling","stream_event":"received","chunks":1,
+          "thinking_seen":True,"content_seen":False,"observation_age_seconds":10,
+          "stream_elapsed_seconds":12,"last_chunk_gap_seconds":10}
+    data={"scope":a.SCOPE,"count":256,"omitted":232,
+          "running_rows_without_observations":11,"calls":[dict(call) for _ in range(24)]}
+    a.validate(data)
+    bad=deepcopy(data);bad.update(count=3072,omitted=3048)
+    with pytest.raises(ValueError):
+        a.encode_update("1"*32,"2"*32,1,bad)
+    bad=deepcopy(data);bad["calls"][0]["last_chunk_gap_seconds"]=1
+    with pytest.raises(ValueError):
+        a.validate(bad)
+    data["running_rows_without_observations"]=0
+    view={"status":"observed","matching":1,"omitted":0,"rows":[{"alias":"1"*20}],
+          "workers":{"status":"observed",**data}}
+    assert a.project(view)==data
+    view["workers"].update(count=3072,omitted=3048)
+    assert a.project(view) is None

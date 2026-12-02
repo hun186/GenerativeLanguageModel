@@ -190,3 +190,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04D5B quality independent of Audit/progress; no sink/provider proof. Old daemon rejects; no restart. Browser/resource UAT pending.
 - known_issues.md-20261202-central04d6a.md (1fc1025a31cc8f74099917690cfa685ffddea59b); prior indexes retained.
 - 04D6A activity is last observed visible-page call evidence, not Worker process identity, all-Run activity or GPU utilization. No live transport yet; browser/resource UAT pending.
+- #418 P2 fixes reject impossible visible-row capacity and chunk gap below observation age; fresh CI pending.
