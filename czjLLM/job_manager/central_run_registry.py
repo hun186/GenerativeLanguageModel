@@ -10,6 +10,7 @@ import time
 from czjLLM.job_manager.monitoring_core import MAX_COUNT
 from czjLLM.job_manager.central_diagnostics import DiagnosticObservation, MAX_DIAGNOSTIC_AGE
 from czjLLM.job_manager import central_audit_comparison as comparison
+from czjLLM.job_manager import central_quality_protocol as quality
 
 _ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
 _TERMINAL = frozenset({"completed", "failed", "cancelled", "interrupted"})
@@ -79,6 +80,7 @@ class RunRegistry:
         self._entries = {}
         self._diagnostics = {}
         self._comparisons = {}
+        self._quality = {}
         self._last_time = None
         self._idle_since = self._now()
 
@@ -240,6 +242,52 @@ class RunRegistry:
                 result["status"] = "unreported"
             else:
                 return json.loads(stored)
+            return result
+
+    def publish_quality(self, run_id, generation, sequence, data):
+        _identifier(run_id)
+        _identifier(generation)
+        _count(sequence)
+        # Immutable validated bytes, including full bounded reply envelope.
+        packet = quality.encode_reply({"schema":1,"run_id":run_id,"status":"reported",
+                                       "sequence":sequence,"age_seconds":0,"quality":data})
+        with self._lock:
+            now = self._now()
+            entry = self._entries.get(run_id)
+            if entry is None:
+                return "not_registered"
+            if not hmac.compare_digest(entry.generation, generation):
+                return "identity_conflict"
+            if entry.observation.state in _TERMINAL:
+                return "terminal"
+            previous = self._quality.get(run_id)
+            if previous is not None and sequence <= previous[0]:
+                return "duplicate" if packet == previous[1] else "out_of_order"
+            self._quality[run_id] = (sequence, packet, now)
+            return "accepted"
+
+    def quality_snapshot(self, run_id):
+        _identifier(run_id)
+        with self._lock:
+            now = self._now()
+            result = {"schema":1,"run_id":run_id,"status":"not_observed",
+                      "sequence":None,"age_seconds":None,"quality":None}
+            entry = self._entries.get(run_id)
+            if entry is None:
+                return result
+            state = self._state(entry, now)
+            previous = self._quality.get(run_id)
+            if state in _TERMINAL:
+                result["status"] = "terminal"
+            elif state == "lost_contact":
+                result["status"] = "lost_contact"
+            elif previous is None:
+                result["status"] = "unreported"
+            elif now - previous[2] >= quality.MAX_AGE:
+                result["status"] = "stale"
+            else:
+                result = json.loads(previous[1])
+                result["age_seconds"] = round(now - previous[2], 3)
             return result
 
     def _state(self, entry, now):

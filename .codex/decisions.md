@@ -161,3 +161,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 04D4B separate bounded packet and diagnostic sequence; first validate complete existing public projection; no raw model/endpoint labels or new scan.
 - 04D4B2 separate 32KiB group packet; legacy request limit remains 2048B. Attach only after accepted/duplicate aggregate ACK, exact sequence and counts; clear old group on new sample.
 - 04D5A reuse run-scoped archive reader, opt-in strict IO/byte and queue observation counts preserve legacy shape. Do not equate repairs, incidents or queue observations with failed documents.
+- 04D5B independent quality slot/thread; same generation, bounded complete/unknown projection, no heartbeat/idle refresh or Audit sequence coupling.

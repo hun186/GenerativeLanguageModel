@@ -181,13 +181,11 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.
 - 04C1 clears absent/unknown selection; browser UAT pending.
 - 04D2 numeric visible-page coverage, not individual calls or whole-run activity; unavailable -> null; live UAT pending.
-- known_issues.md-20261202-central04d3.md (91bb287b5450f717ed87b5b29c6d10b17d932354).
 - 04D3 CSV observations not provider attempts/sink proof; incomplete/unsafe hides counts.
 - 04D4A invalid metrics/unsafe totals unknown; no GPU phase inference.
-- known_issues.md-20261202-central04d4b1.md (f388d2b391f7178410229affd5d0438601f99a89).
 - 04D4B aliases scoped to scan generation; unsafe context or malformed coverage hides groups.
-- known_issues.md-20261202-central04d4b2.md (624ef8651781b8610b109d6018a7d5389207e318); earlier archive indexes retained inside.
 - 04D4B group transient unreported between aggregate/attach; stale/terminal/lost hidden; old daemon rejects, no restart; physical/resource UAT pending.
-- known_issues.md-20261202-central04d5a.md (95b94a5993deba3bf7a2bc007bc795c6b09c655e); previous archive indexes retained.
-- 04D5A strict quality reader uses archive verification and append-only assumptions, not full tamper-proof live history; capacity/incomplete/unsealed/corrupt/IO hide counts. Resource/physical UAT pending.
-- #416 P2 fixes bound sealed archive hashing/replay and reconcile late active creation before publication; fresh CI pending.
+- 04D5A incomplete/unsealed/corrupt/IO/capacity -> unknown; archive checks not authenticated/tamper-proof live history.
+- #416 P2 fixed bounded archive hashing/replay and late active creation; fresh gates pending.
+- known_issues.md-20261202-central04d5b.md (22941a944958589d507571a1586d109a4c4d2bf4); prior archive indexes retained.
+- 04D5B quality observations separate in time from Audit and progress; no durable sink or provider proof. Old daemon rejects new operation; no automatic restart. Live browser/resource UAT pending.

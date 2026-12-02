@@ -162,15 +162,15 @@ Accepted through #239; historical chronology is archived.
 - WEB-05C1: 4MiB/read, 512MiB file, 200k rows,4096 template groups supersede 8MiB/20k. catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
 - WEB-05D1 `audit.comparison`: max32 anonymous model/endpoint/context/source groups, separate unidentified/omitted rows; group calls/failures, latency, throughput, TTFT/cache coverage. No raw labels or GPU inference; heuristics nonadditive.
 - RunRegistry.publish: bounded monotonic counters/sequence, 32hex run/generation, immutable generation/terminal; duplicate no refresh, lost20s, idle7200s(0 disables), max256/no eviction.
-- SingletonLease: owner-private absolute dir, persistent flock; trusted ancestors. GLM-CENTRAL-READY-1 / central-service.sock GLM-CENTRAL-SERVICE-1.
+- SingletonLease: owner-private absolute dir, persistent flock; trusted ancestors. central-service.sock GLM-CENTRAL-SERVICE-1.
 - Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject unknown/duplicate/truncated; fixed status, None ambiguous; Linux 5s counters/UUID/frozen terminal/rethrow Ctrl+C/2s join; no durable/sink ACK.
 - snapshot-v1 schema1/128KiB/256, None unknown, no idle refresh; local bearer GET /api/runs[/{32hex}],401/404/503,1s cache. GLM_WEB_PORT, dashboard-link-v1 same UID, bind fail-open. diagnostics-update-v1:/diagnostics-v1: strict 2048B, nullable coverage, generation/sequence, 8s expiry, terminal/lost/stale hide; GET /api/runs/{32hex}/diagnostics.
 - `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
 - 04D3 optional audit{status,calls,failures,scanned_bytes,total_bytes}; complete counts only; 200k rows/512MiB; explicit invalid_request legacy fallback.
-- 04D4A optional performance only on observed audit: 8 distributions count/P50/P95/max, cache numerator/denominator and coverage, effective source counts, SSE coverage; strict legacy fallback.
-- Earlier Central archive index: api_contract.md-20261202-central04d4b2.md.
+- 04D4A observed audit only: eight distributions count/P50/P95/max, cache numerator/denominator, effective/SSE coverage; strict legacy fallback.
 - 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups; matching registered generation, fresh accepted complete diagnostic sequence/counts, no lifecycle refresh; bearer GET /api/runs/{32hex}/comparison, 404/503. Legacy 2048B unchanged.
-- api_contract.md-20261202-central04d5a.md (2d32813bcc400e51a309ec4d247d58da5ba3fc7d); previous archive indexes retained.
-- 04D5A internal Quality projection {status,counts,incidents}; fixed counts/codes, only observed carries numbers, 64MiB/50k events/4M identity chars/64KiB line; no IPC yet.
+- 04D5A Quality {status,counts,incidents}, observed only carries fixed numeric fields; 64MiB/50k events/4M identity chars/64KiB line.
+- api_contract.md-20261202-central04d5b.md (0baf852efae8d3dd5f6726d2a1b3796c3a743f24); prior archive indexes retained.
+- 04D5B quality-update-v1:/quality-v1: 2048B, exact registered generation, independent monotonic sequence, 8s receipt expiry, terminal/lost hide; GET /api/runs/{32hex}/quality bearer 404/503.

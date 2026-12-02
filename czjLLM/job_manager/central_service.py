@@ -29,6 +29,7 @@ from czjLLM.job_manager.central_snapshot import (
 from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavailable
 
 from czjLLM.job_manager import central_audit_comparison as comparison
+from czjLLM.job_manager import central_quality_protocol as quality
 
 SOCKET_NAME = "central-service.sock"
 
@@ -117,6 +118,15 @@ def query_comparison(runtime_dir, run_id):
                               max_reply=comparison.MAX_COMPARISON_PACKET), run_id)
 
 
+def publish_quality(runtime_dir, run_id, generation, sequence, data):
+    return _status_reply(_exchange(runtime_dir, quality.encode_update(run_id, generation, sequence, data)))
+
+
+def query_quality(runtime_dir, run_id):
+    return quality.decode_reply(_exchange(runtime_dir, quality.encode_read(run_id),
+                                          max_reply=quality.MAX_PACKET), run_id)
+
+
 def _status_reply(reply):
     if reply is None:
         return None
@@ -186,7 +196,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         dashboard = DashboardServer(path.parent, dashboard_port,
                                                     snapshot_provider=registry.snapshot,
                                                     diagnostic_provider=registry.diagnostic_snapshot,
-                                                    comparison_provider=registry.comparison_snapshot)
+                                                    comparison_provider=registry.comparison_snapshot,
+                                                    quality_provider=registry.quality_snapshot)
                         dashboard.start_managed()
                     except (OSError, ValueError, RuntimeError):
                         if dashboard is not None:

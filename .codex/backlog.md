@@ -178,5 +178,5 @@
 
 - [ ] CENTRAL-03/04 live scheduler/browser UAT; detailed Worker calls, Quality, resource verification, TLS/auth, history, #399 integration. No physical rollout.
 - backlog.md-20261202-central04d4b2.md (cadc2882cdcbc46fe07132a4f24e1d1743472563); earlier archive indexes retained inside.
-- [ ] 04D4B2 fresh gates/browser UAT; 04D5 quality, detailed Worker rows, resource UAT, #399 integration, 05 TLS/auth, 06 history.
-- [ ] 04D5A CI; 04D5B independent quality producer/IPC/registry/bearer UI; detailed Worker rows, resource UAT, #399 integration.
+- backlog.md-20261202-central04d5b.md (5ad9f6e31da5bd5b38a3b35503d626706337721d); prior archive indexes retained.
+- [ ] 04D5B fresh CI/browser UAT; 04D6 detailed Worker rows and resource/isolation verification, #399 integration; 04E real scheduler acceptance, 05 TLS/auth, 06 history.
