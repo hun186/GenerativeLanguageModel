@@ -11,6 +11,9 @@ import sys
 
 from czjLLM.job_manager.central_run_registry import RunObservation, _identifier
 from czjLLM.job_manager.central_snapshot import SNAPSHOT_REQUEST, encode_snapshot
+from czjLLM.job_manager.central_diagnostics import (
+    READ_PREFIX, WRITE_PREFIX, decode_read, decode_update, encode_reply,
+)
 
 MAX_PACKET_BYTES = 2048
 IO_TIMEOUT = 0.5
@@ -103,6 +106,18 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
         elif allow_snapshot and packet == SNAPSHOT_REQUEST:
             reply = encode_snapshot(registry)
             return conn.send(reply) == len(reply)
+        elif packet.startswith(WRITE_PREFIX):
+            try:
+                run_id, generation, obs = decode_update(packet)
+                status = registry.publish_diagnostic(run_id, generation, obs)
+            except ValueError:
+                status = "invalid_request"
+        elif packet.startswith(READ_PREFIX):
+            try:
+                reply = encode_reply(registry.diagnostic_snapshot(decode_read(packet)))
+                return conn.send(reply) == len(reply)
+            except ValueError:
+                status = "invalid_request"
         else:
             status = apply_packet(registry, packet)
         if status not in _STATUSES:

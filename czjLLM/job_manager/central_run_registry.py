@@ -7,6 +7,7 @@ import threading
 import time
 
 from czjLLM.job_manager.monitoring_core import MAX_COUNT
+from czjLLM.job_manager.central_diagnostics import DiagnosticObservation, MAX_DIAGNOSTIC_AGE
 
 _ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
 _TERMINAL = frozenset({"completed", "failed", "cancelled", "interrupted"})
@@ -74,6 +75,7 @@ class RunRegistry:
         self._clock = clock
         self._lock = threading.Lock()
         self._entries = {}
+        self._diagnostics = {}
         self._last_time = None
         self._idle_since = self._now()
 
@@ -126,6 +128,52 @@ class RunRegistry:
                 # A newly registered terminal snapshot is new activity.
                 self._idle_since = now
             return "accepted"
+
+    def publish_diagnostic(self, run_id, generation, observation):
+        """Independent diagnostic sequence; never refresh heartbeat/idle."""
+        _identifier(run_id)
+        _identifier(generation)
+        if type(observation) is not DiagnosticObservation:
+            raise ValueError("invalid diagnostic observation")
+        with self._lock:
+            now = self._now()
+            entry = self._entries.get(run_id)
+            if entry is None:
+                return "not_registered"
+            if not hmac.compare_digest(entry.generation, generation):
+                return "identity_conflict"
+            if entry.observation.state in _TERMINAL:
+                return "terminal"
+            previous = self._diagnostics.get(run_id)
+            if previous is not None and observation.sequence <= previous[0].sequence:
+                return "duplicate" if observation == previous[0] else "out_of_order"
+            self._diagnostics[run_id] = (observation, now)
+            return "accepted"
+
+    def diagnostic_snapshot(self, run_id):
+        _identifier(run_id)
+        with self._lock:
+            now = self._now()
+            result = {"schema": 1, "run_id": run_id, "status": "not_observed",
+                      "age_seconds": None, "observation": None}
+            entry = self._entries.get(run_id)
+            if entry is None:
+                return result
+            state = self._state(entry, now)
+            if state in _TERMINAL:
+                result["status"] = "terminal"
+            elif state == "lost_contact":
+                result["status"] = "lost_contact"
+            else:
+                previous = self._diagnostics.get(run_id)
+                if previous is None:
+                    result["status"] = "unreported"
+                elif now - previous[1] >= MAX_DIAGNOSTIC_AGE:
+                    result["status"] = "stale"
+                else:
+                    result.update(status="reported", age_seconds=round(now - previous[1], 3),
+                                  observation=previous[0].public())
+            return result
 
     def _state(self, entry, now):
         state = entry.observation.state

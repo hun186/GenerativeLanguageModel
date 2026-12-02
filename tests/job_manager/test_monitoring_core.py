@@ -1068,3 +1068,88 @@ def test_central_dashboard_run_selection_contract():
     assert '目前中控未觀察到所選 Run' in JS
     assert 'Worker、Audit、Quality 尚未接入' in JS
     assert 'innerHTML' not in JS
+
+def test_central_diagnostics_identity_sequence_and_freshness():
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    from czjLLM.job_manager.central_diagnostics import (
+        DiagnosticObservation, encode_update, decode_update, decode_reply, encode_reply)
+    now = [0.]
+    reg = RunRegistry(clock=lambda: now[0], heartbeat_timeout=20, idle_timeout=10)
+    a, b, gen = "1"*32, "2"*32, "a"*32
+    obs = DiagnosticObservation(1, (12, 3, 1, 5, 1), (2, 0, 1))
+    assert decode_update(encode_update(a, gen, obs)) == (a, gen, obs)
+    assert reg.publish_diagnostic(a, gen, obs) == "not_registered"
+    assert reg.publish(a, gen, RunObservation(1, 20, 8, 7), register=True) == "accepted"
+    assert reg.publish(b, gen, RunObservation(1, 50, 8, 7), register=True) == "accepted"
+    assert reg.diagnostic_snapshot(a)["status"] == "unreported"
+    assert reg.publish_diagnostic(a, "b"*32, obs) == "identity_conflict"
+    assert reg.publish_diagnostic(a, gen, obs) == "accepted"
+    assert reg.diagnostic_snapshot(b)["status"] == "unreported"
+    reply = reg.diagnostic_snapshot(a)
+    assert decode_reply(encode_reply(reply), a) == reply
+    assert decode_reply(encode_reply(reply), b) is None
+    assert reply["observation"]["workers"]["count"] == 2
+    now[0] = 7
+    assert reg.publish_diagnostic(a, gen, obs) == "duplicate"
+    assert reg.publish_diagnostic(a, gen, DiagnosticObservation(0)) == "out_of_order"
+    now[0] = 8
+    assert reg.diagnostic_snapshot(a)["status"] == "stale"
+    assert reg.diagnostic_snapshot(a)["observation"] is None
+    now[0] = 19
+    assert reg.publish_diagnostic(a, gen, DiagnosticObservation(2)) == "accepted"
+    assert reg.diagnostic_snapshot(a)["observation"]["documents"] is None
+    now[0] = 20
+    assert reg.diagnostic_snapshot(a)["status"] == "lost_contact"
+    assert reg.snapshot()["counts"]["lost_contact"] == 2
+    assert not reg.shutdown_eligible()
+    assert reg.publish(a, gen, RunObservation(2, 20, 8, 7, "interrupted")) == "accepted"
+    assert reg.publish_diagnostic(a, gen, DiagnosticObservation(3)) == "terminal"
+    assert reg.diagnostic_snapshot(a)["status"] == "terminal"
+    assert reg.diagnostic_snapshot(a)["observation"] is None
+    for invalid in [(True, None, None), (1, (1, 2, 0, 1, 0), None),
+                    (1, None, (1, 0, 0)), (1, (5, 1, 0, 2, 1), (2, 0, 2))]:
+        with pytest.raises(ValueError):
+            DiagnosticObservation(*invalid)
+
+
+def test_central_diagnostics_real_service_transport():
+    import subprocess
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from czjLLM.job_manager.central_diagnostics import DiagnosticObservation
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import (
+        query_diagnostic, publish_diagnostic, publish_service, probe_service, _exchange)
+    if sys.platform != "linux":
+        pytest.skip("Linux private service")
+    with tempfile.TemporaryDirectory(prefix="glm-diag-") as root:
+        runtime = Path(root) / "run"
+        a, b, gen = "1"*32, "2"*32, "a"*32
+        assert query_diagnostic(runtime, a) is None
+        assert not runtime.exists()
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "czjLLM.job_manager.central_service",
+             str(runtime), "--idle-timeout", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 10
+            while not probe_service(runtime):
+                assert proc.poll() is None and time.monotonic() < deadline
+                time.sleep(0.05)
+            for rid in (a, b):
+                assert publish_service(runtime, rid, gen, RunObservation(1, 20, 8, 7), register=True) == "accepted"
+            assert publish_diagnostic(runtime, a, gen, DiagnosticObservation(2, (12, 3, 1, 5, 1), (2, 0, 1))) == "accepted"
+            assert query_diagnostic(runtime, a)["observation"]["workers"]["count"] == 2
+            assert query_diagnostic(runtime, b)["status"] == "unreported"
+            assert query_diagnostic(runtime, "f"*32)["status"] == "not_observed"
+            assert publish_diagnostic(runtime, b, "b"*32, DiagnosticObservation(1)) == "identity_conflict"
+            assert b'invalid_request' in _exchange(runtime, b'diagnostics-update-v1:{"schema":1,"schema":1}')
+            assert b'invalid_request' in _exchange(runtime, b'diagnostics-update-v1:' + b'x'*2048)
+            assert b'invalid_request' in _exchange(runtime, b'diagnostics-v1:../')
+            assert gen not in str(query_diagnostic(runtime, a))
+            assert query_diagnostic(runtime, a)["observation"]["sequence"] == 2
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=5)

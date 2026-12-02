@@ -183,3 +183,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - CENTRAL-04B1 requires interactive private link; no remote/TLS/automatic lifecycle or browser UAT. 1s cache; unavailable reported unknown.
 - 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.
 - 04C1 details expose registry observation only, not Worker/Audit/Quality; selected missing/unknown clears prior data. Browser UAT pending.
+- 04D1 no runtime diagnostic producer yet; terminal/lost/stale hide live coverage; no historical or GPU inference. CI/physical UAT pending.

@@ -20,6 +20,9 @@ from czjLLM.job_manager.central_registration_ipc import (
     DASHBOARD_LINK_REQUEST,
 )
 from czjLLM.job_manager.central_run_registry import RunRegistry
+from czjLLM.job_manager.central_diagnostics import (
+    encode_update, encode_read, decode_reply, MAX_DIAGNOSTIC_PACKET,
+)
 from czjLLM.job_manager.central_snapshot import (
     SNAPSHOT_REQUEST, MAX_SNAPSHOT_BYTES, decode_snapshot,
 )
@@ -89,7 +92,21 @@ def publish_service(runtime_dir, run_id, generation, observation, *, register=Fa
     producer must reconcile/retry the same full snapshot using its identity.
     """
     packet = encode_registration(run_id, generation, observation, register=register)
-    reply = _exchange(runtime_dir, packet)
+    return _status_reply(_exchange(runtime_dir, packet))
+
+
+def publish_diagnostic(runtime_dir, run_id, generation, observation):
+    """Send a numeric diagnostic observation; no registration or startup."""
+    return _status_reply(_exchange(runtime_dir, encode_update(run_id, generation, observation)))
+
+
+def query_diagnostic(runtime_dir, run_id):
+    """Read one registered Run's fresh coverage or explicit status."""
+    return decode_reply(_exchange(runtime_dir, encode_read(run_id),
+                                  max_reply=MAX_DIAGNOSTIC_PACKET), run_id)
+
+
+def _status_reply(reply):
     if reply is None:
         return None
     try:
