@@ -15,6 +15,8 @@ from czjLLM.job_manager.central_diagnostics import (
     READ_PREFIX, WRITE_PREFIX, decode_read, decode_update, encode_reply,
 )
 
+from czjLLM.job_manager import central_audit_comparison as comparison
+
 MAX_PACKET_BYTES = 2048
 IO_TIMEOUT = 0.5
 SERVICE_READY = b"GLM-CENTRAL-SERVICE-1"
@@ -95,9 +97,23 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
         if uid != os.geteuid():
             return False
         conn.settimeout(IO_TIMEOUT)
-        packet, _, flags, _ = conn.recvmsg(MAX_PACKET_BYTES)
+        packet, _, flags, _ = conn.recvmsg(comparison.MAX_COMPARISON_PACKET)
         if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
             status = "invalid_request"
+        elif packet.startswith(comparison.WRITE):
+            try:
+                run_id, generation, seq, data = comparison.decode_update(packet)
+                status = registry.publish_comparison(run_id, generation, seq, data)
+            except ValueError:
+                status = "invalid_request"
+        elif len(packet) > MAX_PACKET_BYTES:
+            status = "invalid_request"
+        elif packet.startswith(comparison.READ):
+            try:
+                reply = comparison.encode_reply(registry.comparison_snapshot(comparison.decode_read(packet)))
+                return conn.send(reply) == len(reply)
+            except ValueError:
+                status = "invalid_request"
         elif allow_readiness and packet == b"ping":
             return conn.send(SERVICE_READY) == len(SERVICE_READY)
         elif packet == DASHBOARD_LINK_REQUEST and dashboard_link is not None:

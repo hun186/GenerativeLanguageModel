@@ -165,3 +165,4 @@
 - #411 merged 208bc67; 04D4A candidate adds bounded aggregate Audit distributions, weighted provider cache, effective source and SSE coverage; real CSV/HTTP and packet tests; CI/browser UAT pending. 04D4B grouped comparison separate.
 - #413 P2 equal samples can produce tiny percentile inversion; bounded relative tolerance 1e-15 and producer normalization, real CSV regression; fresh CI/review pending.
 - #413 P2 fixed f15cd52. 04D4B1 candidate adds strict 32KiB group projection/codec and real AuditComparison tests; service/runtime/HTTP wiring remains 04D4B2. Hosted CI pending.
+- #412 merged b43282f. 04D4B2 candidate wires comparison to exact accepted diagnostic sample, private IPC, producer and selected Run HTTP/UI; real CSV/transport and controlled-clock tests. Fresh CI and physical UAT pending.

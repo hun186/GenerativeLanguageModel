@@ -180,11 +180,12 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04B1 private interactive link, no remote/TLS/browser UAT.
 - 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.
 - 04C1 clears absent/unknown selection; browser UAT pending.
-- 04D1 no runtime diagnostic producer yet; terminal/lost/stale hide live coverage; no historical or GPU inference. CI/physical UAT pending.
-- 04D2 covers numeric visible-page Worker/document coverage only; not individual call rows or whole-run activity. Source unavailable -> null; browser/live scheduler UAT pending.
+- 04D2 numeric visible-page coverage, not individual calls or whole-run activity; unavailable -> null; live UAT pending.
 - known_issues.md-20261202-central04d3.md (91bb287b5450f717ed87b5b29c6d10b17d932354).
-- 04D3 audit counts are completed CSV observations, not provider attempts or sink proof; incomplete/unsafe scan hides counts. Old daemon supports only coverage; live UAT pending.
-- 04D4A aggregate only; invalid metric/unsafe large totals unknown, no GPU phase inference; grouped comparison and live UAT pending.
+- 04D3 CSV observations not provider attempts/sink proof; incomplete/unsafe hides counts.
+- 04D4A invalid metrics/unsafe totals unknown; no GPU phase inference.
 - #413 P2 rounding inversion fix preserves valid equal-sample quantiles; material disorder remains invalid; CI pending.
 - known_issues.md-20261202-central04d4b1.md (f388d2b391f7178410229affd5d0438601f99a89).
-- 04D4B1 codec only, no live group transport; unsafe context or malformed coverage hides snapshot; aliases scoped to scan generation. Physical UAT pending.
+- 04D4B aliases scoped to scan generation; unsafe context or malformed coverage hides groups.
+- known_issues.md-20261202-central04d4b2.md (624ef8651781b8610b109d6018a7d5389207e318); earlier archive indexes retained inside.
+- 04D4B2 group snapshot can briefly be unreported between accepted aggregate and comparison update; stale/terminal/lost hidden. Old service rejects new packet; no automatic restart. Browser/physical/resource UAT pending.
