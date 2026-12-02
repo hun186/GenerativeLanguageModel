@@ -162,3 +162,5 @@
 - 04D1 candidate adds numeric per-run diagnostic IPC, independent sequence, identity checks and 8s expiry; real transport/freshness tests. No production producer/UI yet; CI pending.
 - #408/409 merged through 3518f18; 04D2 candidate reuses exact run meter/audit sources in separate background reader, numeric IPC and selected Run HTTP/UI. Real meter/worker fixtures and actual transport tests; hosted/browser UAT pending.
 - #408–410 accepted through a06cf6c. 04D3 candidate reuses IncrementalAuditReader via per-run background DocumentMonitor, strict nullable complete counts vs byte catch-up, legacy explicit rejection fallback, real file/HTTP tests. CI/browser UAT pending.
+- #411 merged 208bc67; 04D4A candidate adds bounded aggregate Audit distributions, weighted provider cache, effective source and SSE coverage; real CSV/HTTP and packet tests; CI/browser UAT pending. 04D4B grouped comparison separate.
+- #413 P2 equal samples can produce tiny percentile inversion; bounded relative tolerance 1e-15 and producer normalization, real CSV regression; fresh CI/review pending.

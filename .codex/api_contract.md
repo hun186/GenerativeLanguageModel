@@ -163,12 +163,14 @@ Accepted through #239; historical chronology is archived.
 - WEB-05D1 `audit.comparison`: max32 anonymous model/endpoint/context/source groups, separate unidentified/omitted rows; group calls/failures, latency, throughput, TTFT/cache coverage. No raw labels or GPU inference; heuristics nonadditive.
 - RunRegistry.publish: 32-hex run/generation, bounded counts, monotonic sequence/scheduled/completed, immutable generation/terminal; duplicate no refresh, lost contact20s nonterminal, idle7200s(0 disables), max256/no eviction, hides generation.
 - SingletonLease.try_acquire(private absolute dir): lease/None, SingletonUnavailable; close fd, never unlink lock; trusted ancestors. GLM-CENTRAL-READY-1 fixed launcher/lifetime; central-service.sock ping GLM-CENTRAL-SERVICE-1, serial admission/idle.
-- Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject duplicate/unknown/truncated, fixed status. Retry same snapshot, explicit rejection unchanged, None ambiguous, caller sequence/scheduling; Linux 5s console rows, UUID, freeze terminal, rethrow KeyboardInterrupt, 2s join, no durable/sink ACK.
+- Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject duplicate/unknown/truncated; fixed status, retry same snapshot, None ambiguous; Linux 5s counters/UUID/frozen terminal/rethrow KeyboardInterrupt/2s join; no durable/sink ACK.
 - snapshot-v1 schema1/128KiB/256; None unknown; no idle refresh. Local bearer GET /api/runs[/{32hex}]: schema1,401/404/503; 1s cache. GLM_WEB_PORT, same-UID dashboard-link-v1, conflict fail-open, idle closes HTTP. 04D1 diagnostics-update-v1:/diagnostics-v1: strict same-UID 2048B nullable coverage, generation/sequence, 8s expiry; no lifecycle refresh, terminal/lost/stale hide data. 04D2 GET /api/runs/{32hex}/diagnostics: schema1,404/503; exact producer paths, null unknown.
 - `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
-- Earlier Central exact archive index: api_contract.md-20261202-central04d3.md (full exact history retained).
+- Earlier Central archive index: api_contract.md-20261202-central04d3.md.
 - api_contract.md-20261202-central04d2.md (696d62950ccd0051e3e44a9b38015d38b87b94bc).
 - 04D3 optional audit{status,calls,failures,scanned_bytes,total_bytes}: complete counts only; 200k rows/512MiB; old shape accepted, explicit invalid_request fallback only.
 - api_contract.md-20261202-central04d3.md (2d092f3ef2c973b8026272a58d83e70e1550b146).
+- api_contract.md-20261202-central04d4a.md (fe44bf5edcc3cbd2e7beab4c5586f1b4f57f2240).
+- 04D4A optional performance only for observed audit: 8 distributions count/P50/P95/max, cache numerator/denominator and coverage, effective source counts, SSE coverage; strict legacy fallback.

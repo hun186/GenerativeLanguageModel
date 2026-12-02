@@ -6,6 +6,7 @@ from czjLLM.job_manager.central_diagnostics import (
     DiagnosticObservation, DOC_FIELDS, WORKER_FIELDS, AUDIT_FIELDS,
 )
 from czjLLM.job_manager.central_service import publish_diagnostic
+from czjLLM.job_manager.central_audit_performance import project as project_performance
 from czjLLM.job_manager.web_document_monitor import DocumentMonitor, REFRESH_SECONDS
 
 
@@ -71,7 +72,14 @@ class CentralDocumentReporter:
             try:
                 self._monitor.refresh_once()
                 obs = coverage_observation(sequence, self._monitor.snapshot())
-                obs = replace(obs, audit=audit_observation(self._monitor.audit_snapshot()))
+                audit_view = self._monitor.audit_snapshot()
+                audit = audit_observation(audit_view)
+                obs = replace(obs, audit=audit)
+                if audit[0] == "observed":
+                    try:
+                        obs = replace(obs, performance=project_performance(audit_view, audit[1]))
+                    except (ValueError, TypeError, OverflowError):
+                        pass
             except Exception:
                 obs = DiagnosticObservation(sequence, audit=audit_observation(None))
             if self._stop.is_set():
@@ -81,6 +89,9 @@ class CentralDocumentReporter:
                 # No daemon launch, and no dependency on acknowledgement.
                 # Next full sample naturally repairs a not-yet-registered run.
                 status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs)
+                if status == "invalid_request" and obs.performance is not None and not self._stop.is_set():
+                    obs = replace(obs, performance=None)
+                    status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs)
                 if status == "invalid_request" and obs.audit is not None and not self._stop.is_set():
                     # Old daemon accepts the strict legacy coverage shape.
                     # Only explicit rejection permits fallback; ambiguous replies

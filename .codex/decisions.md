@@ -157,3 +157,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 04D1 strict numeric nullable coverage; same Run/generation, separate sequence, duplicate no refresh; no paths, no arbitrary payload or auto-launch.
 - 04D2 reuse DocumentMonitor with audit summary scan deferred; separate bounded stop and no launch, no raw paths on wire; selection response must match ID.
 - 04D3 preserve strict legacy diagnostic shape and add exact optional audit fields; only explicit invalid_request permits same-sequence legacy fallback. No partial totals.
+- 04D4A maintain 2048B bound; complete audit only, exact fields, optional performance -> audit -> coverage fallback on explicit rejection; no new statistics.
