@@ -184,13 +184,13 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04D3 CSV observations not provider attempts/sink proof; incomplete/unsafe hides counts.
 - 04D4A invalid metrics/unsafe totals unknown; no GPU phase inference.
 - 04D4B aliases scoped to scan generation; unsafe context or malformed coverage hides groups.
-- 04D4B group transient unreported between aggregate/attach; stale/terminal/lost hidden; old daemon rejects, no restart; physical/resource UAT pending.
+- 04D4B transient unreported; stale/terminal/lost hide; old daemon rejects.
 - 04D5A incomplete/unsealed/corrupt/IO/capacity -> unknown; archive checks not authenticated/tamper-proof live history.
-- #416 P2 fixed bounded archive hashing/replay and late active creation; fresh gates pending.
 - 04D5B independent Quality; no sink/provider proof.
 - 04D6B visible-page only, transient unknown, no GPU/process identity.
 - 04D6C local fixtures only; no production performance threshold.
 - 11/30 web UAT nonstream only, not central/browser/sink proof.
 - 04E1 sequential samples not atomic; no physical throughput/sink/browser certification.
-- known_issues.md-20261203-central05a.md (85c2dfcce67178d4e81203122335743b30a52765); earlier indexes retained.
-- 05A trusted local cert tree; no auto PKI/revocation/RBAC/hot reload; existing daemon unchanged. Physical LAN/browser/A-B pending; #395/#396 unmerged.
+- 05A manual mTLS; existing daemon unchanged; no RBAC/revocation/hot reload. #395/#396 unmerged.
+- known_issues.md-20261203-central05b1.md (833d096a81ffe3dd4d6d1cdf84e16a045c7fb152); prior indexes retained.
+- 05B1 Linux/OpenSSL CLI; expired/corrupt/partial identity refused; trusted same-UID filesystem/PATH. Enrollment, renewal, managed TLS, physical UAT pending.

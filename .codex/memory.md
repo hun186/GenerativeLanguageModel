@@ -167,12 +167,11 @@
 - #413 P2 fixed f15cd52. 04D4B1 candidate adds strict 32KiB group projection/codec and real AuditComparison tests; service/runtime/HTTP wiring remains 04D4B2. Hosted CI pending.
 - #412 merged b43282f. 04D4B2 candidate wires comparison to exact accepted diagnostic sample, private IPC, producer and selected Run HTTP/UI; real CSV/transport and controlled-clock tests. Fresh CI and physical UAT pending.
 - #413/414 merged through 9a56d96. 04D5A candidate archive-aware strict quality reader, opt-in queue event counters, bounded byte/identity/line budgets, numeric-only complete projection; real events, replay, partial/corrupt and IO tests. CI pending; no central transport yet.
-- #415 merged b19c67d; #416 two P2 races fixed: final active identity/size even initially absent; strict archive hash descriptor and replay budgets; fresh review/CI pending.
 - #415 merged b19c67d; #416 P2 fixes 47bfc96. 04D5B candidate independent bounded quality reporter, versioned IPC/registry/selected Run HTTP and UI; real source and freshness tests; gates pending.
 - 04D6A candidate central-only anonymized worker activity projection/16KiB codec, 24-call visible-page bound, numeric last-observed clocks; real dispatch/legacy tests. Integration 04D6B pending.
 - #417 merged eba66d9. #418 worker codec P2 capacity/clock/fixture fixes d7b3eb4; #419 worker transport/UI fb235c2; fresh Linux gates pending.
 - 04D6C candidate: 256-entry registry capacity and packet accounting, 4 actual per-run file reporters + owned service/HTTP, controlled blocked Quality and heartbeat/diagnostic isolation, procfs CPU/RSS/IO samples. CI pending; not production performance proof.
 - #418/419/420 merged af7160c/1de183f/bae3963; CI+Review passed. #399 conflict reconciliation preserves main and exact archives; operator UAT in docs/usage/web_worker_coverage_uat_20261130.md. Physical central UAT pending.
-- #418/419/420 merged; #399 reconciled candidate f410d58. 04E1 read-only selected Run evidence collector and physical A/B/browser procedure; CI resource output enabled, new real IPC tests. No physical test yet.
-- memory.md-20261203-central05a.md (21435d60e88c8102abecaa1042067945c9b56205); earlier indexes retained.
-- #399/421 merged 7b9f021/9dd1872. Hosted 256 slots: comparison 5305088, worker 1896960, quality 44800, diag update 100864 bytes; four fixtures 4.061s, service CPU .03s/RSS +132KiB, test process .09s/+612KiB. 05A explicit standalone mTLS reuses #395; gates pending.
+- #399/421 merged 7b9f021/9dd1872. CI 256 slots 7.01MiB serialized sample; four fixtures 4.061s, service CPU .03s/RSS +132KiB, test process .09s/+612KiB. 04E1 read-only evidence CLI; physical UAT pending.
+- memory.md-20261203-central05b1.md (b926cb77ae9d0125bbc4407396e6f2b013c3c077); prior indexes retained.
+- #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.

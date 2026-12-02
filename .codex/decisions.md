@@ -167,5 +167,6 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 04D6C require functional/capacity/isolation assertions; collect resource samples separately without unstable hosted timing thresholds or production overhead claims.
 - Reconcile #399 onto main without replacing newer central source/context; preserve legacy row partition and exact archives; IP != exact endpoint URL.
 - 04E1 no automatic workload or sink mutation, operator-controlled isolated A/B; no hardcoded overhead threshold; capture CI resource output without claiming physical results.
-- decisions.md-20261203-central05a.md (ff2a23fe53523c14d9402f28aec232575bd5992b); earlier indexes retained.
 - 05A reuse #395 TLS module; explicit standalone mTLS plus bearer; persistent PKI and managed config separate, no automatic remote bind.
+- decisions.md-20261203-central05b1.md (a7f594de928f4da9f7708ef6e2a1ee72370bc5a3); prior indexes retained.
+- 05B1 separate server CA from client CA; reuse SingletonLease, stage atomic identity, explicit persistent location, never rotate silently; no mandatory package.
