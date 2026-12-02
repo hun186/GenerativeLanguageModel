@@ -192,3 +192,4 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-03A2: GLM_UI_MODE=central opts Linux shared SQL/Table/ES orchestrator into one per-run background reporter; UUID identity, 5s observed console counters, bounded normal terminal report; no per-run HTTP or computation dependency. Legacy modes unchanged.
 
 - CENTRAL-03B public coordinator wrapper reports KeyboardInterrupt as interrupted, rethrows; terminal counters captured at transition, single IPC writer; no worker termination or durable history inference.
+- CENTRAL-04A same authenticated local seqpacket listener serves bounded read-only registry snapshots; no lifecycle refresh, no generation token, no HTTP yet.

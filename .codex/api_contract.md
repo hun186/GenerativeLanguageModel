@@ -163,15 +163,17 @@ Accepted through #239; historical chronology is archived.
 - WEB-05D1 `audit.comparison`: max32 anonymous model/endpoint/context/source groups, separate unidentified/omitted rows; group calls/failures, latency, throughput, TTFT/cache coverage. No raw labels or GPU inference; heuristics nonadditive.
 - CENTRAL-01 RunRegistry.publish(run_id,generation,RunObservation,register=False): 32-hex IDs; bounded nonnegative ints; sequence increases, generation/terminal immutable, scheduled/completed nonregress. Lost contact20s nonterminal; duplicates no refresh. Idle7200s(0 disables) advisory; max256,no eviction; snapshot excludes generation.
 - CENTRAL-02A SingletonLease.try_acquire(absolute private dir): lease/None contention; SingletonUnavailable unsafe/platform. Close descriptor, never unlink lock; trusted ancestors.
-- CENTRAL-02B1 ping → GLM-CENTRAL-READY-1; same UID, bounded wait, fixed launcher, socket cleanup under lease; fixed candidate lifetime, not Run idle.
+- CENTRAL-02B1 same-UID readiness ping GLM-CENTRAL-READY-1; fixed launcher/lifetime, socket cleanup under lease.
 - CENTRAL-02C1 schema1 register/update exact fields: run_id,generation,sequence,total,scheduled,completed,state. 2048B,0.5s I/O, duplicate/unknown/truncated rejected, fixed status, same UID.
 - Prior exact: `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
 - Pre-index fix: api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
-- CENTRAL-02C2 central-service.sock: same-UID ping → GLM-CENTRAL-SERVICE-1; register/update as 02C1; explicit interrupted terminal state, lost_contact nonterminal. Serialized admission/idle, ambiguous reply None requires reconciliation. No durable ACK.
+- CENTRAL-02C2 same-UID central-service.sock, ping GLM-CENTRAL-SERVICE-1; explicit interrupted, lost_contact nonterminal; serial admission/idle. None ambiguous, no durable ACK.
 - Exact pre-02C2: api_contract.md-20261202-central02c2.md (219290db4583d0c09534afb9ab5e219f0c44cb7d).
-- CENTRAL-03A1 client: detached fixed service module; update then register on missing/ambiguous status, same full snapshot and identity; explicit rejection unchanged. None is not ACK. Caller owns sequence and worker scheduling.
+- CENTRAL-03A1 detached fixed service; update/register same snapshot on missing/ambiguous reply. Explicit rejection unchanged. Caller owns sequence and scheduling.
 - Exact pre-03A1: api_contract.md-20261202-central03a1.md (86eec84b716c6a8d450b8b5ef1b075c786d56545).
 - 03A2/03B: Linux central mode, 5s console rows, UUIDs; first explicit terminal frozen, KeyboardInterrupt rethrows, 2s best-effort join; no sink ACK.
 - Exact prior: api_contract.md-20261202-central03a2.md (65f214db22404f20bb5c577e67cb27af49b224d7).
 - Prior: api_contract.md-20261202-central03b.md (e354bbeb4f453e366214ea8b10aa86d5d2a4ac0d).
+- 04A: snapshot-v1 exact same-UID IPC read; strict schema1, 128KiB, 256 runs, no generation token or idle refresh; None unknown. No HTTP.
+- Prior: api_contract.md-20261202-central04a.md (80fb2f74c3da7c7e324af3c0665bcf478dccf25d).

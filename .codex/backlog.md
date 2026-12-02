@@ -181,3 +181,4 @@
 - [ ] CENTRAL-03A2 source integration and real concurrent reporter tests pending CI/review; CENTRAL-03B explicit KeyboardInterrupt reporting, scheduler UAT, CENTRAL-04 HTTP dashboard remain open. #399 needs context merge.
 
 - [ ] CENTRAL-03B source and subprocess signal regression pending gates; live scheduler acceptance, CENTRAL-04 dashboard and CENTRAL-06 durable history remain open.
+- [ ] CENTRAL-04A local snapshot IPC gates; CENTRAL-04B loopback Dashboard, 04C/D per-run readers and diagnostics, 05 TLS/auth, 06 history remain open.

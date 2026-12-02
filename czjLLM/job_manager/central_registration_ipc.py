@@ -10,6 +10,7 @@ import struct
 import sys
 
 from czjLLM.job_manager.central_run_registry import RunObservation, _identifier
+from czjLLM.job_manager.central_snapshot import SNAPSHOT_REQUEST, encode_snapshot
 
 MAX_PACKET_BYTES = 2048
 IO_TIMEOUT = 0.5
@@ -73,10 +74,10 @@ def apply_packet(registry, packet):
     return registry.publish(run_id, generation, obs, register=register)
 
 
-def handle_registration(conn, registry, *, allow_readiness=False):
+def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False):
     """One bounded request on a connected same-UID Linux Unix seqpacket.
 
-    Return True only if a fixed reply was sent. Unauthorized peers receive
+    Return True only if a complete allowed reply was sent. Unauthorized peers receive
     no reply and cannot mutate the registry. Caller closes the connection.
     """
     if sys.platform != "linux":
@@ -95,6 +96,9 @@ def handle_registration(conn, registry, *, allow_readiness=False):
             status = "invalid_request"
         elif allow_readiness and packet == b"ping":
             return conn.send(SERVICE_READY) == len(SERVICE_READY)
+        elif allow_snapshot and packet == SNAPSHOT_REQUEST:
+            reply = encode_snapshot(registry)
+            return conn.send(reply) == len(reply)
         else:
             status = apply_packet(registry, packet)
         if status not in _STATUSES:

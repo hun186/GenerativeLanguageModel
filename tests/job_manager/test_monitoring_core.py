@@ -703,3 +703,103 @@ def test_central_runtime_real_sigint_preserves_other_run():
             if service.poll() is None:
                 service.terminate()
                 service.wait(timeout=5)
+
+
+def test_central_snapshot_read_only_no_idle_refresh_and_strict_schema():
+    import json
+    import socket
+    import sys
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    from czjLLM.job_manager.central_registration_ipc import handle_registration
+    from czjLLM.job_manager.central_snapshot import (
+        SNAPSHOT_REQUEST, MAX_SNAPSHOT_BYTES, decode_snapshot, encode_snapshot)
+    if sys.platform != "linux":
+        pytest.skip("Linux peer credentials")
+    now = [0.]
+    registry = RunRegistry(clock=lambda: now[0], idle_timeout=10, heartbeat_timeout=2)
+    run, gen = "a"*32, "b"*32
+    assert registry.publish(run, gen, RunObservation(1, 20, 8, 7), register=True) == "accepted"
+
+    def read():
+        left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        with left, right:
+            left.settimeout(1)
+            left.sendall(SNAPSHOT_REQUEST)
+            assert handle_registration(right, registry, allow_snapshot=True)
+            packet, _, flags, _ = left.recvmsg(MAX_SNAPSHOT_BYTES)
+            assert not flags & socket.MSG_TRUNC
+            assert gen.encode() not in packet
+            return decode_snapshot(packet)
+
+    assert read()["counts"]["running"] == 1
+    now[0] = 3
+    assert read()["counts"]["lost_contact"] == 1
+    assert read()["runs"][0]["observation_age_seconds"] == 3
+    assert not registry.shutdown_eligible()
+    assert registry.publish(run, gen, RunObservation(2, 20, 8, 7, "interrupted")) == "accepted"
+    now[0] = 9
+    snap = read()
+    assert snap["counts"]["interrupted"] == 1 and snap["idle_seconds"] == 6
+    now[0] = 13
+    assert read()["shutdown_eligible"]
+    assert registry.shutdown_eligible()
+    for invalid in (
+        b"", b'{"schema":1,"schema":1}', b"x" * (MAX_SNAPSHOT_BYTES + 1),
+        json.dumps({**snap, "capacity": True}).encode(),
+        json.dumps({**snap, "counts": {**snap["counts"], "interrupted": 0}}).encode(),
+        json.dumps({**snap, "runs": [{**snap["runs"][0], "generation": gen}]}).encode(),
+        json.dumps({**snap, "runs": [{**snap["runs"][0], "sink_readback_verified": True}]}).encode(),
+        json.dumps({**snap, "runs": [{**snap["runs"][0], "observation_age_seconds": float("nan")}]}).encode(),
+    ):
+        assert decode_snapshot(invalid) is None
+    full = RunRegistry()
+    for i in range(256):
+        assert full.publish(format(i, "032x"), gen, RunObservation(2**31-1, 2**31-1, 2**31-1, 2**31-1, "completed"), register=True) == "accepted"
+    encoded = encode_snapshot(full)
+    assert len(encoded) <= MAX_SNAPSHOT_BYTES
+    assert len(decode_snapshot(encoded)["runs"]) == 256
+
+
+def test_central_snapshot_actual_service_read_does_not_start_or_keep_alive():
+    import subprocess
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import (
+        query_service_snapshot, probe_service, publish_service, SOCKET_NAME)
+    if sys.platform != "linux":
+        pytest.skip("Linux private Unix service")
+    with tempfile.TemporaryDirectory(prefix="glm-read-") as root:
+        runtime = Path(root) / "run"
+        assert query_service_snapshot(runtime) is None
+        assert not runtime.exists()
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "czjLLM.job_manager.central_service",
+             str(runtime), "--idle-timeout", "3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 10
+            while not probe_service(runtime):
+                assert proc.poll() is None and time.monotonic() < deadline
+                time.sleep(0.05)
+            assert query_service_snapshot(runtime)["runs"] == []
+            gen = "b"*32
+            for i, state in enumerate(("completed", "interrupted")):
+                assert publish_service(runtime, format(i, "032x"), gen,
+                    RunObservation(2, 20, 8, 7, state), register=True) == "accepted"
+            snap = query_service_snapshot(runtime)
+            assert snap["counts"]["completed"] == snap["counts"]["interrupted"] == 1
+            assert all(row["completed"] == 7 for row in snap["runs"])
+            deadline = time.monotonic() + 8
+            while proc.poll() is None:
+                assert time.monotonic() < deadline, "read polling prolonged service lifetime"
+                query_service_snapshot(runtime)
+                time.sleep(0.05)
+            assert proc.returncode == 0
+            assert not (runtime / SOCKET_NAME).exists()
+            assert query_service_snapshot(runtime) is None
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=5)
