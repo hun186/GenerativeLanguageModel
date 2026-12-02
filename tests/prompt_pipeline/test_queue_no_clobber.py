@@ -233,7 +233,10 @@ def test_real_stream_consumer_reports_blocked_queue_after_producer_done(
 def test_orchestrator_links_producer_done_and_blocked_failure_before_teardown():
     import inspect
     from czjLLM.sql_mode.runtime import orchestrator
-    source = inspect.getsource(orchestrator.run_pipeline)
+    # The public lifecycle wrapper delegates to the actual coordinator.
+    entry = inspect.getsource(orchestrator.run_pipeline)
+    assert "return _run_pipeline(ctx, pending_iter, is_sqlite, sink, central)" in entry
+    source = inspect.getsource(orchestrator._run_pipeline)
     assert source.index("ctx._producer_done_flag = producer_done_flag") < source.index(
         "start_workers(ctx"
     )

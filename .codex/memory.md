@@ -137,6 +137,40 @@
 
 - #392 merged `399274c` after CI 46247523224, scan 46247523200 and exact review. CENTRAL-01 #397 prior CI 46247658736/scan 46247658713 pass; review P1 requested context sync, addressed here; fresh gates pending. #395 default port/CA test fixes submitted.
 
-- #397 merged 0a3afa0. #399 prior CI 46374927330/scan 46374927232 and review passed. Operator Linux UAT 2026-11-30 main83bbccb9: seven files present, selected pytest 100% no visible failure (summary not supplied), real nonstream run 20128 total, scheduled23→29, completed14→19, Audit19→22, zero failures/rejected/dropped, cache84.69→85.86%, two groups. Details docs/usage/web_worker_coverage_uat_20261130.md; fresh gates pending.
+- #397 merged 0a3afa0 (CI 46374682167, scan 46374682252, exact review). #398 singleton prior CI 46251228596/scan 46251228613 and exact review passed; integrated main, new gates pending.
 
-- #399 integrated CI failed archive-index regression, not a demonstrated functional failure. Restored required direct references, archived exact pre-fix contract; fresh gates pending.
+- #400 CENTRAL-02B1 prior CI 46375161402/scan 46375161457 passed; P1 context sync addressed here, fresh gates pending; #398 integrated main and review requested. Candidate only.
+
+- CENTRAL-02C1 #401 adds strict registration packet codec and authenticated local handler; first-head scan passed, CI pending. #400 P1 context addressed; #398/#399 fresh integration gates pending.
+
+- #398/#400/#401 integrated CI failed archive-index regression. Restored required direct references, archived exact pre-fix contracts, parent d6ca758 integrated; fresh gates pending.
+
+- #402 CENTRAL-02C2 internal local registry service integrates lease, same-UID IPC, serial idle decision and explicit interruption; actual process tests added, fresh gates pending. Operator Dec2 confirms Nov30 GLM manually interrupted at displayed 80 scheduled/71 completed of 20128, 1:24:54; KeyboardInterrupt main/worker HTTP wait. Later 9010 refused consistent with old per-run lifetime; no autonomous timeout or sink claim. #398–401 archive index regressions repaired, fresh gates required.
+
+- CENTRAL-03A1 source: fixed detached real service launcher and caller-driven full snapshot reconnect, real startup/crash/duplicate/unsafe-path tests added to existing hosted gate. CI/review pending; no production invocation or physical acceptance.
+
+- #400/#401/#402 accepted main 9bdf665; #403 contract P2 fixed a8ff1fc, fresh gates pending. CENTRAL-03A2 source adds opt-in actual SQL/Table/ES runtime reporter, background IPC and classified normal terminal observation. Real two-reporter service regression added; CI/physical UAT pending.
+- #403 accepted 84ca214; #404 initial hosted E2E failed old inspect.getsource target in queue-no-clobber gate; actual coordinator ordering assertions retained and public delegation checked. Fresh gates pending.
+
+- CENTRAL-03B source: real SIGINT wrapper rethrows original KeyboardInterrupt; freezes first explicit terminal observation, preserves other Run. Tests include actual service and signal to a subprocess using controlled coordinator fixture, not live GLM/LLM. CI/review pending.
+- #404 second hosted run passed queue safety gate but failed analogous effective-model policy source inspection; retargeted ordering assertion to coordinator and verified public delegation; fresh gates pending.
+- #405 initial real SIGINT subprocess exceeded 20s startup deadline before readiness. Added phase diagnostics and bounded 90s startup window; registration and exit deadlines unchanged. Exact cause not yet proven. Fresh CI required.
+- CENTRAL-04A source adds same-UID snapshot-v1 IPC, strict bounded full registry read and real service/idle regression. No auto-launch on read or HTTP. Fresh gates and physical UAT pending.
+- CENTRAL-04B1 explicit loopback HTTP dashboard with real snapshot IPC, transient capability, 5s refresh and independent row bars; real HTTP/service regression added. Hosted CI/browser UAT pending.
+- #404-407 accepted through b36f2d5 (hosted gates/review, no physical UAT). 04B2 candidate adds singleton-owned HTTP, private same-UID link, idle close and conflict tests; CI pending.
+- 04C1 source: exact-ID read-only Run detail route and browser selection from one snapshot, unknown/absent distinction; HTTP isolation tests and static UI contract added. CI/browser UAT pending.
+- 04D1 candidate adds numeric per-run diagnostic IPC, independent sequence, identity checks and 8s expiry; real transport/freshness tests. No production producer/UI yet; CI pending.
+- #408/409 merged through 3518f18; 04D2 candidate reuses exact run meter/audit sources in separate background reader, numeric IPC and selected Run HTTP/UI. Real meter/worker fixtures and actual transport tests; hosted/browser UAT pending.
+- #408–410 accepted through a06cf6c. 04D3 candidate reuses IncrementalAuditReader via per-run background DocumentMonitor, strict nullable complete counts vs byte catch-up, legacy explicit rejection fallback, real file/HTTP tests. CI/browser UAT pending.
+- #411 merged 208bc67; 04D4A candidate adds bounded aggregate Audit distributions, weighted provider cache, effective source and SSE coverage; real CSV/HTTP and packet tests; CI/browser UAT pending. 04D4B grouped comparison separate.
+- #413 P2 equal samples can produce tiny percentile inversion; bounded relative tolerance 1e-15 and producer normalization, real CSV regression; fresh CI/review pending.
+- #413 P2 fixed f15cd52. 04D4B1 candidate adds strict 32KiB group projection/codec and real AuditComparison tests; service/runtime/HTTP wiring remains 04D4B2. Hosted CI pending.
+- #412 merged b43282f. 04D4B2 candidate wires comparison to exact accepted diagnostic sample, private IPC, producer and selected Run HTTP/UI; real CSV/transport and controlled-clock tests. Fresh CI and physical UAT pending.
+- #413/414 merged through 9a56d96. 04D5A candidate archive-aware strict quality reader, opt-in queue event counters, bounded byte/identity/line budgets, numeric-only complete projection; real events, replay, partial/corrupt and IO tests. CI pending; no central transport yet.
+- #415 merged b19c67d; #416 two P2 races fixed: final active identity/size even initially absent; strict archive hash descriptor and replay budgets; fresh review/CI pending.
+- #415 merged b19c67d; #416 P2 fixes 47bfc96. 04D5B candidate independent bounded quality reporter, versioned IPC/registry/selected Run HTTP and UI; real source and freshness tests; gates pending.
+- 04D6A candidate central-only anonymized worker activity projection/16KiB codec, 24-call visible-page bound, numeric last-observed clocks; real dispatch/legacy tests. Integration 04D6B pending.
+- #417 merged eba66d9. #418 worker codec P2 capacity/clock/fixture fixes d7b3eb4; #419 worker transport/UI fb235c2; fresh Linux gates pending.
+- 04D6C candidate: 256-entry registry capacity and packet accounting, 4 actual per-run file reporters + owned service/HTTP, controlled blocked Quality and heartbeat/diagnostic isolation, procfs CPU/RSS/IO samples. CI pending; not production performance proof.
+- memory.md-20261202-pr399-reconcile.md (42085245398079e8c02ddbce14a4e52ae8e6210b); prior indexes retained.
+- #418/419/420 merged af7160c/1de183f/bae3963; CI+Review passed. #399 conflict reconciliation preserves main and exact archives; operator UAT in docs/usage/web_worker_coverage_uat_20261130.md. Physical central UAT pending.

@@ -257,8 +257,9 @@ def test_effective_startup_policy_absent_and_invalid_are_not_guessed(monkeypatch
 
 def test_effective_policy_is_logged_before_legacy_worker_launch():
     import inspect
-    from czjLLM.sql_mode.runtime.orchestrator import run_pipeline
-    source = inspect.getsource(run_pipeline)
+    from czjLLM.sql_mode.runtime.orchestrator import run_pipeline, _run_pipeline
+    assert "return _run_pipeline(ctx, pending_iter, is_sqlite, sink, central)" in inspect.getsource(run_pipeline)
+    source = inspect.getsource(_run_pipeline)
     assert source.index("tlog(format_effective_model_startup_policy(ctx))") < source.index("start_workers(")
 
 

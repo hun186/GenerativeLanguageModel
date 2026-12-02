@@ -137,4 +137,32 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 
 - CENTRAL-01: Linux on-demand singleton daemon, not mandatory systemd; preserve command and fail-open computation. No success inference from lost contact. Idle decision advisory until serialized with registration.
 
-- Keep visible-row coverage separate from whole-run loads and physical GPU; host IP is not exact endpoint URL. No runtime restart for active batch.
+- Use kernel flock, not PID file, no forced termination of unrelated processes. Linux only; no mandatory systemd.
+
+- Keep systemd optional. Candidate separate from real daemon; production needs bounded IPC, registration vs idle shutdown serialized, reconnect and explicit failure.
+
+- Use strict JSON + peer credentials; no pickle, raw paths or control commands. Keep readiness candidate separate until daemon integration.
+
+- Do not infer terminal state from socket failure/heartbeat. Explicit interruption only; shutdown serialized in service thread. Only stale owner socket with ECONNREFUSED may be removed under lock.
+
+- CENTRAL-03A1 use actual service module (not readiness candidate), fixed subprocess args and detached session, no kill on timeout; preserve caller identity/sequence, treat missing reply as ambiguous and explicit rejection as final for that attempt.
+
+- CENTRAL-03A2 preserve auto/web/desktop/off; explicit central mode has no HTTP listener. Single background writer observes actual console counters, never regresses or infers terminal on exception; existing post-writeback classification is sole normal terminal authority.
+
+- CENTRAL-03B first explicit terminal state is immutable; freeze observed counters at transition, fallback only to full prior valid observation. Original KeyboardInterrupt propagates; no changes to shutdown or sink semantics.
+- CENTRAL-04A reuse same-UID IPC for exact snapshot-v1 request, strict 128KiB response, no arbitrary path/filter, no auto-launch or idle refresh; distinguish absent from empty.
+- CENTRAL-04B1 ephemeral fragment/bearer, exact Host/Origin, no CORS/storage/raw paths; separate diagnostic listener until daemon integration.
+- 04B2 first daemon configuration wins, no producer bind/reconfigure; ephemeral capability only via same-UID IPC, no credential file.
+- 04C1 exact ID and bearer for detail; 404 not observed vs 503 unknown. UI uses one snapshot and keeps selection without switching to another Run.
+- 04D1 strict numeric nullable coverage; same Run/generation, separate sequence, duplicate no refresh; no paths, no arbitrary payload or auto-launch.
+- 04D2 reuse DocumentMonitor with audit summary scan deferred; separate bounded stop and no launch, no raw paths on wire; selection response must match ID.
+- 04D3 preserve strict legacy diagnostic shape and add exact optional audit fields; only explicit invalid_request permits same-sequence legacy fallback. No partial totals.
+- 04D4A maintain 2048B bound; complete audit only, exact fields, optional performance -> audit -> coverage fallback on explicit rejection; no new statistics.
+- 04D4B separate bounded packet and diagnostic sequence; first validate complete existing public projection; no raw model/endpoint labels or new scan.
+- 04D4B2 separate 32KiB group packet; legacy request limit remains 2048B. Attach only after accepted/duplicate aggregate ACK, exact sequence and counts; clear old group on new sample.
+- 04D5A reuse run-scoped archive reader, opt-in strict IO/byte and queue observation counts preserve legacy shape. Do not equate repairs, incidents or queue observations with failed documents.
+- 04D5B independent quality slot/thread; same generation, bounded complete/unknown projection, no heartbeat/idle refresh or Audit sequence coupling.
+- 04D6A reuse existing redacted dispatch view, opt-in numeric timing and model alias; keep legacy web shape unchanged. Separate bounded packet, tie to diagnostic sequence in integration.
+- 04D6B attach after accepted diagnostic ACK including legacy coverage fallback; no new scans or lifecycle refresh; exact ID/sequence UI.
+- 04D6C require functional/capacity/isolation assertions; collect resource samples separately without unstable hosted timing thresholds or production overhead claims.
+- Reconcile #399 onto main without replacing newer central source/context; preserve legacy row partition and exact archives; IP != exact endpoint URL.

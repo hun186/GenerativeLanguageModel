@@ -176,7 +176,21 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - WEB-05C1: shared AuditAccumulator; incremental reader retains numeric samples and hashed template groups, consumes complete CSV records, verifies file generation/checkpoint and suppresses incomplete results. Background reader caches complete snapshots. Desktop full snapshot behavior retained.
 
 - WEB-05D1 per-generation HMAC model/endpoint aliases, context/source, max32 groups with unidentified/omitted counts. Upcoming on-demand Central Monitor isolates projections per run and listener lifetime.
-
 - CENTRAL-01: pure in-memory locked RunRegistry; full per-run snapshots keyed by run ID and generation, monotonic sequence/counters, explicit terminal state, lost-contact hold. On-demand independent daemon planned; no IPC or runtime integration yet.
-
-- WEB-04C1 partitions visible running rows by active observation, missing locator, absent records or terminal-only records. Uses same bounded reader; no extra scan or raw paths. Future host vs exact endpoint aliases must not conflate IP with URL.
+- CENTRAL-02A owner-private Linux flock lease, persistent lock inode, no PID authority.
+- CENTRAL-02B1 detached candidate: own session, singleton, same-UID readiness; parent exit independent. Superseded by real service.
+- CENTRAL-02C1 one connected Linux Unix seqpacket, same UID via SO_PEERCRED, bounded numeric JSON to RunRegistry; caller owns close. No listener/runtime/HTTP yet.
+- CENTRAL-02C2 singleton private seqpacket, serial admission/idle, lost contact nonterminal; superseded by runtime and HTTP integration.
+- CENTRAL-03: Linux opt-in producer UUID/5s counters, detached reconnect same snapshot, first terminal frozen, rethrow Ctrl+C; legacy unchanged, no durable inference.
+- CENTRAL-04A-C: bounded same-UID snapshots, loopback bearer HTTP owned by singleton, exact Run detail selection, no lifecycle refresh.
+- 04D1 bounded per-run diagnostic slot shares registry lock; separate sequence/time, no heartbeat/idle refresh, numeric visible-page coverage only.
+- 04D2 per-run document reader independent of heartbeat; exact producer paths, numeric projection only; selected-ID HTTP diagnostic read, abort stale selection.
+- 04D3 diagnostic observation optional audit projection; same per-run reader, bounded incremental scan, legacy coverage fallback on explicit invalid_request; selected Run UI only.
+- 04D4A optional aggregate performance in existing 2048B diagnostic slot; validated fixed metrics/cache/SSE coverage, no extra scan; group comparison separate.
+- 04D4B separate 32KiB/32 groups, immutable slot tied to accepted complete diagnostic sequence; newer sample clears; same-UID/bearer and browser ID/sequence check.
+- 04D5A archive-aware Quality reader, exact audit-derived path, strict opt-in byte/IO, queue counts; incomplete/unsafe -> null.
+- 04D5B independent per-run quality reader thread and sequence/8s expiry, immutable numeric slot, same-UID IPC and bearer HTTP; no audit or heartbeat dependency.
+- 04D6A/B opt-in anonymous model/numeric clocks, immutable worker detail slot bound to accepted diagnostic seq/counts; same UID/bearer selected Run; no new scan.
+- 04D6C fixture/capacity test and separate procfs samples; no production changes.
+- architecture.md-20261202-pr399-reconcile.md (c4383e4590c762c6d20a0c65e1ad83fd7462401c); prior indexes retained.
+- WEB-04C1 legacy visible-running coverage partitions active/missing locator/no records/terminal-only; same bounded scan; host IP differs from exact endpoint URL. Central activity unchanged.

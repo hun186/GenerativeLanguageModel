@@ -163,4 +163,32 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 
 - CENTRAL-01: registry is volatile, capacity includes terminal entries, lost contact prevents idle close until reconciled. No cross-process auth, persisted tombstone or atomic shutdown/registration yet. Real Linux scheduler acceptance pending.
 
-- Linux UAT confirms status API and incremental updates over ~9min, not full-run capacity, frontend, GPU phase, SSE, sink or large Audit acceptance. Two calls and three missing rows are different units; actual causes unknown.
+- CENTRAL-02A same UID and trusted parent filesystem required, no fork while holding lease; actual daemon/IPC and scheduler acceptance pending.
+
+- Detached session cannot escape container/cgroup scheduler cleanup. Candidate has fixed lifetime and readiness only, not production monitor; no actual operator deployment acceptance. No credentials or raw payload.
+
+- CENTRAL-02C1 no durable replay protection, same-UID malicious processes outside trust; registry handler not integrated into listener. No real scheduler acceptance.
+
+- Old per-run monitor disappears on Ctrl+C; observed interruption is not guaranteed server cancellation/sink ACK. Unreported interruption remains lost contact; service restarts can lose history. Actual scheduler UAT pending.
+
+- CENTRAL-03A1 source-only: caller must run off computation thread and own identity/sequence; bounded socket probes may extend startup deadline. Hosted CI and real GLM scheduler UAT pending; restart restores only reported snapshots, not historical runs.
+
+- CENTRAL-03A2 Linux opt-in only; per-UID /tmp lifetime, console counters not sink readback, terminal best effort (2s join). Exceptional unwind stops reporter without guessing terminal state; Ctrl+C explicit report pending. Hosted CI and physical scheduler UAT pending.
+- CENTRAL-03B delivery is best effort, not a guarantee on repeated Ctrl+C/SIGKILL, blocked IPC, pre-registration interruption or process exit. Lost contact stays nonterminal; no remote cancel or durable ACK. Physical scheduler UAT pending.
+- #405 cold subprocess readiness cause unverified; bounded startup window, no production IPC timeout change.
+- 04A read failure unknown, volatile single service lifetime; no durable history.
+- 04B1 private interactive link, no remote/TLS/browser UAT.
+- 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.
+- 04C1 clears absent/unknown selection; browser UAT pending.
+- 04D2 numeric visible-page coverage, not individual calls or whole-run activity; unavailable -> null; live UAT pending.
+- 04D3 CSV observations not provider attempts/sink proof; incomplete/unsafe hides counts.
+- 04D4A invalid metrics/unsafe totals unknown; no GPU phase inference.
+- 04D4B aliases scoped to scan generation; unsafe context or malformed coverage hides groups.
+- 04D4B group transient unreported between aggregate/attach; stale/terminal/lost hidden; old daemon rejects, no restart; physical/resource UAT pending.
+- 04D5A incomplete/unsealed/corrupt/IO/capacity -> unknown; archive checks not authenticated/tamper-proof live history.
+- #416 P2 fixed bounded archive hashing/replay and late active creation; fresh gates pending.
+- 04D5B independent Quality; no sink/provider proof.
+- 04D6B last-observed visible-page only; transient unreported, old daemon rejects; no GPU/process identity.
+- 04D6C local fixtures only, procfs indicative, no production performance threshold. Physical/browser UAT pending.
+- known_issues.md-20261202-pr399-reconcile.md (9631a012cfd9b5ab7303596190391efa9f62c1be); prior indexes retained.
+- 2026-11-30 local web UAT nonstream, not central/browser/GPU/sink/large-Audit proof; missing observation cause unknown. #399 gates pending.

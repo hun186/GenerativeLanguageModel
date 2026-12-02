@@ -168,4 +168,14 @@
 
 - [ ] CENTRAL-01 #397 fresh gates, CENTRAL-02 singleton/daemon/local IPC, 03 runtime adapter, 04 dashboard, 05 persistent PKI/ENV, 06 history. #393/#394 integration and #395 TLS review pending.
 
-- [ ] WEB-04C1 fresh gates; shared same-run host/exact endpoint aliases, whole-run bounded event projection; physical SSE/lease/native probe/browser/large Audit/sink UAT pending.
+- [ ] #398 fresh gates, then detached readiness candidate #400, authenticated registration IPC, producer adapter. Preserve operator config.
+
+- [ ] #400 P1 re-review and fresh CI; integrate after #398 accepted. CENTRAL-02C versioned bounded numeric registration protocol + authenticated Unix transport; then runtime client.
+
+- [ ] #401 packet tests/review, then actual singleton listener with serialized registration vs idle closure; producer adapter/reconnect, HTTP, persistent PKI.
+
+- [ ] #402 process tests/review, upstream integration; next producer auto-start/reconnect and best-effort explicit Ctrl+C terminal reporting, durable history, HTTP/PKI. No changes to operator invocation until acceptance.
+
+- [ ] CENTRAL-03/04 live scheduler/browser UAT; detailed Worker calls, Quality, resource verification, TLS/auth, history, #399 integration. No physical rollout.
+- backlog.md-20261202-pr399-reconcile.md (434d6ecffcc4694b1524238d37d2085cedd4580b); prior indexes retained.
+- [ ] #399 fresh gates; same-run host vs exact endpoint aliases, bounded whole-run observations, physical SSE/native probe/browser/sink/large Audit UAT; 04E procedure.

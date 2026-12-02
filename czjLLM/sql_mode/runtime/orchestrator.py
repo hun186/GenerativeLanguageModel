@@ -378,6 +378,32 @@ def _release_terminal_fallback_merge_error(
 # 對外主函式：run_pipeline（精簡後）
 # ===========================
 def run_pipeline(ctx, pending_iter: Iterable[Tuple[Any, str]], is_sqlite: bool, sink=None):
+    # Keep the legacy computation path unchanged unless explicitly selected.
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    central = None
+    try:
+        central = CentralRuntimeMonitor.from_environment()
+    except Exception:
+        pass
+    try:
+        return _run_pipeline(ctx, pending_iter, is_sqlite, sink, central)
+    except KeyboardInterrupt:
+        if central is not None:
+            try:
+                central.finish("interrupted")
+            except (Exception, KeyboardInterrupt):
+                # Best effort only; preserve the original interruption.
+                pass
+        raise
+    finally:
+        if central is not None:
+            try:
+                central.close()
+            except Exception:
+                pass
+
+
+def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
     # 1) 取資料筆數（可改為估算節省記憶體）
     rows_for_count = list(pending_iter)
     processable = len(rows_for_count)
@@ -394,6 +420,11 @@ def run_pipeline(ctx, pending_iter: Iterable[Tuple[Any, str]], is_sqlite: bool, 
     
     # 3) 計量器就緒
     registry, meter_fn, low, high = init_meter(ctx)
+    if central is not None:
+        try:
+            central.configure_documents(meter_fn, getattr(ctx, "llm_call_audit_path", ""))
+        except Exception:
+            pass
     # The GUI runs in a separate process: publish the exact job-local meter
     # path once it exists. Do not scan unrelated projects or entire drives.
     if gui is not None and callable(
@@ -545,6 +576,11 @@ def run_pipeline(ctx, pending_iter: Iterable[Tuple[Any, str]], is_sqlite: bool, 
     )
     drain.start()
     tlog(f"[drain] started={drain.is_alive()}")
+    if central is not None:
+        try:
+            central.start(p_sched, p_done)
+        except Exception:
+            pass
     merged_jobs = set()   # 已合併
     seen_job_dirs = set() # 曾出現過（後備用）
 
@@ -844,6 +880,11 @@ def run_pipeline(ctx, pending_iter: Iterable[Tuple[Any, str]], is_sqlite: bool, 
         observer.emit("run_completed", {"attempted": processable,
                       "succeeded": producer_result["scheduled"], "failed": 0})
         tlog_ok("🎉 資料處理完成！")
+    if central is not None:
+        try:
+            central.finish(ctx.run_status)
+        except Exception:
+            pass
     reduction_stats = observer.snapshot()
     summary = (
         "Reduction execution summary: "
