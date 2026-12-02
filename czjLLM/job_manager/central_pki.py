@@ -108,7 +108,7 @@ def _check_pair(executable, directory, name):
         raise PKIUnavailable("certificate and key mismatch")
 
 
-def _validate_ca(executable, directory):
+def _validate_ca(executable, directory, *, client=False):
     _private_dir(directory)
     for name in ("ca.pem", "ca.key"):
         _private_file(directory/name)
@@ -120,8 +120,9 @@ def _validate_ca(executable, directory):
     lines = [line.strip() for line in extensions.decode("ascii").splitlines()]
     if lines != ["X509v3 Basic Constraints: critical", "CA:TRUE, pathlen:0",
                  "X509v3 Key Usage: critical", "Certificate Sign, CRL Sign",
-                 "X509v3 Extended Key Usage:", "TLS Web Server Authentication"]:
-        raise PKIUnavailable("invalid server CA constraints or usage")
+                 "X509v3 Extended Key Usage:",
+                 "TLS Web Client Authentication" if client else "TLS Web Server Authentication"]:
+        raise PKIUnavailable("invalid dedicated CA constraints or usage")
     # Dedicated server CA; never automatically use it as the client CA.
     _openssl(executable, directory, "verify", "-x509_strict", "-check_ss_sig",
              "-trusted", "ca.pem", "ca.pem")

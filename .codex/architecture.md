@@ -191,8 +191,8 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 04D5B separate Quality thread/seq/8s expiry, numeric slot, same UID/bearer.
 - 04D6A/B anonymous worker clocks/detail, immutable slot tied to diagnostic seq/counts; same UID/bearer; no extra scan.
 - WEB-04C1 legacy visible-running partition, same scan; IP != exact endpoint URL; central activity unchanged.
-- 04E1 bounded sequential read-only evidence CLI via IPC; no control.
+- 04E1 bounded read-only IPC evidence; no control.
 - 05A standalone mTLS+bearer, bounded handshake, read-only IPC; remote request suppresses managed HTTP.
-- 05B1 private persistent PKI, lease, atomic server CA/leaf directory, validate before reuse.
-- architecture.md-20261203-central05b2.md (004333dc205bb8fd7063018c97bd64ea5985687c); prior indexes retained.
-- 05B2 same PKI lease, fingerprint pinned, validate CA/key and new IP leaf, replace one certificate atomically; no key rotation or running-listener reload.
+- 05B1/2 private persistent PKI/lease, atomic initial CA+leaf, pinned leaf replacement; no listener reload.
+- architecture.md-20261203-central05c1.md (52a2b7cc9ea54a04df09ba96c5eb834e65531f33); prior indexes retained.
+- 05C1 client-ca-v1 independently generated under same persistent lease; server CA pin and distinct client-only root; atomic publish/reuse validation; no TLS binding yet.

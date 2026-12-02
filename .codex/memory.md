@@ -171,6 +171,6 @@
 - #418/419/420 merged af7160c/1de183f/bae3963; CI+Review passed. #399 conflict reconciliation preserves main and exact archives; operator UAT in docs/usage/web_worker_coverage_uat_20261130.md. Physical central UAT pending.
 - #399/421 merged 7b9f021/9dd1872. CI 256 slots 7.01MiB serialized sample; four fixtures 4.061s, service CPU .03s/RSS +132KiB, test process .09s/+612KiB. 04E1 read-only evidence CLI; physical UAT pending.
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
-- #423 P2: explicit server CA constraints/usage and private key consistency checks; real non-CA and corrupted CRT fixtures; fresh gates pending.
-- memory.md-20261203-central05b2.md (0a4e079ec549ead56961537200cf1c59ec7ce91f); prior indexes retained.
-- #423 P2 fixes 42fa39a; 05B2 explicit pinned-CA leaf renewal/recovery candidate, retains CA/key bytes and server key, stage/verify/fsync/replace only server.pem. Real renewal/failure tests; fresh gates pending.
+- 05B1/2 strict CA/key policy and pinned leaf renewal/recovery, retains CA and key, single-file atomic replacement. Hosted gates pending.
+- memory.md-20261203-central05c1.md (de113f292e6d040ba9a7657105b7a47cff95be39); prior indexes retained.
+- #423/#424 Linux/Windows/Review passed previous heads; #423 PEM test marker secret gate failed, replaced via real OpenSSL DER serialization, synced 95cc432/26f2936; fresh gates pending. 05C1 separate pinned server CA client trust root candidate, no enrollment/listener yet.

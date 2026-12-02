@@ -219,3 +219,89 @@ def test_leaf_renewal_failure_never_replaces_verified_identity(tmp_path,monkeypa
     assert not identity.key.exists()
     assert identity.ca.read_bytes()==saved["ca.pem"]
     assert identity.cert.read_bytes()==saved["server.pem"]
+
+def test_client_ca_concurrent_pinned_provision_and_role_separation(tmp_path):
+    from czjLLM.job_manager import central_client_ca as client
+    root=tmp_path/"pki"
+    server=pki.ensure_server_identity(root,"127.0.0.1")
+    original=_bytes(server.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        client.ensure_client_ca(root,"0"*64)
+    assert not (root/client.CLIENT_CA).exists()
+    cmd=[sys.executable,"-m","czjLLM.job_manager.central_client_ca",str(root),
+         "--expected-server-ca-sha256",server.ca_sha256]
+    children=[subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE) for _ in range(2)]
+    try:
+        replies=[]
+        for child in children:
+            out,err=child.communicate(timeout=90)
+            assert child.returncode==0,err.decode(errors="replace")
+            replies.append(json.loads(out))
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+    assert replies[0]==replies[1]
+    ca=client.ensure_client_ca(root,server.ca_sha256)
+    assert ca.ca_sha256==replies[0]["client_ca_sha256"]!=server.ca_sha256
+    assert _bytes(server.directory)==original
+    saved={name:(ca.directory/name).read_bytes() for name in ("ca.pem","ca.key")}
+    assert client.ensure_client_ca(root,server.ca_sha256)==ca
+    assert all((ca.directory/name).read_bytes()==value for name,value in saved.items())
+    assert all((ca.directory/name).stat().st_mode & 0o077==0 for name in saved)
+    executable=shutil.which("openssl")
+    # Issue a disposable client leaf under the client CA and verify strict purpose.
+    # This fixture is not a production enrollment API.
+    work=tmp_path/"client-fixture";work.mkdir(mode=0o700)
+    pki._openssl(executable,work,"req","-new","-newkey","rsa:2048","-nodes",
+                 "-subj","/CN=Fixture Operator","-keyout","leaf.key","-out","leaf.csr")
+    ext=work/"leaf.ext"
+    ext.write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n")
+    pki._openssl(executable,work,"x509","-req","-in","leaf.csr","-CA",str(ca.ca),
+                 "-CAkey",str(ca.directory/"ca.key"),"-set_serial","1","-days","2",
+                 "-extfile",str(ext),"-out","leaf.pem")
+    pki._openssl(executable,work,"verify","-x509_strict","-purpose","sslclient",
+                 "-trusted",str(ca.ca),"leaf.pem")
+    with pytest.raises(pki.PKIUnavailable):
+        pki._openssl(executable,work,"verify","-x509_strict","-purpose","sslclient",
+                     "-trusted",str(server.ca),"leaf.pem")
+    with pytest.raises(pki.PKIUnavailable):
+        pki._openssl(executable,work,"verify","-x509_strict","-purpose","sslserver",
+                     "-trusted",str(ca.ca),"leaf.pem")
+    # Copying the server root into the client store must fail in place.
+    for name in saved:
+        (ca.directory/name).write_bytes(original[name])
+    with pytest.raises(pki.PKIUnavailable):
+        client.ensure_client_ca(root,server.ca_sha256)
+    assert all((ca.directory/name).read_bytes()==original[name] for name in saved)
+    assert _bytes(server.directory)==original
+
+
+def test_client_ca_missing_partial_and_sign_failure(tmp_path,monkeypatch):
+    from czjLLM.job_manager import central_client_ca as client
+    absent=tmp_path/"absent"
+    with pytest.raises(pki.PKIUnavailable):
+        client.ensure_client_ca(absent,"0"*64)
+    assert not absent.exists()
+    root=tmp_path/"pki"
+    server=pki.ensure_server_identity(root,"127.0.0.1")
+    original=_bytes(server.directory)
+    target=root/client.CLIENT_CA
+    target.mkdir(mode=0o700)
+    with pytest.raises(pki.PKIUnavailable):
+        client.ensure_client_ca(root,server.ca_sha256)
+    assert not list(target.iterdir())
+    target.rmdir()
+    original_openssl=client._openssl
+    def fail(executable,directory,*args,**kwargs):
+        if args[:2]==("req","-x509"):
+            raise pki.PKIUnavailable("injected signing failure")
+        return original_openssl(executable,directory,*args,**kwargs)
+    monkeypatch.setattr(client,"_openssl",fail)
+    with pytest.raises(pki.PKIUnavailable):
+        client.ensure_client_ca(root,server.ca_sha256)
+    assert not target.exists()
+    assert _bytes(server.directory)==original
+    monkeypatch.setattr(client,"_openssl",original_openssl)
+    assert client.ensure_client_ca(root,server.ca_sha256).ca.is_file()

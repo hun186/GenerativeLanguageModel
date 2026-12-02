@@ -169,5 +169,6 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 04E1 no automatic workload or sink mutation, operator-controlled isolated A/B; no hardcoded overhead threshold; capture CI resource output without claiming physical results.
 - 05A reuse #395 TLS module; explicit standalone mTLS plus bearer; persistent PKI and managed config separate, no automatic remote bind.
 - 05B1 separate server CA from client CA; reuse SingletonLease, stage atomic identity, explicit persistent location, never rotate silently; no mandatory package.
-- decisions.md-20261203-central05b2.md (e1a2d2af8a154e298e0e47d31c430b485f0021a2); prior indexes retained.
 - 05B2 preserve server key during leaf renewal to make publication a single atomic file replace; require pinned CA, no automatic regeneration, no silent key/CA rotation.
+- decisions.md-20261203-central05c1.md (0e8958618c818edf1465b457cbefd8b3ac4bbc43); prior indexes retained.
+- 05C1 require verified pinned server root before independent client CA creation; validate clientAuth-only CA policy, distinct public key and fingerprint, atomic private publication.
