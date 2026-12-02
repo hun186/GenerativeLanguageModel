@@ -185,3 +185,4 @@
 - [ ] 04B1 dashboard CI/browser UAT; 04B2 daemon listener lifecycle, 04C/D readers, 05 TLS/auth, 06 history pending.
 - [ ] 04B2 CI/browser/scheduler UAT; 04C/D per-run diagnostics, 05 TLS/auth, 06 history, #399 integration.
 - [ ] 04C1 CI/browser UAT; 04D actual per-run Worker/Audit/Quality transport and isolation.
+- [ ] 04D1 CI; 04D2 wire per-run DocumentMonitor producer and UI; Audit/Quality later.

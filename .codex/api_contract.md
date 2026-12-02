@@ -161,18 +161,12 @@ Accepted through #239; historical chronology is archived.
 - WEB-05B2 `audit.stream_timing`: all-Audit denominator, observed/unreported/invalid/no_text(subset), client_monotonic_completed_sse; count/P50/P95/max TTFT, first thinking/content, chunks. Missing null, zero valid; phase_metrics.ttft client P50; native prefill/decode null.
 - WEB-05C1: 4MiB/read, 512MiB file, 200k rows,4096 template groups supersede 8MiB/20k. catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
 - WEB-05D1 `audit.comparison`: max32 anonymous model/endpoint/context/source groups, separate unidentified/omitted rows; group calls/failures, latency, throughput, TTFT/cache coverage. No raw labels or GPU inference; heuristics nonadditive.
-- RunRegistry.publish: 32-hex run/generation, bounded nonnegative counters; monotonic sequence/scheduled/completed, immutable generation/terminal; duplicates no refresh; lost contact20s nonterminal; idle7200s(0 disables), max256/no eviction; hides generation.
-- SingletonLease.try_acquire(private absolute dir): lease/None, SingletonUnavailable; close fd, never unlink lock; trusted ancestors; GLM-CENTRAL-READY-1 fixed launcher/lifetime; central-service.sock ping GLM-CENTRAL-SERVICE-1, serialized admission/idle.
-- Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject duplicate/unknown/truncated, fixed status. Detached retry same snapshot; explicit rejection unchanged, None ambiguous, caller sequence/scheduling. Linux central 5s console rows, UUIDs, first terminal frozen, rethrow KeyboardInterrupt, 2s join, no durable/sink ACK.
-- snapshot-v1 schema1/128KiB/256 runs, no idle refresh, None unknown. GET /api/runs bearer: schema1/503 unknown,401 unauthorized,loopback read-only,1s cache. 04B2 daemon HTTP via GLM_WEB_PORT, same-UID dashboard-link-v1, bind conflict fail-open, idle closes HTTP. 04C1 GET /api/runs/{32hex}: schema1/scope/run; 404 not observed,503 unknown.
-- Prior exact: `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
+- RunRegistry.publish: 32-hex run/generation, bounded counts, monotonic sequence/scheduled/completed, immutable generation/terminal; duplicate no refresh, lost contact20s nonterminal, idle7200s(0 disables), max256/no eviction, hides generation.
+- SingletonLease.try_acquire(private absolute dir): lease/None, SingletonUnavailable; close fd, never unlink lock; trusted ancestors. GLM-CENTRAL-READY-1 fixed launcher/lifetime; central-service.sock ping GLM-CENTRAL-SERVICE-1, serial admission/idle.
+- Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject duplicate/unknown/truncated, fixed status. Retry same snapshot, explicit rejection unchanged, None ambiguous, caller sequence/scheduling; Linux 5s console rows, UUID, freeze terminal, rethrow KeyboardInterrupt, 2s join, no durable/sink ACK.
+- snapshot-v1 schema1/128KiB/256, no idle refresh; None unknown. Local bearer GET /api/runs and /api/runs/{32hex}: schema1, 401/404 not observed/503 unknown, 1s cache; GLM_WEB_PORT, dashboard-link-v1 same UID, conflict fail-open, idle closes HTTP. 04D1 diagnostics-update-v1:/diagnostics-v1: same UID, strict 2048B numeric nullable coverage, generation/independent sequence, 8s expiry, no lifecycle refresh; terminal/lost/stale hide data.
+- `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
-- Pre-index fix: api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
-- Exact pre-02C2: api_contract.md-20261202-central02c2.md (219290db4583d0c09534afb9ab5e219f0c44cb7d).
-- api_contract.md-20261202-central03a1.md (86eec84b716c6a8d450b8b5ef1b075c786d56545).
-- api_contract.md-20261202-central03a2.md (65f214db22404f20bb5c577e67cb27af49b224d7).
-- api_contract.md-20261202-central03b.md (e354bbeb4f453e366214ea8b10aa86d5d2a4ac0d).
-- api_contract.md-20261202-central04a.md (80fb2f74c3da7c7e324af3c0665bcf478dccf25d).
-- api_contract.md-20261202-central04b1.md (616769461ee1edc8b61570a0c87a448a2ea18d4c).
-- api_contract.md-20261202-central04b2.md (9dcae2246aaf8dce7488bc63db6058d1c77663d3).
-- api_contract.md-20261202-central04c1.md (a78a337bc49bca8a196abd38c995264227a9048b).
+- api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
+- Central exact archives: central02c2.md (219290db4583d0c09534afb9ab5e219f0c44cb7d);; central03a1.md (86eec84b716c6a8d450b8b5ef1b075c786d56545); central03a2.md (65f214db22404f20bb5c577e67cb27af49b224d7);; central03b.md (e354bbeb4f453e366214ea8b10aa86d5d2a4ac0d); central04a.md (80fb2f74c3da7c7e324af3c0665bcf478dccf25d);; central04b1.md (616769461ee1edc8b61570a0c87a448a2ea18d4c); central04b2.md (9dcae2246aaf8dce7488bc63db6058d1c77663d3);; central04c1.md (a78a337bc49bca8a196abd38c995264227a9048b); central04d1.md (ce6bb91b2fbde780b7bd428927aa0d4993606e4a) (prefix api_contract.md-20261202-).
+- api_contract.md-20261202-central04d1.md (ce6bb91b2fbde780b7bd428927aa0d4993606e4a).
