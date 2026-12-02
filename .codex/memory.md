@@ -138,3 +138,5 @@
 - #392 merged `399274c` after CI 46247523224, scan 46247523200 and exact review. CENTRAL-01 #397 prior CI 46247658736/scan 46247658713 pass; review P1 requested context sync, addressed here; fresh gates pending. #395 default port/CA test fixes submitted.
 
 - #397 merged 0a3afa0. #399 prior CI 46374927330/scan 46374927232 and review passed. Operator Linux UAT 2026-11-30 main83bbccb9: seven files present, selected pytest 100% no visible failure (summary not supplied), real nonstream run 20128 total, scheduled23→29, completed14→19, Audit19→22, zero failures/rejected/dropped, cache84.69→85.86%, two groups. Details docs/usage/web_worker_coverage_uat_20261130.md; fresh gates pending.
+
+- #399 integrated CI failed archive-index regression, not a demonstrated functional failure. Restored required direct references, archived exact pre-fix contract; fresh gates pending.
