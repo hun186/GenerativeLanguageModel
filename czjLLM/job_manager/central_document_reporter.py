@@ -5,7 +5,8 @@ from dataclasses import replace
 from czjLLM.job_manager.central_diagnostics import (
     DiagnosticObservation, DOC_FIELDS, WORKER_FIELDS, AUDIT_FIELDS,
 )
-from czjLLM.job_manager.central_service import publish_diagnostic
+from czjLLM.job_manager.central_service import publish_diagnostic, publish_comparison
+from czjLLM.job_manager.central_audit_comparison import project as project_comparison
 from czjLLM.job_manager.central_audit_performance import project as project_performance
 from czjLLM.job_manager.web_document_monitor import DocumentMonitor, REFRESH_SECONDS
 
@@ -69,6 +70,7 @@ class CentralDocumentReporter:
     def _run(self):
         sequence = 0
         while not self._stop.is_set():
+            groups = None
             try:
                 self._monitor.refresh_once()
                 obs = coverage_observation(sequence, self._monitor.snapshot())
@@ -76,11 +78,13 @@ class CentralDocumentReporter:
                 audit = audit_observation(audit_view)
                 obs = replace(obs, audit=audit)
                 if audit[0] == "observed":
+                    groups = project_comparison(audit_view)
                     try:
                         obs = replace(obs, performance=project_performance(audit_view, audit[1]))
                     except (ValueError, TypeError, OverflowError):
                         pass
             except Exception:
+                groups = None
                 obs = DiagnosticObservation(sequence, audit=audit_observation(None))
             if self._stop.is_set():
                 break
@@ -98,6 +102,8 @@ class CentralDocumentReporter:
                     # must not overwrite a potentially accepted observation.
                     publish_diagnostic(self._runtime_dir, self._run_id, self._generation,
                                        replace(obs, audit=None))
+                elif status in ("accepted", "duplicate") and groups is not None and not self._stop.is_set():
+                    publish_comparison(self._runtime_dir, self._run_id, self._generation, obs.sequence, groups)
             except Exception:
                 pass
             self._stop.wait(self._interval)

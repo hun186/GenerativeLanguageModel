@@ -1066,7 +1066,8 @@ def test_central_dashboard_run_selection_contract():
     assert 'latest=null' in JS and 'detail.replaceChildren()' in JS
     assert 'select.value=selected' in JS
     assert '目前中控未觀察到所選 Run' in JS
-    assert 'Quality 與模型分組比較尚未接入' in JS
+    assert 'Quality 尚未接入' in JS
+    assert 'data.sequence!==sequence' in JS
     assert 'data.run_id!==id' in JS and 'diagnosticRequest.abort()' in JS
     assert 'innerHTML' not in JS
 
@@ -1500,3 +1501,104 @@ def test_central_comparison_group_limit_and_packet_budget(tmp_path):
     assert c.decode_update(packet)[3] == groups
     assert c.decode_reply(c.encode_reply({"schema":1,"run_id":"1"*32,"status":"reported",
         "sequence":9007199254740991,"comparison":groups}),"1"*32)["comparison"] == groups
+
+def test_central_comparison_registry_sample_identity_and_expiry(tmp_path):
+    from copy import deepcopy
+    from czjLLM.job_manager.audit_distribution_incremental import IncrementalAuditReader
+    from czjLLM.job_manager import central_audit_comparison as c
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    from czjLLM.job_manager.central_diagnostics import DiagnosticObservation
+    path = tmp_path / "llm_call_audit_20261102-1.csv"
+    path.write_text("ok,prompt_file,token_usage_source,model,base_url,input_tokens,output_tokens,elapsed_seconds\n"
+        "YES,PRIVATE,llm_api_usage,PRIVATE_M,PRIVATE_E,100,20,1.3\n"
+        "NO,PRIVATE,llm_api_usage,PRIVATE_M,PRIVATE_E,100,20,1.3\n",encoding="utf-8")
+    groups = c.project(IncrementalAuditReader().read(str(path)))
+    a,b,g = "1"*32,"2"*32,"a"*32
+    now = [0.]
+    reg = RunRegistry(clock=lambda:now[0])
+    for rid in (a,b):
+        assert reg.publish(rid,g,RunObservation(1,20,5,4),register=True) == "accepted"
+    assert reg.publish_comparison(a,g,1,groups) == "not_registered"
+    obs = DiagnosticObservation(1,audit=("observed",2,1,None,None))
+    assert reg.publish_diagnostic(a,g,obs) == "accepted"
+    assert reg.publish_comparison(a,"b"*32,1,groups) == "identity_conflict"
+    bad = deepcopy(groups)
+    bad["groups"][0]["failures"] = 0
+    assert reg.publish_comparison(a,g,1,bad) == "invalid_request"
+    assert reg.publish_comparison(a,g,1,groups) == "accepted"
+    assert reg.publish_comparison(a,g,1,groups) == "duplicate"
+    assert reg.comparison_snapshot(b)["status"] == "unreported"
+    reply = reg.comparison_snapshot(a)
+    assert c.decode_reply(c.encode_reply(reply),a) == reply
+    reply["comparison"]["groups"].clear()
+    assert len(reg.comparison_snapshot(a)["comparison"]["groups"]) == 1
+    assert reg.publish_diagnostic(a,g,DiagnosticObservation(2,audit=("observed",2,1,None,None))) == "accepted"
+    assert reg.comparison_snapshot(a)["status"] == "unreported"
+    assert reg.publish_comparison(a,g,1,groups) == "out_of_order"
+    assert reg.publish_comparison(a,g,2,groups) == "accepted"
+    now[0] = 8
+    assert reg.comparison_snapshot(a)["status"] == "stale"
+    assert reg.publish_comparison(a,g,2,groups) == "out_of_order"
+    now[0] = 20
+    assert reg.comparison_snapshot(a)["status"] == "lost_contact"
+
+
+def test_central_comparison_actual_service_and_http(tmp_path):
+    import http.client
+    import json
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.central_service import query_comparison, query_dashboard_link, _exchange
+    if sys.platform != "linux":
+        pytest.skip("Linux private service")
+    audit = tmp_path / "llm_call_audit_20261102-1.csv"
+    audit.write_text("ok,prompt_file,token_usage_source,model,base_url,input_tokens,output_tokens,elapsed_seconds\n"
+        + "".join("YES,PRIVATE,llm_api_usage,PRIVATE_M"+str(i)+",PRIVATE_E,100,20,2\n"
+                  for i in range(33)), encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="glm-comp-") as root:
+        runtime = Path(root) / "run"
+        reporter = CentralRuntimeMonitor(runtime,interval=0.2,idle_timeout=2,dashboard_port=0)
+        reporter.configure_documents("",audit)
+        try:
+            reporter.start(SimpleNamespace(total=40,n=35),SimpleNamespace(n=33))
+            deadline = time.monotonic()+20
+            while True:
+                data = query_comparison(runtime,reporter.run_id)
+                if data and data["status"] == "reported":
+                    break
+                assert time.monotonic()<deadline
+                time.sleep(0.1)
+            assert len(data["comparison"]["groups"]) == 32
+            assert data["comparison"]["omitted_rows"] == 1
+            link = urlsplit(query_dashboard_link(runtime))
+            def read(rid, auth=True):
+                conn = http.client.HTTPConnection(link.hostname,link.port,timeout=3)
+                try:
+                    conn.request("GET","/api/runs/"+rid+"/comparison",
+                                 headers={"Authorization":"Bearer "+link.fragment} if auth else {})
+                    res = conn.getresponse()
+                    return res.status,res.read()
+                finally:
+                    conn.close()
+            assert read(reporter.run_id,False)[0] == 401
+            deadline = time.monotonic()+8
+            while True:
+                code,body = read(reporter.run_id)
+                assert code == 200
+                if json.loads(body)["status"] == "reported":
+                    break
+                assert time.monotonic()<deadline
+                time.sleep(0.1)
+            assert json.loads(body)["comparison"]["total_rows"] == 33
+            assert b"PRIVATE" not in body and reporter.generation.encode() not in body
+            assert read("f"*32)[0] == 404
+            assert b"invalid_request" in _exchange(runtime,b"diagnostics-update-v1:"+b"x"*2048)
+            assert b"invalid_request" in _exchange(runtime,b"comparison-update-v1:"+b"x"*32768)
+        finally:
+            reporter.finish("interrupted")
+            reporter.close()

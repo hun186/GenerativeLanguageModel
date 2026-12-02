@@ -1,6 +1,7 @@
 """CENTRAL-01: bounded in-memory run registry; no IO, network or job control."""
 from dataclasses import dataclass
 import hmac
+import json
 import math
 import re
 import threading
@@ -8,6 +9,7 @@ import time
 
 from czjLLM.job_manager.monitoring_core import MAX_COUNT
 from czjLLM.job_manager.central_diagnostics import DiagnosticObservation, MAX_DIAGNOSTIC_AGE
+from czjLLM.job_manager import central_audit_comparison as comparison
 
 _ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
 _TERMINAL = frozenset({"completed", "failed", "cancelled", "interrupted"})
@@ -76,6 +78,7 @@ class RunRegistry:
         self._lock = threading.Lock()
         self._entries = {}
         self._diagnostics = {}
+        self._comparisons = {}
         self._last_time = None
         self._idle_since = self._now()
 
@@ -148,6 +151,7 @@ class RunRegistry:
             if previous is not None and observation.sequence <= previous[0].sequence:
                 return "duplicate" if observation == previous[0] else "out_of_order"
             self._diagnostics[run_id] = (observation, now)
+            self._comparisons.pop(run_id, None)
             return "accepted"
 
     def diagnostic_snapshot(self, run_id):
@@ -173,6 +177,69 @@ class RunRegistry:
                 else:
                     result.update(status="reported", age_seconds=round(now - previous[1], 3),
                                   observation=previous[0].public())
+            return result
+
+    def publish_comparison(self, run_id, generation, sequence, data):
+        """Attach only to the exact accepted complete diagnostic sample."""
+        _identifier(run_id)
+        _identifier(generation)
+        _count(sequence)
+        # Validate and serialize before acquiring the shared lock. Store an
+        # immutable copy, bounded by the full reply envelope (not just groups).
+        packet = comparison.encode_reply({"schema": 1, "run_id": run_id,
+            "status": "reported", "sequence": sequence, "comparison": data})
+        frozen = json.loads(packet)["comparison"]
+        failed = sum(row["failures"] for row in frozen["groups"])
+        with self._lock:
+            entry = self._entries.get(run_id)
+            if entry is None:
+                return "not_registered"
+            if not hmac.compare_digest(entry.generation, generation):
+                return "identity_conflict"
+            if entry.observation.state in _TERMINAL:
+                return "terminal"
+            previous = self._diagnostics.get(run_id)
+            if previous is None:
+                return "not_registered"
+            obs, observed_at = previous
+            now = self._now()
+            if (obs.sequence != sequence or now - observed_at >= MAX_DIAGNOSTIC_AGE
+                    or obs.audit is None or obs.audit[0] != "observed"):
+                return "out_of_order"
+            if frozen["total_rows"] != obs.audit[1]:
+                return "invalid_request"
+            if not failed <= obs.audit[2] <= failed + frozen["unidentified_rows"] + frozen["omitted_rows"]:
+                return "invalid_request"
+            old = self._comparisons.get(run_id)
+            if old is not None:
+                return "duplicate" if old == packet or json.loads(old) == json.loads(packet) else "out_of_order"
+            self._comparisons[run_id] = packet
+            return "accepted"
+
+    def comparison_snapshot(self, run_id):
+        _identifier(run_id)
+        with self._lock:
+            result = {"schema": 1, "run_id": run_id, "status": "not_observed",
+                      "sequence": None, "comparison": None}
+            entry = self._entries.get(run_id)
+            if entry is None:
+                return result
+            now = self._now()
+            state = self._state(entry, now)
+            previous = self._diagnostics.get(run_id)
+            stored = self._comparisons.get(run_id)
+            if state in _TERMINAL:
+                result["status"] = "terminal"
+            elif state == "lost_contact":
+                result["status"] = "lost_contact"
+            elif previous is None:
+                result["status"] = "unreported"
+            elif now - previous[1] >= MAX_DIAGNOSTIC_AGE:
+                result["status"] = "stale"
+            elif stored is None:
+                result["status"] = "unreported"
+            else:
+                return json.loads(stored)
             return result
 
     def _state(self, entry, now):

@@ -181,13 +181,8 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-02B1 detached candidate: own session, singleton, same-UID readiness; parent exit independent. Superseded by real service.
 - CENTRAL-02C1 one connected Linux Unix seqpacket, same UID via SO_PEERCRED, bounded numeric JSON to RunRegistry; caller owns close. No listener/runtime/HTTP yet.
 - CENTRAL-02C2 singleton private seqpacket, serial admission/idle, lost contact nonterminal; superseded by runtime and HTTP integration.
-- CENTRAL-03A1 detached client retries same full snapshot on missing/ambiguous registration; authenticated IPC, no computation dependency.
-- CENTRAL-03A2 explicit Linux central SQL/Table/ES reporter, UUID/5s console counters, bounded terminal report; legacy modes unchanged.
-- CENTRAL-03B wrapper freezes first terminal counts, rethrows Ctrl+C; no worker termination or durable inference.
-- CENTRAL-04A authenticated bounded registry snapshots; no lifecycle refresh, generation hidden.
-- CENTRAL-04B1 loopback diagnostic HTTP, transient capability, no control/launch.
-- 04B2 singleton owns optional HTTP worker; locked registry reads, HTTP close before lease release; initial port via ENV, private link IPC.
-- 04C1 selected Run keyed by full UUID; detail HTTP projection or same-snapshot browser selection; no alternate identity fallback.
+- CENTRAL-03: Linux opt-in producer UUID/5s counters, detached reconnect same snapshot, first terminal frozen, rethrow Ctrl+C; legacy unchanged, no durable inference.
+- CENTRAL-04A-C: bounded same-UID snapshots, loopback bearer HTTP owned by singleton, exact Run detail selection, no lifecycle refresh.
 - 04D1 bounded per-run diagnostic slot shares registry lock; separate sequence/time, no heartbeat/idle refresh, numeric visible-page coverage only.
 - architecture.md-20261202-central04d2.md (a01f746283ed884b86cb5dfba1d602bcb03f33e8).
 - 04D2 per-run document reader independent of heartbeat; exact producer paths, numeric projection only; selected-ID HTTP diagnostic read, abort stale selection.
@@ -197,3 +192,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 04D4A optional aggregate performance in existing 2048B diagnostic slot; validated fixed metrics/cache/SSE coverage, no extra scan; group comparison separate.
 - architecture.md-20261202-central04d4b1.md (83053f35ec9e7bd7d36982e60696773ce6f7ab07).
 - 04D4B1 separate bounded anonymous group projection/codec (32KiB/32 groups), exact sequence envelope; existing 2048B paths unchanged. Integration deferred.
+- architecture.md-20261202-central04d4b2.md (7aad86fcc420c2077506658fa019a119f78598fb); earlier archive indexes retained inside.
+- 04D4B2 stores bounded immutable group packet per registered Run, tied to accepted complete diagnostic sequence; newer diagnostic clears slot. Same-UID IPC and bearer HTTP; browser checks ID/sequence.

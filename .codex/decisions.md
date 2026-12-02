@@ -159,3 +159,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 04D3 preserve strict legacy diagnostic shape and add exact optional audit fields; only explicit invalid_request permits same-sequence legacy fallback. No partial totals.
 - 04D4A maintain 2048B bound; complete audit only, exact fields, optional performance -> audit -> coverage fallback on explicit rejection; no new statistics.
 - 04D4B separate bounded packet and diagnostic sequence; first validate complete existing public projection; no raw model/endpoint labels or new scan.
+- 04D4B2 separate 32KiB group packet; legacy request limit remains 2048B. Attach only after accepted/duplicate aggregate ACK, exact sequence and counts; clear old group on new sample.

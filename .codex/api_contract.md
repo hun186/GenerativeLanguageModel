@@ -161,17 +161,15 @@ Accepted through #239; historical chronology is archived.
 - WEB-05B2 `audit.stream_timing`: all-Audit denominator, observed/unreported/invalid/no_text(subset), client_monotonic_completed_sse; count/P50/P95/max TTFT, first thinking/content, chunks. Missing null, zero valid; phase_metrics.ttft client P50; native prefill/decode null.
 - WEB-05C1: 4MiB/read, 512MiB file, 200k rows,4096 template groups supersede 8MiB/20k. catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
 - WEB-05D1 `audit.comparison`: max32 anonymous model/endpoint/context/source groups, separate unidentified/omitted rows; group calls/failures, latency, throughput, TTFT/cache coverage. No raw labels or GPU inference; heuristics nonadditive.
-- RunRegistry.publish: 32-hex run/generation; bounded monotonic counters/sequence, immutable generation/terminal, duplicate no refresh, lost20s nonterminal, idle7200s(0 disables), max256/no eviction; generation hidden.
-- SingletonLease.try_acquire(private absolute dir): lease/None, SingletonUnavailable; persistent flock, trusted ancestors; GLM-CENTRAL-READY-1 candidate, central-service.sock GLM-CENTRAL-SERVICE-1 serial admission/idle.
-- Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject duplicate/unknown/truncated; fixed status, retry same snapshot, None ambiguous; Linux 5s counters/UUID/frozen terminal/rethrow KeyboardInterrupt/2s join; no durable/sink ACK.
-- snapshot-v1 schema1/128KiB/256, None unknown, no idle refresh; bearer GET /api/runs[/{32hex}],401/404/503,1s cache. GLM_WEB_PORT, same-UID dashboard-link-v1, conflict fail-open, idle closes HTTP. 04D1 diagnostics-update-v1:/diagnostics-v1: strict 2048B same UID, nullable coverage, generation/sequence, 8s expiry; terminal/lost/stale hide. 04D2 GET /api/runs/{32hex}/diagnostics,404/503, exact producer sources.
+- RunRegistry.publish: bounded monotonic counters/sequence, 32hex run/generation, immutable generation/terminal; duplicate no refresh, lost20s, idle7200s(0 disables), max256/no eviction.
+- SingletonLease: owner-private absolute dir, persistent flock; trusted ancestors. GLM-CENTRAL-READY-1 / central-service.sock GLM-CENTRAL-SERVICE-1.
+- Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject unknown/duplicate/truncated; fixed status, None ambiguous; Linux 5s counters/UUID/frozen terminal/rethrow Ctrl+C/2s join; no durable/sink ACK.
+- snapshot-v1 schema1/128KiB/256, None unknown, no idle refresh; local bearer GET /api/runs[/{32hex}],401/404/503,1s cache. GLM_WEB_PORT, dashboard-link-v1 same UID, bind fail-open. diagnostics-update-v1:/diagnostics-v1: strict 2048B, nullable coverage, generation/sequence, 8s expiry, terminal/lost/stale hide; GET /api/runs/{32hex}/diagnostics.
 - `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
-- api_contract.md-20261202-central04d2.md (696d62950ccd0051e3e44a9b38015d38b87b94bc).
 - 04D3 optional audit{status,calls,failures,scanned_bytes,total_bytes}; complete counts only; 200k rows/512MiB; explicit invalid_request legacy fallback.
-- Earlier central archive index: api_contract.md-20261202-central04d4a.md.
-- api_contract.md-20261202-central04d4a.md (fe44bf5edcc3cbd2e7beab4c5586f1b4f57f2240).
 - 04D4A optional performance only on observed audit: 8 distributions count/P50/P95/max, cache numerator/denominator and coverage, effective source counts, SSE coverage; strict legacy fallback.
-- api_contract.md-20261202-central04d4b1.md (0cbce7da820cb9e3e4e6bb8c73088a4859f1c1cf).
-- 04D4B1 comparison-update-v1:/comparison-v1: strict 32KiB/32 groups, registered Run/generation/diagnostic sequence envelope; actual IPC/HTTP wiring deferred; no change to 2048B limits.
+- 04D4B comparison-update-v1:/comparison-v1: strict 32KiB/32 groups, registered Run/generation/diagnostic sequence; legacy 2048B unchanged.
+- api_contract.md-20261202-central04d4b2.md (1d5683eecaf18abc1b48571f062d18b001503974); earlier archive indexes retained inside.
+- 04D4B2 GET /api/runs/{32hex}/comparison: bearer, schema1 reported/unknown states, 404 absent/503 unavailable. Comparison update requires accepted fresh complete diagnostic sequence, matching counts, immutable generation; no heartbeat refresh.
