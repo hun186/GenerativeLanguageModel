@@ -188,3 +188,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-02C2 internal single-threaded Linux service owns singleton and private seqpacket; explicit registry interruption accepted, lost contact holds idle. Readiness not activity. No runtime startup, TCP/HTTP or durable store yet.
 
 - CENTRAL-03A1 explicit monitoring-side service client starts the actual service, uses existing authenticated IPC, retries missing/ambiguous registration with the same snapshot. No synchronous compute integration, no heartbeat scheduling or durable state.
+
+- CENTRAL-03A2: GLM_UI_MODE=central opts Linux shared SQL/Table/ES orchestrator into one per-run background reporter; UUID identity, 5s observed console counters, bounded normal terminal report; no per-run HTTP or computation dependency. Legacy modes unchanged.

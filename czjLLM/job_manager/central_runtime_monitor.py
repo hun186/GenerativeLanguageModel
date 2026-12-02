@@ -1,0 +1,98 @@
+"""Opt-in Linux runtime reporter. All transport runs in one daemon thread."""
+import os
+from pathlib import Path
+import stat
+import sys
+import threading
+import uuid
+
+from czjLLM.job_manager.central_run_registry import RunObservation
+from czjLLM.job_manager.central_service_client import publish_reconnecting
+
+
+class CentralRuntimeMonitor:
+    """One identity per invocation; report observed console row counters only."""
+
+    def __init__(self, runtime_dir, *, interval=5, idle_timeout=7200):
+        self.runtime_dir = runtime_dir
+        self.interval = interval
+        self.idle_timeout = idle_timeout
+        self.run_id = uuid.uuid4().hex
+        self.generation = uuid.uuid4().hex
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._terminal = None
+        self._thread = None
+        self.last_status = None
+        self.last_observation = None
+
+    @classmethod
+    def from_environment(cls):
+        if sys.platform != "linux" or os.environ.get(
+                "GLM_UI_MODE", "auto").strip().lower() != "central":
+            return None
+        try:
+            # A deterministic per-UID directory under a root-owned sticky
+            # /tmp. The daemon independently validates the final directory.
+            root = Path("/tmp")
+            info = root.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
+                    or not info.st_mode & stat.S_ISVTX):
+                return None
+            return cls(root / ("glm-central-" + str(os.geteuid())))
+        except (OSError, ValueError):
+            return None
+
+    def start(self, scheduled_bar, completed_bar):
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(
+            target=self._run, args=(scheduled_bar, completed_bar),
+            name="glm-central-reporter", daemon=True)
+        self._thread.start()
+
+    def _run(self, scheduled_bar, completed_bar):
+        previous = None
+        sequence = 0
+        while not self._stop.is_set():
+            state = self._terminal or "running"
+            try:
+                # Same observed counters as the existing console. No disk
+                # scan, queue extrapolation, or inferred sink acknowledgement.
+                obs = RunObservation(sequence, scheduled_bar.total,
+                                     scheduled_bar.n, completed_bar.n, state)
+                if previous is not None and (
+                        obs.scheduled < previous.scheduled
+                        or obs.completed < previous.completed):
+                    raise ValueError("counter regression")
+                previous = obs
+                sequence += 1
+                self.last_observation = obs
+                self.last_status = publish_reconnecting(
+                    self.runtime_dir, self.run_id, self.generation, obs,
+                    idle_timeout=self.idle_timeout)
+            except Exception:
+                self.last_status = None
+            if state != "running":
+                return
+            # A terminal request received during IPC wakes the single writer.
+            if self._terminal is None:
+                self._wake.wait(self.interval)
+                self._wake.clear()
+
+    def finish(self, state):
+        """Best-effort bounded normal terminal delivery, never a sink ACK."""
+        if state not in ("completed", "failed", "cancelled"):
+            return
+        if self._thread is None:
+            return
+        self._terminal = state
+        self._wake.set()
+        self._thread.join(timeout=2)
+
+    def close(self):
+        """No terminal inference on exceptional unwind or lost contact."""
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=0.1)
