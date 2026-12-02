@@ -9,7 +9,7 @@ import time
 from czjLLM.job_manager.monitoring_core import MAX_COUNT
 
 _ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
-_TERMINAL = frozenset({"completed", "failed", "cancelled"})
+_TERMINAL = frozenset({"completed", "failed", "cancelled", "interrupted"})
 _STATES = _TERMINAL | {"running"}
 DEFAULT_MAX_RUNS = 256
 DEFAULT_HEARTBEAT_TIMEOUT = 20
@@ -136,7 +136,7 @@ class RunRegistry:
     def snapshot(self):
         with self._lock:
             now = self._now()
-            counts = {key: 0 for key in ("running", "lost_contact", "completed", "failed", "cancelled")}
+            counts = {key: 0 for key in ("running", "lost_contact", "completed", "failed", "cancelled", "interrupted")}
             rows = []
             for run_id, entry in self._entries.items():
                 state = self._state(entry, now)

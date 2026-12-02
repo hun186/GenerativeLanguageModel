@@ -1,0 +1,162 @@
+"""CENTRAL-02C2: internal local registry listener, not runtime-enabled.
+
+One Linux same-UID socket, single-threaded admission and idle decision.
+No TCP/HTTP, disk history, automatic startup, or production producer.
+"""
+import argparse
+import errno
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+
+from czjLLM.job_manager.central_daemon_candidate import (
+    _owner_directory, _owner_socket, _same_uid,
+)
+from czjLLM.job_manager.central_registration_ipc import (
+    handle_registration, encode_registration, SERVICE_READY, _STATUSES,
+)
+from czjLLM.job_manager.central_run_registry import RunRegistry
+from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavailable
+
+SOCKET_NAME = "central-service.sock"
+
+
+def _path(runtime_dir):
+    directory = Path(runtime_dir)
+    path = directory / SOCKET_NAME
+    if (not directory.is_absolute() or ".." in directory.parts
+            or len(os.fsencode(path)) > 100):
+        raise SingletonUnavailable("invalid service socket path")
+    return path
+
+
+def _exchange(runtime_dir, packet):
+    if sys.platform != "linux":
+        return None
+    try:
+        path = _path(runtime_dir)
+        if not _owner_directory(path.parent) or not _owner_socket(path.lstat()):
+            return None
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
+            client.settimeout(1)
+            client.connect(str(path))
+            if not _same_uid(client):
+                return None
+            if client.send(packet) != len(packet):
+                return None
+            reply, _, flags, _ = client.recvmsg(512)
+            if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+                return None
+            return reply
+    except (OSError, ValueError, SingletonUnavailable):
+        return None
+
+
+def probe_service(runtime_dir):
+    return _exchange(runtime_dir, b"ping") == SERVICE_READY
+
+
+def publish_service(runtime_dir, run_id, generation, observation, *, register=False):
+    """Return a fixed registry status, or None for ambiguous/absent reply.
+
+    Never treat a lost response as evidence of rejection or success. A
+    producer must reconcile/retry the same full snapshot using its identity.
+    """
+    packet = encode_registration(run_id, generation, observation, register=register)
+    reply = _exchange(runtime_dir, packet)
+    if reply is None:
+        return None
+    try:
+        data = json.loads(reply)
+        if (type(data) is dict and data.keys() == {"schema", "status"}
+                and type(data["schema"]) is int and data["schema"] == 1
+                and isinstance(data["status"], str) and data["status"] in _STATUSES):
+            return data["status"]
+    except (ValueError, RecursionError):
+        pass
+    return None
+
+
+def _remove_stale(path):
+    try:
+        old = path.lstat()
+    except FileNotFoundError:
+        return
+    if not _owner_socket(old):
+        raise SingletonUnavailable("unsafe service socket")
+    # Only an owner socket with explicit ECONNREFUSED is considered stale.
+    # A timeout, live unknown service, or other error is not unlink authority.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as probe:
+        probe.settimeout(0.2)
+        try:
+            probe.connect(str(path))
+        except OSError as exc:
+            if exc.errno != errno.ECONNREFUSED:
+                raise SingletonUnavailable("service socket unavailable") from None
+        else:
+            raise SingletonUnavailable("service socket already listening")
+    current = path.lstat()
+    if (not _owner_socket(current)
+            or (current.st_dev, current.st_ino) != (old.st_dev, old.st_ino)):
+        raise SingletonUnavailable("service socket changed")
+    path.unlink()
+
+
+def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20):
+    """Hold singleton through cleanup; serialize admission vs idle closure.
+
+    No other thread mutates the registry. A request not yet accepted when
+    shutdown begins may lose its reply and must retry on a new generation.
+    Lost contact never authorizes shutdown. Readiness is not activity.
+    """
+    path = _path(runtime_dir)
+    lease = SingletonLease.try_acquire(path.parent)
+    if lease is None:
+        return 2
+    with lease:
+        registry = RunRegistry(idle_timeout=idle_timeout,
+                               heartbeat_timeout=heartbeat_timeout)
+        _remove_stale(path)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+            listener.bind(str(path))
+            identity = path.lstat()
+            try:
+                path.chmod(0o600)
+                listener.listen(16)
+                listener.settimeout(0.2)
+                while not registry.shutdown_eligible():
+                    try:
+                        conn, _ = listener.accept()
+                    except socket.timeout:
+                        continue
+                    with conn:
+                        handle_registration(conn, registry, allow_readiness=True)
+                return 0
+            finally:
+                try:
+                    current = path.lstat()
+                    if (_owner_socket(current)
+                            and (current.st_dev, current.st_ino)
+                            == (identity.st_dev, identity.st_ino)):
+                        path.unlink()
+                except FileNotFoundError:
+                    pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Internal local central registry service")
+    parser.add_argument("runtime_dir")
+    parser.add_argument("--idle-timeout", type=float, default=7200)
+    parser.add_argument("--heartbeat-timeout", type=float, default=20)
+    args = parser.parse_args()
+    try:
+        return run_service(args.runtime_dir, idle_timeout=args.idle_timeout,
+                           heartbeat_timeout=args.heartbeat_timeout)
+    except (OSError, ValueError, SingletonUnavailable, OverflowError):
+        return 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

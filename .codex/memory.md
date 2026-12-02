@@ -144,3 +144,5 @@
 - CENTRAL-02C1 #401 adds strict registration packet codec and authenticated local handler; first-head scan passed, CI pending. #400 P1 context addressed; #398/#399 fresh integration gates pending.
 
 - #398/#400/#401 integrated CI failed archive-index regression. Restored required direct references, archived exact pre-fix contracts, parent d6ca758 integrated; fresh gates pending.
+
+- #402 CENTRAL-02C2 internal local registry service integrates lease, same-UID IPC, serial idle decision and explicit interruption; actual process tests added, fresh gates pending. Operator Dec2 confirms Nov30 GLM manually interrupted at displayed 80 scheduled/71 completed of 20128, 1:24:54; KeyboardInterrupt main/worker HTTP wait. Later 9010 refused consistent with old per-run lifetime; no autonomous timeout or sink claim. #398–401 archive index regressions repaired, fresh gates required.

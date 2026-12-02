@@ -13,6 +13,7 @@ from czjLLM.job_manager.central_run_registry import RunObservation, _identifier
 
 MAX_PACKET_BYTES = 2048
 IO_TIMEOUT = 0.5
+SERVICE_READY = b"GLM-CENTRAL-SERVICE-1"
 _FIELDS = frozenset({"schema", "op", "run_id", "generation", "sequence",
                      "total", "scheduled", "completed", "state"})
 _STATUSES = frozenset({"accepted", "not_registered", "capacity_exceeded",
@@ -72,7 +73,7 @@ def apply_packet(registry, packet):
     return registry.publish(run_id, generation, obs, register=register)
 
 
-def handle_registration(conn, registry):
+def handle_registration(conn, registry, *, allow_readiness=False):
     """One bounded request on a connected same-UID Linux Unix seqpacket.
 
     Return True only if a fixed reply was sent. Unauthorized peers receive
@@ -92,6 +93,8 @@ def handle_registration(conn, registry):
         packet, _, flags, _ = conn.recvmsg(MAX_PACKET_BYTES)
         if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
             status = "invalid_request"
+        elif allow_readiness and packet == b"ping":
+            return conn.send(SERVICE_READY) == len(SERVICE_READY)
         else:
             status = apply_packet(registry, packet)
         if status not in _STATUSES:
