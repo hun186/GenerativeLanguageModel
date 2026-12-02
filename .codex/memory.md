@@ -136,3 +136,7 @@
 - #391 merged `97419af` after CI 46124131740, scan 46124131764, clean review. WEB-05D1 #392 grouped comparison prior CI 45993167051/scan 45993166949 and review passed; fresh gates pending. #395 TLS test newline corrected separately. CENTRAL-01 on-demand registry prioritized.
 
 - #392 merged `399274c` after CI 46247523224, scan 46247523200 and exact review. CENTRAL-01 #397 prior CI 46247658736/scan 46247658713 pass; review P1 requested context sync, addressed here; fresh gates pending. #395 default port/CA test fixes submitted.
+
+- #397 merged 0a3afa0 (CI 46374682167, scan 46374682252, exact review). #398 singleton prior CI 46251228596/scan 46251228613 and exact review passed; integrated main, new gates pending.
+
+- #398 integrated CI failed archive-index regression, not a demonstrated functional failure. Restored required direct references, archived exact pre-fix contract; fresh gates pending.
