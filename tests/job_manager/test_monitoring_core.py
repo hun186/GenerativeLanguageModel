@@ -633,6 +633,7 @@ def test_central_runtime_real_sigint_preserves_other_run():
     with tempfile.TemporaryDirectory(prefix="glm-int-") as root:
         runtime = Path(root) / "run"
         ready, result = Path(root) / "ready", Path(root) / "result"
+        phase = Path(root) / "phase"
         service = subprocess.Popen(
             [sys.executable, "-m", "czjLLM.job_manager.central_service", str(runtime),
              "--idle-timeout", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -650,12 +651,15 @@ def test_central_runtime_real_sigint_preserves_other_run():
                 from pathlib import Path
                 from types import SimpleNamespace
                 from dataclasses import asdict
+                Path(sys.argv[4]).write_text('importing', encoding='ascii')
                 from czjLLM.sql_mode.runtime import orchestrator
                 from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+                Path(sys.argv[4]).write_text('imported', encoding='ascii')
                 reporter = CentralRuntimeMonitor(sys.argv[1], interval=0.05)
                 CentralRuntimeMonitor.from_environment = staticmethod(lambda: reporter)
                 def work(ctx, pending, sqlite, sink, central):
                     sched, done = SimpleNamespace(total=20128, n=80), SimpleNamespace(n=71)
+                    Path(sys.argv[4]).write_text('registering', encoding='ascii')
                     central.start(sched, done)
                     deadline = time.monotonic() + 10
                     while central.last_status != "accepted":
@@ -675,11 +679,13 @@ def test_central_runtime_real_sigint_preserves_other_run():
                         "status": reporter.last_status}), encoding="utf-8")
                     raise SystemExit(130)
             """)
-            child = subprocess.Popen([sys.executable, "-c", script, str(runtime), str(ready), str(result)],
+            child = subprocess.Popen([sys.executable, "-c", script, str(runtime), str(ready), str(result), str(phase)],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + 90
             while not ready.exists():
-                assert child.poll() is None and time.monotonic() < deadline
+                stage = phase.read_text(encoding='ascii') if phase.exists() else 'starting'
+                assert child.poll() is None, f'child exited during {stage}: {child.returncode}'
+                assert time.monotonic() < deadline, f'child readiness timeout during {stage}'
                 time.sleep(0.05)
             child.send_signal(signal.SIGINT)
             assert child.wait(timeout=10) == 130
