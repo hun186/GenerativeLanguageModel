@@ -179,3 +179,5 @@
 - [ ] CENTRAL-03A1 client source/real subprocess regression gates and upstream integration; CENTRAL-03A2 wire background producer, stable run identity/heartbeat, fail-open defaults; CENTRAL-03B terminal Ctrl+C report. No physical rollout yet.
 
 - [ ] CENTRAL-03A2 source integration and real concurrent reporter tests pending CI/review; CENTRAL-03B explicit KeyboardInterrupt reporting, scheduler UAT, CENTRAL-04 HTTP dashboard remain open. #399 needs context merge.
+
+- [ ] CENTRAL-03B source and subprocess signal regression pending gates; live scheduler acceptance, CENTRAL-04 dashboard and CENTRAL-06 durable history remain open.

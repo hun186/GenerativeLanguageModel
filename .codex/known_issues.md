@@ -175,3 +175,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 
 - CENTRAL-03A2 Linux opt-in only; per-UID /tmp lifetime, console counters not sink readback, terminal best effort (2s join). Exceptional unwind stops reporter without guessing terminal state; Ctrl+C explicit report pending. Hosted CI and physical scheduler UAT pending.
 - #404 initial CI failure was static source-location regression after lifecycle wrapper; assertions now target actual coordinator and verify public delegation. Fresh hosted run needed.
+
+- CENTRAL-03B delivery is best effort, not a guarantee on repeated Ctrl+C/SIGKILL, blocked IPC, pre-registration interruption or process exit. Lost contact stays nonterminal; no remote cancel or durable ACK. Physical scheduler UAT pending.
