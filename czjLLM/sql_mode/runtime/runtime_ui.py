@@ -14,7 +14,7 @@ def prepare_ui(ctx, total_rows: int):
         gui = try_start_gui(total=total_rows, title="LLM 分析進度（Windows GUI）")
     else:
         gui = None
-        if mode != "off":
+        if mode not in ("off", "central"):
             warnings.warn("Unsupported GLM_UI_MODE; processing continues without GUI",
                           RuntimeWarning)
     gui_sink = None

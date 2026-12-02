@@ -177,3 +177,5 @@
 - [ ] #402 process tests/review, upstream integration; next producer auto-start/reconnect and best-effort explicit Ctrl+C terminal reporting, durable history, HTTP/PKI. No changes to operator invocation until acceptance.
 
 - [ ] CENTRAL-03A1 client source/real subprocess regression gates and upstream integration; CENTRAL-03A2 wire background producer, stable run identity/heartbeat, fail-open defaults; CENTRAL-03B terminal Ctrl+C report. No physical rollout yet.
+
+- [ ] CENTRAL-03A2 source integration and real concurrent reporter tests pending CI/review; CENTRAL-03B explicit KeyboardInterrupt reporting, scheduler UAT, CENTRAL-04 HTTP dashboard remain open. #399 needs context merge.

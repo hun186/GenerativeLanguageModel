@@ -172,3 +172,5 @@ Accepted through #239; historical chronology is archived.
 - Exact pre-02C2: api_contract.md-20261202-central02c2.md (219290db4583d0c09534afb9ab5e219f0c44cb7d).
 - CENTRAL-03A1 client: detached fixed service module; update then register on missing/ambiguous status, same full snapshot and identity; explicit rejection unchanged. None is not ACK. Caller owns sequence and worker scheduling.
 - Exact pre-03A1: api_contract.md-20261202-central03a1.md (86eec84b716c6a8d450b8b5ef1b075c786d56545).
+- 03A2: central mode Linux, background 5s console-row snapshots, stable UUIDs; normal classified terminal only, 2s best-effort join; no HTTP/sink ACK.
+- Exact prior: api_contract.md-20261202-central03a2.md (65f214db22404f20bb5c577e67cb27af49b224d7).

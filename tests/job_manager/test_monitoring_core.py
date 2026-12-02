@@ -479,3 +479,83 @@ def test_central_client_rejects_invalid_startup_and_preserves_unsafe_socket():
         assert not ensure_service(runtime, startup_timeout=float("nan"))
         assert not ensure_service(runtime, startup_timeout=0.5)
         assert path.read_text(encoding="ascii") == "keep"
+
+
+def test_central_runtime_reporter_real_service_two_runs():
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.central_service import probe_service, SOCKET_NAME
+    from czjLLM.job_manager.central_service_client import publish_reconnecting
+    if sys.platform != "linux":
+        pytest.skip("Linux private Unix service")
+    with tempfile.TemporaryDirectory(prefix="glm-runtime-") as root:
+        runtime = Path(root) / "run"
+        a = CentralRuntimeMonitor(runtime, interval=0.05, idle_timeout=3)
+        b = CentralRuntimeMonitor(runtime, interval=0.05, idle_timeout=3)
+        sched_a, done_a = SimpleNamespace(total=10, n=3), SimpleNamespace(n=1)
+        sched_b, done_b = SimpleNamespace(total=20, n=7), SimpleNamespace(n=2)
+        try:
+            a.start(sched_a, done_a)
+            b.start(sched_b, done_b)
+            deadline = time.monotonic() + 10
+            while a.last_status != "accepted" or b.last_status != "accepted":
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            assert a.run_id != b.run_id and a.generation != b.generation
+            inode = (runtime / SOCKET_NAME).stat().st_ino
+            sched_a.n, done_a.n = 5, 4
+            a.finish("completed")
+            assert a.last_status == "accepted"
+            final = a.last_observation
+            assert (final.total, final.scheduled, final.completed, final.state) == (10, 5, 4, "completed")
+            assert publish_reconnecting(runtime, a.run_id, a.generation, final) == "duplicate"
+            assert probe_service(runtime)
+            assert (runtime / SOCKET_NAME).stat().st_ino == inode
+            b.finish("failed")
+            assert b.last_status == "accepted"
+            assert b.last_observation.state == "failed"
+            deadline = time.monotonic() + 8
+            while (runtime / SOCKET_NAME).exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert not (runtime / SOCKET_NAME).exists()
+        finally:
+            a.close()
+            b.close()
+
+
+def test_central_runtime_reporter_opt_in_and_nonblocking_unavailable(monkeypatch):
+    import sys
+    import threading
+    from types import SimpleNamespace
+    from czjLLM.job_manager import central_runtime_monitor as module
+    monkeypatch.setenv("GLM_UI_MODE", "auto")
+    assert module.CentralRuntimeMonitor.from_environment() is None
+    monkeypatch.setenv("GLM_UI_MODE", "web")
+    assert module.CentralRuntimeMonitor.from_environment() is None
+    if sys.platform != "linux":
+        return
+    entered = threading.Event()
+    release = threading.Event()
+    def unavailable(*args, **kwargs):
+        entered.set()
+        release.wait(5)
+        return None
+    monkeypatch.setattr(module, "publish_reconnecting", unavailable)
+    reporter = module.CentralRuntimeMonitor("/unused", interval=0.05)
+    try:
+        reporter.start(SimpleNamespace(total=10, n=3), SimpleNamespace(n=1))
+        assert entered.wait(1)
+        assert reporter._thread.is_alive()
+        # Close is bounded even while transport is unavailable.
+        reporter.close()
+        assert reporter.last_observation.state == "running"
+        assert reporter.last_status is None
+    finally:
+        release.set()
+        reporter.close()
+        reporter._thread.join(timeout=2)
+    assert not reporter._thread.is_alive()
