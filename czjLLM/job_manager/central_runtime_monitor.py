@@ -13,10 +13,12 @@ from czjLLM.job_manager.central_service_client import publish_reconnecting
 class CentralRuntimeMonitor:
     """One identity per invocation; report observed console row counters only."""
 
-    def __init__(self, runtime_dir, *, interval=5, idle_timeout=7200):
+    def __init__(self, runtime_dir, *, interval=5, idle_timeout=7200,
+                 dashboard_port=None):
         self.runtime_dir = runtime_dir
         self.interval = interval
         self.idle_timeout = idle_timeout
+        self.dashboard_port = dashboard_port
         self.run_id = uuid.uuid4().hex
         self.generation = uuid.uuid4().hex
         self._wake = threading.Event()
@@ -40,7 +42,16 @@ class CentralRuntimeMonitor:
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
                     or not info.st_mode & stat.S_ISVTX):
                 return None
-            return cls(root / ("glm-central-" + str(os.geteuid())))
+            port = None
+            if os.environ.get("GLM_WEB_HOST", "127.0.0.1") == "127.0.0.1":
+                try:
+                    candidate = int(os.environ.get("GLM_WEB_PORT", "9010"))
+                    if 1 <= candidate <= 65535:
+                        port = candidate
+                except ValueError:
+                    pass
+            return cls(root / ("glm-central-" + str(os.geteuid())),
+                       dashboard_port=port)
         except (OSError, ValueError):
             return None
 
@@ -87,7 +98,7 @@ class CentralRuntimeMonitor:
                 self.last_observation = obs
                 self.last_status = publish_reconnecting(
                     self.runtime_dir, self.run_id, self.generation, obs,
-                    idle_timeout=self.idle_timeout)
+                    idle_timeout=self.idle_timeout, dashboard_port=self.dashboard_port)
             except Exception:
                 self.last_status = None
             if state != "running":

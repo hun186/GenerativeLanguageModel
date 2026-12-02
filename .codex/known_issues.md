@@ -181,3 +181,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - #405 subprocess readiness timeout remains unverified root cause; distinguish import vs registration, allow bounded cold startup. No change to production IPC timeouts.
 - CENTRAL-04A read failures return None (unknown, not empty); snapshot covers one volatile service lifetime only. No durable history, HTTP or remote authorization yet.
 - CENTRAL-04B1 requires interactive private link; no remote/TLS/automatic lifecycle or browser UAT. 1s cache; unavailable reported unknown.
+- 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.

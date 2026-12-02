@@ -15,6 +15,7 @@ from czjLLM.job_manager.central_snapshot import SNAPSHOT_REQUEST, encode_snapsho
 MAX_PACKET_BYTES = 2048
 IO_TIMEOUT = 0.5
 SERVICE_READY = b"GLM-CENTRAL-SERVICE-1"
+DASHBOARD_LINK_REQUEST = b"dashboard-link-v1"
 _FIELDS = frozenset({"schema", "op", "run_id", "generation", "sequence",
                      "total", "scheduled", "completed", "state"})
 _STATUSES = frozenset({"accepted", "not_registered", "capacity_exceeded",
@@ -74,7 +75,7 @@ def apply_packet(registry, packet):
     return registry.publish(run_id, generation, obs, register=register)
 
 
-def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False):
+def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None):
     """One bounded request on a connected same-UID Linux Unix seqpacket.
 
     Return True only if a complete allowed reply was sent. Unauthorized peers receive
@@ -96,6 +97,9 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
             status = "invalid_request"
         elif allow_readiness and packet == b"ping":
             return conn.send(SERVICE_READY) == len(SERVICE_READY)
+        elif packet == DASHBOARD_LINK_REQUEST and dashboard_link is not None:
+            reply = dashboard_link.encode("ascii")
+            return conn.send(reply) == len(reply)
         elif allow_snapshot and packet == SNAPSHOT_REQUEST:
             reply = encode_snapshot(registry)
             return conn.send(reply) == len(reply)

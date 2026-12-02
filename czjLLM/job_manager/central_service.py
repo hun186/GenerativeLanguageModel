@@ -7,6 +7,7 @@ import argparse
 import errno
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import sys
@@ -16,6 +17,7 @@ from czjLLM.job_manager.central_daemon_candidate import (
 )
 from czjLLM.job_manager.central_registration_ipc import (
     handle_registration, encode_registration, SERVICE_READY, _STATUSES,
+    DASHBOARD_LINK_REQUEST,
 )
 from czjLLM.job_manager.central_run_registry import RunRegistry
 from czjLLM.job_manager.central_snapshot import (
@@ -67,6 +69,19 @@ def query_service_snapshot(runtime_dir):
     return decode_snapshot(reply)
 
 
+def query_dashboard_link(runtime_dir):
+    """Same-UID local operator discovery; never starts a service or logs link."""
+    reply = _exchange(runtime_dir, DASHBOARD_LINK_REQUEST)
+    if reply is None:
+        return None
+    try:
+        link = reply.decode("ascii")
+        match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/#([A-Za-z0-9_-]{43})", link)
+        return link if match and int(match.group(1)) <= 65535 else None
+    except (ValueError, UnicodeError):
+        return None
+
+
 def publish_service(runtime_dir, run_id, generation, observation, *, register=False):
     """Return a fixed registry status, or None for ambiguous/absent reply.
 
@@ -113,7 +128,8 @@ def _remove_stale(path):
     path.unlink()
 
 
-def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20):
+def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
+                dashboard_port=None):
     """Hold singleton through cleanup; serialize admission vs idle closure.
 
     No other thread mutates the registry. A request not yet accepted when
@@ -131,19 +147,33 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20):
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
             listener.bind(str(path))
             identity = path.lstat()
+            dashboard = None
             try:
                 path.chmod(0o600)
                 listener.listen(16)
                 listener.settimeout(0.2)
+                if dashboard_port is not None:
+                    from czjLLM.job_manager.central_dashboard import DashboardServer
+                    try:
+                        dashboard = DashboardServer(path.parent, dashboard_port,
+                                                    snapshot_provider=registry.snapshot)
+                        dashboard.start_managed()
+                    except (OSError, ValueError, RuntimeError):
+                        if dashboard is not None:
+                            dashboard.close_managed()
+                        dashboard = None
                 while not registry.shutdown_eligible():
                     try:
                         conn, _ = listener.accept()
                     except socket.timeout:
                         continue
                     with conn:
-                        handle_registration(conn, registry, allow_readiness=True, allow_snapshot=True)
+                        handle_registration(conn, registry, allow_readiness=True, allow_snapshot=True,
+                                            dashboard_link=(dashboard.operator_url if dashboard is not None else None))
                 return 0
             finally:
+                if dashboard is not None:
+                    dashboard.close_managed()
                 try:
                     current = path.lstat()
                     if (_owner_socket(current)
@@ -159,10 +189,11 @@ def main():
     parser.add_argument("runtime_dir")
     parser.add_argument("--idle-timeout", type=float, default=7200)
     parser.add_argument("--heartbeat-timeout", type=float, default=20)
+    parser.add_argument("--dashboard-port", type=int, default=None)
     args = parser.parse_args()
     try:
         return run_service(args.runtime_dir, idle_timeout=args.idle_timeout,
-                           heartbeat_timeout=args.heartbeat_timeout)
+                           heartbeat_timeout=args.heartbeat_timeout, dashboard_port=args.dashboard_port)
     except (OSError, ValueError, SingletonUnavailable, OverflowError):
         return 3
 

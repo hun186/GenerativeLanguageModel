@@ -4,21 +4,27 @@ import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import secrets
+import socket
+import threading
 import sys
 import time
 
 from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
-from czjLLM.job_manager.central_service import query_service_snapshot
 
 
 class DashboardServer(HTTPServer):
     allow_reuse_address = False
     request_queue_size = 8
 
-    def __init__(self, runtime_dir, port):
+    def __init__(self, runtime_dir, port, *, snapshot_provider=None):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux loopback dashboard only")
         self.runtime_dir = runtime_dir
+        self.snapshot_provider = snapshot_provider
+        self._stop = threading.Event()
+        self._active_lock = threading.Lock()
+        self._active = None
+        self._thread = None
         self.access = secrets.token_urlsafe(32)
         self._cached_at = None
         self._cached = None
@@ -35,12 +41,53 @@ class DashboardServer(HTTPServer):
     def get_request(self):
         conn, addr = super().get_request()
         conn.settimeout(1)
+        with self._active_lock:
+            if self._stop.is_set():
+                conn.close()
+                raise OSError("dashboard stopping")
+            self._active = conn
         return conn, addr
+
+    def shutdown_request(self, request):
+        try:
+            super().shutdown_request(request)
+        finally:
+            with self._active_lock:
+                if self._active is request:
+                    self._active = None
+
+    def start_managed(self):
+        """One HTTP worker, separate from registration admission."""
+        self.timeout = 0.2
+        self.socket.settimeout(0.2)
+        self._thread = threading.Thread(target=self._serve_managed,
+                                        name="glm-central-http", daemon=True)
+        self._thread.start()
+
+    def _serve_managed(self):
+        while not self._stop.is_set():
+            self.handle_request()
+
+    def close_managed(self):
+        self._stop.set()
+        with self._active_lock:
+            if self._active is not None:
+                try:
+                    self._active.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=2)
+        self.server_close()
 
     def snapshot(self):
         now = time.monotonic()
         if self._cached_at is None or now - self._cached_at >= 1:
-            self._cached = query_service_snapshot(self.runtime_dir)
+            if self.snapshot_provider is not None:
+                self._cached = self.snapshot_provider()
+            else:
+                from czjLLM.job_manager.central_service import query_service_snapshot
+                self._cached = query_service_snapshot(self.runtime_dir)
             self._cached_at = time.monotonic()
         return self._cached
 
@@ -107,9 +154,18 @@ def main():
     parser = argparse.ArgumentParser(description="Local read-only central dashboard candidate")
     parser.add_argument("runtime_dir")
     parser.add_argument("--port", type=int, default=9010)
+    parser.add_argument("--link", action="store_true", help="retrieve existing managed link only")
     args = parser.parse_args()
     if not sys.stdout.isatty():
         parser.error("interactive terminal required for private access link")
+    if args.link:
+        from czjLLM.job_manager.central_service import query_dashboard_link
+        link = query_dashboard_link(args.runtime_dir)
+        if link is None:
+            print("Managed dashboard unavailable", file=sys.stderr)
+            return 3
+        print("Private local access URL (do not share):", link, flush=True)
+        return 0
     try:
         with DashboardServer(args.runtime_dir, args.port) as server:
             print("Private local access URL (do not share):", server.operator_url, flush=True)
