@@ -1066,7 +1066,7 @@ def test_central_dashboard_run_selection_contract():
     assert 'latest=null' in JS and 'detail.replaceChildren()' in JS
     assert 'select.value=selected' in JS
     assert '目前中控未觀察到所選 Run' in JS
-    assert 'Quality 尚未接入' in JS
+    assert 'qualityRequest.abort()' in JS and '/quality' in JS
     assert 'data.sequence!==sequence' in JS
     assert 'data.run_id!==id' in JS and 'diagnosticRequest.abort()' in JS
     assert 'innerHTML' not in JS
@@ -1725,3 +1725,101 @@ def test_central_quality_archive_hash_growth_rejected_before_read(tmp_path, monk
     monkeypatch.setattr(manifest,"_regular_snapshot",grow)
     reader = CentralQualityReader(audit,max_stream_bytes=cap)
     assert reader.read() == {"status":"capacity_exceeded","counts":None,"incidents":None}
+
+def test_central_quality_protocol_registry_independent_freshness():
+    from czjLLM.job_manager import central_quality_protocol as q
+    from czjLLM.job_manager.central_quality_reader import COUNTS, INCIDENT_CODES, unknown
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    a,b,g = "1"*32,"2"*32,"a"*32
+    data = {"status":"observed","counts":dict.fromkeys(COUNTS,0),"incidents":dict.fromkeys(INCIDENT_CODES,0)}
+    data["counts"]["events"] = 50000
+    data["counts"]["slice_validation_attempts"] = 50000
+    data["counts"]["slice_initial_invalid"] = 50000
+    packet = q.encode_update(a,g,1,data)
+    assert len(packet) <= 2048 and q.decode_update(packet) == (a,g,1,data)
+    # Upper bound of serialized fields, including maximal individual counts.
+    widest = {"schema":1,"run_id":a,"generation":g,"sequence":9007199254740991,
+        "quality":{"status":"observed","counts":dict.fromkeys(COUNTS,50000),"incidents":dict.fromkeys(INCIDENT_CODES,50000)}}
+    assert len(q._encode(widest,q.WRITE)) <= 2048
+    now=[0.]
+    reg=RunRegistry(clock=lambda:now[0])
+    for rid in (a,b):
+        assert reg.publish(rid,g,RunObservation(1,10,5,4),register=True) == "accepted"
+    assert reg.publish_quality(a,"b"*32,1,data) == "identity_conflict"
+    assert reg.publish_quality(a,g,1,data) == "accepted"
+    assert reg.quality_snapshot(b)["status"] == "unreported"
+    now[0]=7
+    assert reg.publish_quality(a,g,1,data) == "duplicate"
+    reply=reg.quality_snapshot(a)
+    assert q.decode_reply(q.encode_reply(reply),a) == reply
+    assert q.decode_reply(q.encode_reply(reply),b) is None
+    now[0]=8
+    assert reg.quality_snapshot(a)["status"] == "stale"
+    assert reg.publish_quality(a,g,2,unknown("unverified")) == "accepted"
+    assert reg.quality_snapshot(a)["quality"]["counts"] is None
+    now[0]=20
+    assert reg.quality_snapshot(a)["status"] == "lost_contact"
+    assert reg.publish(a,g,RunObservation(2,10,5,4,"interrupted")) == "accepted"
+    assert reg.quality_snapshot(a)["status"] == "terminal"
+    assert reg.publish_quality(a,g,3,data) == "terminal"
+
+
+def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
+    import http.client
+    import json
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.central_service import query_quality, query_dashboard_link
+    from czjLLM.utilities.processing_quality import emit_quality_event, quality_event_path
+    if sys.platform != "linux":
+        pytest.skip("Linux private service")
+    audit = str(tmp_path / "llm_call_audit_20261202-quality-live.csv")
+    emit_quality_event(audit,event="queue_recovery",code="OPERATOR_ACTION_REQUIRED",
+                       scope="run",outcome="observed",run_id="PRIVATE_RUN")
+    with tempfile.TemporaryDirectory(prefix="glm-q-") as root:
+        runtime=Path(root)/"run"
+        reporter=CentralRuntimeMonitor(runtime,interval=0.2,idle_timeout=2,dashboard_port=0)
+        reporter.configure_documents("",audit)
+        try:
+            reporter.start(SimpleNamespace(total=10,n=5),SimpleNamespace(n=2))
+            deadline=time.monotonic()+20
+            while True:
+                data=query_quality(runtime,reporter.run_id)
+                if data and data["status"]=="reported" and data["quality"]["status"]=="observed":
+                    break
+                assert time.monotonic()<deadline
+                time.sleep(0.1)
+            assert data["quality"]["counts"]["queue_operator_required_events"] == 1
+            link=urlsplit(query_dashboard_link(runtime))
+            def get(rid,auth=True):
+                conn=http.client.HTTPConnection(link.hostname,link.port,timeout=3)
+                try:
+                    conn.request("GET","/api/runs/"+rid+"/quality",
+                                 headers={"Authorization":"Bearer "+link.fragment} if auth else {})
+                    response=conn.getresponse()
+                    return response.status,response.read()
+                finally:
+                    conn.close()
+            assert get(reporter.run_id,False)[0]==401
+            code,body=get(reporter.run_id)
+            assert code==200 and json.loads(body)["quality"]["counts"]["events"]==1
+            assert b"PRIVATE" not in body and reporter.generation.encode() not in body
+            assert get("f"*32)[0]==404
+            with quality_event_path(audit).open("ab") as fp:
+                fp.write(b'{"partial":')
+            deadline=time.monotonic()+12
+            while True:
+                data=query_quality(runtime,reporter.run_id)
+                if data and data["status"]=="reported" and data["quality"]["status"]=="incomplete_tail":
+                    break
+                assert time.monotonic()<deadline
+                time.sleep(0.1)
+            assert data["quality"]["counts"] is None
+        finally:
+            reporter.finish("interrupted")
+            reporter.close()

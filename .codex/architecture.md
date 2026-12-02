@@ -184,14 +184,10 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-03: Linux opt-in producer UUID/5s counters, detached reconnect same snapshot, first terminal frozen, rethrow Ctrl+C; legacy unchanged, no durable inference.
 - CENTRAL-04A-C: bounded same-UID snapshots, loopback bearer HTTP owned by singleton, exact Run detail selection, no lifecycle refresh.
 - 04D1 bounded per-run diagnostic slot shares registry lock; separate sequence/time, no heartbeat/idle refresh, numeric visible-page coverage only.
-- architecture.md-20261202-central04d2.md (a01f746283ed884b86cb5dfba1d602bcb03f33e8).
 - 04D2 per-run document reader independent of heartbeat; exact producer paths, numeric projection only; selected-ID HTTP diagnostic read, abort stale selection.
-- architecture.md-20261202-central04d3.md (35533fd9ed73d362eb34f4574430e58d189407d2).
 - 04D3 diagnostic observation optional audit projection; same per-run reader, bounded incremental scan, legacy coverage fallback on explicit invalid_request; selected Run UI only.
-- architecture.md-20261202-central04d4a.md (4924f79042dd9ae5c984909c48be1ce5feffd79c).
 - 04D4A optional aggregate performance in existing 2048B diagnostic slot; validated fixed metrics/cache/SSE coverage, no extra scan; group comparison separate.
-- architecture.md-20261202-central04d4b1.md (83053f35ec9e7bd7d36982e60696773ce6f7ab07).
-- architecture.md-20261202-central04d4b2.md (7aad86fcc420c2077506658fa019a119f78598fb); earlier archive indexes retained inside.
 - 04D4B separate 32KiB/32 groups, immutable slot tied to accepted complete diagnostic sequence; newer sample clears; same-UID/bearer and browser ID/sequence check.
-- architecture.md-20261202-central04d5a.md (deb9e46aaaf90c86d497a5e088917cb8a87d4fda); previous archive indexes retained.
-- 04D5A quality reader reuses QualityRunTailReader/Accumulator, exact audit-derived path, strict opt-in byte/IO and queue counters, hides incomplete/unsafe counts; transport deferred.
+- 04D5A archive-aware Quality reader, exact audit-derived path, strict opt-in byte/IO, queue counts; incomplete/unsafe -> null.
+- architecture.md-20261202-central04d5b.md (a800ce2092ee2be3ac40c6ad29c1bb7cd6ea3a6e); prior archive indexes retained.
+- 04D5B independent per-run quality reader thread and sequence/8s expiry, immutable numeric slot, same-UID IPC and bearer HTTP; no audit or heartbeat dependency.

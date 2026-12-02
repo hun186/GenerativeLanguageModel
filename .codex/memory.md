@@ -168,3 +168,4 @@
 - #412 merged b43282f. 04D4B2 candidate wires comparison to exact accepted diagnostic sample, private IPC, producer and selected Run HTTP/UI; real CSV/transport and controlled-clock tests. Fresh CI and physical UAT pending.
 - #413/414 merged through 9a56d96. 04D5A candidate archive-aware strict quality reader, opt-in queue event counters, bounded byte/identity/line budgets, numeric-only complete projection; real events, replay, partial/corrupt and IO tests. CI pending; no central transport yet.
 - #415 merged b19c67d; #416 two P2 races fixed: final active identity/size even initially absent; strict archive hash descriptor and replay budgets; fresh review/CI pending.
+- #415 merged b19c67d; #416 P2 fixes 47bfc96. 04D5B candidate independent bounded quality reporter, versioned IPC/registry/selected Run HTTP and UI; real source and freshness tests; gates pending.

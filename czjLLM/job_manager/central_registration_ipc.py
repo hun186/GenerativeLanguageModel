@@ -16,6 +16,7 @@ from czjLLM.job_manager.central_diagnostics import (
 )
 
 from czjLLM.job_manager import central_audit_comparison as comparison
+from czjLLM.job_manager import central_quality_protocol as quality
 
 MAX_PACKET_BYTES = 2048
 IO_TIMEOUT = 0.5
@@ -111,6 +112,18 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
         elif packet.startswith(comparison.READ):
             try:
                 reply = comparison.encode_reply(registry.comparison_snapshot(comparison.decode_read(packet)))
+                return conn.send(reply) == len(reply)
+            except ValueError:
+                status = "invalid_request"
+        elif packet.startswith(quality.WRITE):
+            try:
+                run_id, generation, sequence, data = quality.decode_update(packet)
+                status = registry.publish_quality(run_id, generation, sequence, data)
+            except ValueError:
+                status = "invalid_request"
+        elif packet.startswith(quality.READ):
+            try:
+                reply = quality.encode_reply(registry.quality_snapshot(quality.decode_read(packet)))
                 return conn.send(reply) == len(reply)
             except ValueError:
                 status = "invalid_request"

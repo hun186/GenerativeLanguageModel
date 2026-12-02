@@ -27,6 +27,7 @@ class CentralRuntimeMonitor:
         self._thread = None
         self._bars = None
         self._document_reporter = None
+        self._quality_reporter = None
         self.last_status = None
         self.last_observation = None
 
@@ -63,6 +64,9 @@ class CentralRuntimeMonitor:
         from czjLLM.job_manager.central_document_reporter import CentralDocumentReporter
         self._document_reporter = CentralDocumentReporter(
             self.runtime_dir, self.run_id, self.generation, meter_path, audit_path)
+        from czjLLM.job_manager.central_quality_reporter import CentralQualityReporter
+        self._quality_reporter = CentralQualityReporter(
+            self.runtime_dir, self.run_id, self.generation, audit_path)
 
     def start(self, scheduled_bar, completed_bar):
         if self._thread is not None:
@@ -75,6 +79,11 @@ class CentralRuntimeMonitor:
         if self._document_reporter is not None:
             try:
                 self._document_reporter.start()
+            except Exception:
+                pass
+        if self._quality_reporter is not None:
+            try:
+                self._quality_reporter.start()
             except Exception:
                 pass
 
@@ -147,5 +156,7 @@ class CentralRuntimeMonitor:
         self._wake.set()
         if self._document_reporter is not None:
             self._document_reporter.close()
+        if self._quality_reporter is not None:
+            self._quality_reporter.close()
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=0.1)
