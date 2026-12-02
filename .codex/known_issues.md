@@ -184,3 +184,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04D2 covers numeric visible-page Worker/document coverage only; not individual call rows or whole-run activity. Source unavailable -> null; browser/live scheduler UAT pending.
 - known_issues.md-20261202-central04d3.md (91bb287b5450f717ed87b5b29c6d10b17d932354).
 - 04D3 audit counts are completed CSV observations, not provider attempts or sink proof; incomplete/unsafe scan hides counts. Old daemon supports only coverage; live UAT pending.
+- 04D4A aggregate only; invalid metric/unsafe large totals unknown, no GPU phase inference; grouped comparison and live UAT pending.

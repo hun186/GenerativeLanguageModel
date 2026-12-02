@@ -180,3 +180,4 @@
 - backlog.md-20261202-central04d2.md (e5f15a931ec07de84263608f65a81cd6e6a158f7).
 - [ ] 04D2 hosted/browser UAT; detailed Worker calls, Audit/Quality and multi-run resource/UAT remain.
 - [ ] 04D3 CI/browser UAT; 04D4 token/TTFT/model comparison; detailed Worker calls, Quality, resource validation remain.
+- [ ] 04D4A CI/browser UAT; 04D4B bounded anonymous grouped comparison; detailed Worker rows, Quality and resource UAT.

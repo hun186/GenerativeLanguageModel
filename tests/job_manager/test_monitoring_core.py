@@ -1066,7 +1066,7 @@ def test_central_dashboard_run_selection_contract():
     assert 'latest=null' in JS and 'detail.replaceChildren()' in JS
     assert 'select.value=selected' in JS
     assert '目前中控未觀察到所選 Run' in JS
-    assert 'Quality、Token 與模型效能尚未接入' in JS
+    assert 'Quality 與模型分組比較尚未接入' in JS
     assert 'data.run_id!==id' in JS and 'diagnosticRequest.abort()' in JS
     assert 'innerHTML' not in JS
 
@@ -1320,6 +1320,10 @@ def test_central_audit_real_incremental_files_and_http(tmp_path):
                 raw = response.read()
                 assert response.status == 200
                 assert json.loads(raw)["observation"]["audit"]["calls"] == 2
+                performance = json.loads(raw)["observation"]["performance"]
+                assert performance["metrics"]["elapsed_seconds"] == {"count":2,"p50":2.0,"p95":2.0,"max":2.0}
+                assert performance["metrics"]["stream_ttft_seconds"]["p50"] is None
+                assert performance["cache"]["observed_rows"] == 0
                 assert b"PRIVATE" not in raw and b.run_id.encode() not in raw
             finally:
                 conn.close()
@@ -1351,3 +1355,53 @@ def test_central_audit_old_daemon_fallback_only_explicit_rejection(monkeypatch):
         if len(observations) == 2:
             assert observations[1].audit is None
             assert observations[1].sequence == observations[0].sequence
+
+def test_central_performance_contract_and_packet_budget():
+    from czjLLM.job_manager.central_diagnostics import DiagnosticObservation, encode_update, decode_update, encode_reply, decode_reply
+    from czjLLM.job_manager.central_audit_performance import METRICS, public, project
+    from czjLLM.job_manager.monitoring_core import MAX_COUNT
+    run, gen = "1"*32, "2"*32
+    # Worst-width ordinary float quantiles, all bounded fields and maximum counters.
+    value = ((200000, 1.1234567890123456e99, 2.1234567890123456e99, 3.1234567890123456e99),)*len(METRICS)
+    perf = (value, (200000,200000,MAX_COUNT,MAX_COUNT),
+            (200000,0,0,0), (100000,100000))
+    obs = DiagnosticObservation(MAX_COUNT, (MAX_COUNT,MAX_COUNT,0,MAX_COUNT,0),
+        (MAX_COUNT,0,MAX_COUNT), ("observed",200000,200000,None,None), perf)
+    packet = encode_update(run,gen,obs)
+    assert len(packet) <= 2048 and decode_update(packet) == (run,gen,obs)
+    reply = {"schema":1,"run_id":run,"status":"reported","age_seconds":7.999,"observation":obs.public()}
+    assert decode_reply(encode_reply(reply),run) == reply
+    with pytest.raises(ValueError):
+        DiagnosticObservation(1, performance=perf)
+    with pytest.raises(ValueError):
+        DiagnosticObservation(1, audit=("catching_up",None,None,1,2), performance=perf)
+    with pytest.raises(ValueError):
+        DiagnosticObservation(1,audit=("observed",1,0,None,None),performance=perf)
+    view = {"status":"observed","metrics":{"input_tokens":{"count":1,"p50":0,"p95":0,"max":0},
+         "output_tokens":{"count":1,"p50":float("nan"),"p95":1,"max":2}},
+         "provider_cache":{"eligible_rows":1,"observed_rows":1,"observed_input_tokens":MAX_COUNT+1,"observed_cached_tokens":0}}
+    projected = public(project(view,1))
+    assert projected["metrics"]["input_tokens"]["p50"] == 0
+    assert projected["metrics"]["output_tokens"] is None
+    assert projected["cache"] is None
+    assert project({"status":"catching_up"},1) is None
+
+
+def test_central_performance_provider_cache_and_sse_real_audit(tmp_path):
+    from czjLLM.job_manager.audit_distribution_incremental import IncrementalAuditReader
+    from czjLLM.job_manager.central_audit_performance import project, public
+    path = tmp_path / "llm_call_audit_20261102-1.csv"
+    path.write_text("ok,prompt_file,token_usage_source,input_tokens,output_tokens,elapsed_seconds,cached_input_tokens,cached_input_token_source,stream_timing_source,stream_ttft_seconds,stream_first_thinking_seconds,stream_first_content_seconds,stream_chunks\n"
+        "YES,PRIVATE,llm_api_usage,100,20,2,50,provider_usage,client_monotonic_completed_sse,0,,0,2\n"
+        "NO,PRIVATE,llm_api_usage,200,40,4,100,provider_usage,,,,,\n",encoding="utf-8")
+    view = IncrementalAuditReader().read(str(path))
+    assert view["status"] == "observed" and view["calls"] == 2
+    p = public(project(view,2))
+    assert p["metrics"]["input_tokens"]["p50"] == 150
+    assert p["metrics"]["elapsed_seconds"]["p95"] == pytest.approx(3.9)
+    assert p["metrics"]["total_tok_per_s"]["p50"] == 60
+    assert p["metrics"]["stream_ttft_seconds"] == {"count":1,"p50":0.0,"p95":0.0,"max":0.0}
+    assert p["stream"] == {"observed_rows":1,"unreported_rows":1,"invalid_rows":0,"no_text_rows":0}
+    assert p["cache"]["observed_cached_tokens"] == 150
+    assert p["cache"]["observed_input_tokens"] == 300
+    assert p["effective"]["effective_provider_rows"] == 2

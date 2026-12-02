@@ -8,6 +8,7 @@ import math
 import re
 
 from czjLLM.job_manager.monitoring_core import MAX_COUNT
+from czjLLM.job_manager import central_audit_performance as performance
 
 DOC_FIELDS = ("all", "active", "errors", "matching", "omitted")
 WORKER_FIELDS = ("count", "omitted", "running_rows_without_observations")
@@ -47,12 +48,17 @@ class DiagnosticObservation:
     documents: tuple | None = None
     workers: tuple | None = None
     audit: tuple | None = None
+    performance: tuple | None = None
 
     def __post_init__(self):
         _count(self.sequence)
         _counts(self.documents, DOC_FIELDS)
         _counts(self.workers, WORKER_FIELDS)
         _validate_audit(self.audit)
+        if self.performance is not None:
+            if self.audit is None or self.audit[0] != "observed":
+                raise ValueError("performance requires complete audit")
+            performance.validate(self.performance, self.audit[1])
         if self.workers is not None and self.documents is None:
             raise ValueError("worker coverage requires document view")
         if self.documents is not None:
@@ -70,6 +76,8 @@ class DiagnosticObservation:
                   "workers": dict(zip(WORKER_FIELDS, self.workers)) if self.workers is not None else None}
         if self.audit is not None:
             result["audit"] = dict(zip(AUDIT_FIELDS, self.audit))
+        if self.performance is not None:
+            result["performance"] = performance.public(self.performance)
         return result
 
 
@@ -96,7 +104,7 @@ def _validate_audit(value):
 
 def _from_public(data):
     required = {"sequence", "documents", "workers"}
-    if type(data) is not dict or data.keys() not in (required, required | {"audit"}):
+    if type(data) is not dict or data.keys() not in (required, required | {"audit"}, required | {"audit", "performance"}):
         raise ValueError("invalid diagnostic fields")
     def unpack(value, fields):
         if value is None:
@@ -109,8 +117,9 @@ def _from_public(data):
         if type(audit) is not dict or audit.keys() != set(AUDIT_FIELDS):
             raise ValueError("invalid audit fields")
         audit = tuple(audit[key] for key in AUDIT_FIELDS)
+    metrics = performance.from_public(data["performance"]) if "performance" in data else None
     return DiagnosticObservation(data["sequence"], unpack(data["documents"], DOC_FIELDS),
-                                 unpack(data["workers"], WORKER_FIELDS), audit)
+                                 unpack(data["workers"], WORKER_FIELDS), audit, metrics)
 
 
 def _unique(pairs):
