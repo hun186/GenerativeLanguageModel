@@ -137,7 +137,7 @@ Accepted through #239; historical chronology is archived.
 - Active constraints: no weakened validation, guessed unknowns or unacknowledged ES success.
 ## Current strict ES importance normalization contract (accepted)
 - In `czjLLM/es_mode/output_profiles/multidim_event.py::_normalize_flat_importance_fields()`, **only** the five exact documented top-level metric keys `coverage`, `novelty`, `impact`, `credibility`, `importance_score` can be **losslessly moved** into the nested `importance` object. Values must be an `integer` (excluding booleans) or `null`; floating, string and boolean scores fail strict type checks.
-- Validate both nested and top-level scores; reject conflicts and malformed equal values (True == 1). No overwrite, recomputation or unrelated fields; other profiles unchanged.
+- Validate both nested and top-level scores; reject conflicting values and malformed equal values (True == 1). Unknown fields still fail strict validation. No overwrite, recomputation or unrelated fields; other profiles unchanged.
 - The move is a shape normalization only, not a license to infer article publication metadata, source provenance or ES bulk acknowledgement.
 ## Current cache-aware audit and GUI throughput contract
 - `append_llm_call_audit()` preserves API input/output/total tokens and original `processing_tps`. `cached_input_tokens` nullable: missing data stays unknown; reported zero cached input is valid; `cached_input_token_source=provider_usage` only for actual supported usage. No estimated hits in audit. GUI hit=sum(cached)/sum(input) on valid provider-reported positive-input slices; show row coverage.
