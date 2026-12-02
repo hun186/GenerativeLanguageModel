@@ -190,5 +190,6 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 04D4B separate 32KiB/32 groups, immutable slot tied to accepted complete diagnostic sequence; newer sample clears; same-UID/bearer and browser ID/sequence check.
 - 04D5A archive-aware Quality reader, exact audit-derived path, strict opt-in byte/IO, queue counts; incomplete/unsafe -> null.
 - 04D5B independent per-run quality reader thread and sequence/8s expiry, immutable numeric slot, same-UID IPC and bearer HTTP; no audit or heartbeat dependency.
-- architecture.md-20261202-central04d6a.md (62317f4b401eef8846614ee7d540ffec77ef8731); prior indexes retained.
 - 04D6A opt-in DocumentMonitor adds anonymous model and numeric observation age/elapsed/gap, strict visible-page activity codec; no runtime transport yet.
+- architecture.md-20261202-central04d6b.md (45eb2b1bd2a64dcbd82098047251b2899fd2c9c1); previous indexes retained.
+- 04D6B immutable worker detail slot bound to accepted diagnostic sequence and counts; same UID IPC/bearer selected Run; no new scan.

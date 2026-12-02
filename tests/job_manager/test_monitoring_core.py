@@ -1165,7 +1165,7 @@ def test_central_document_reporter_real_meter_worker_and_http(tmp_path):
     from urllib.parse import urlsplit
     from uuid import uuid4
     from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
-    from czjLLM.job_manager.central_service import query_dashboard_link, query_diagnostic
+    from czjLLM.job_manager.central_service import query_dashboard_link, query_diagnostic, query_worker_activity
     from czjLLM.job_manager.worker_dispatch_observation import write_worker_dispatch_observation
     if sys.platform != "linux":
         pytest.skip("Linux local service")
@@ -1205,18 +1205,40 @@ def test_central_document_reporter_real_meter_worker_and_http(tmp_path):
                     time.sleep(0.1)
                 assert data["observation"]["documents"]["active"] == 1
                 assert data["observation"]["workers"]["count"] == n
+                while True:
+                    activity = query_worker_activity(runtime, reporter.run_id)
+                    if activity and activity["status"] == "reported":
+                        break
+                    assert time.monotonic() < deadline
+                    time.sleep(0.1)
+                assert len(activity["activity"]["calls"]) == n
+                assert activity["activity"]["count"] == n
+                assert "PRIVATE" not in str(activity)
             link = urlsplit(query_dashboard_link(runtime))
-            def read(rid, authorized=True):
+            def read(rid, authorized=True, endpoint="diagnostics"):
                 conn = http.client.HTTPConnection(link.hostname, link.port, timeout=3)
                 try:
                     headers = {"Authorization": "Bearer " + link.fragment} if authorized else {}
-                    conn.request("GET", "/api/runs/" + rid + "/diagnostics", headers=headers)
+                    conn.request("GET", "/api/runs/" + rid + "/" + endpoint, headers=headers)
                     response = conn.getresponse()
                     return response.status, response.read()
                 finally:
                     conn.close()
             first, meter = reporters[0]
             assert read(first.run_id, False)[0] == 401
+            assert read(first.run_id, False, "worker-activity")[0] == 401
+            assert read("f"*32, True, "worker-activity")[0] == 404
+            for n, (reporter, _) in enumerate(reporters, 1):
+                while True:
+                    code, raw = read(reporter.run_id, True, "worker-activity")
+                    assert code == 200
+                    activity = json.loads(raw)
+                    if activity["status"] == "reported":
+                        break
+                    assert time.monotonic() < deadline
+                    time.sleep(0.1)
+                assert activity["activity"]["count"] == n
+                assert b"PRIVATE" not in raw and reporter.generation.encode() not in raw
             for n, (reporter, _) in enumerate(reporters, 1):
                 code, raw = read(reporter.run_id)
                 assert code == 200 and json.loads(raw)["observation"]["workers"]["count"] == n
@@ -1920,3 +1942,42 @@ def test_central_worker_activity_rejects_impossible_row_capacity_and_clock():
     assert a.project(view)==data
     view["workers"].update(count=3072,omitted=3048)
     assert a.project(view) is None
+
+def test_central_worker_registry_exact_coverage_and_expiry():
+    from copy import deepcopy
+    from czjLLM.job_manager import central_worker_activity as a
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    from czjLLM.job_manager.central_diagnostics import DiagnosticObservation
+    now=[0.]
+    reg=RunRegistry(clock=lambda:now[0])
+    run,other,gen="1"*32,"2"*32,"3"*32
+    for rid in (run,other):
+        assert reg.publish(rid,gen,RunObservation(1,10,5,4),register=True)=="accepted"
+    call={"row_alias":"a"*20,"model_alias":"b"*20,"endpoint_alias":None,
+          "status":"assigned","stream_event":None,"chunks":None,
+          "thinking_seen":None,"content_seen":None,"observation_age_seconds":None,
+          "stream_elapsed_seconds":None,"last_chunk_gap_seconds":None}
+    data={"scope":a.SCOPE,"count":1,"omitted":0,"running_rows_without_observations":0,"calls":[call]}
+    assert reg.publish_worker_activity(run,gen,1,data)=="not_registered"
+    obs=DiagnosticObservation(1,(1,1,0,1,0),(1,0,0))
+    assert reg.publish_diagnostic(run,gen,obs)=="accepted"
+    assert reg.publish_worker_activity(run,"4"*32,1,data)=="identity_conflict"
+    bad=deepcopy(data);bad["calls"].append(dict(call));bad["count"]=2
+    assert reg.publish_worker_activity(run,gen,1,bad)=="invalid_request"
+    assert reg.publish_worker_activity(run,gen,1,data)=="accepted"
+    assert reg.publish_worker_activity(run,gen,1,data)=="duplicate"
+    assert reg.worker_activity_snapshot(other)["status"]=="unreported"
+    reply=reg.worker_activity_snapshot(run)
+    assert a.decode_reply(a.encode_reply(reply),run)==reply
+    reply["activity"]["calls"].clear()
+    assert len(reg.worker_activity_snapshot(run)["activity"]["calls"])==1
+    assert reg.publish_diagnostic(run,gen,DiagnosticObservation(2,(1,1,0,1,0),(1,0,0)))=="accepted"
+    assert reg.worker_activity_snapshot(run)["status"]=="unreported"
+    assert reg.publish_worker_activity(run,gen,1,data)=="out_of_order"
+    assert reg.publish_worker_activity(run,gen,2,data)=="accepted"
+    now[0]=8
+    assert reg.worker_activity_snapshot(run)["status"]=="stale"
+    now[0]=20
+    assert reg.worker_activity_snapshot(run)["status"]=="lost_contact"
+    assert reg.publish(run,gen,RunObservation(2,10,5,4,"interrupted"))=="accepted"
+    assert reg.worker_activity_snapshot(run)["status"]=="terminal"

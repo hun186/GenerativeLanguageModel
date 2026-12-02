@@ -156,7 +156,7 @@ Accepted through #239; historical chronology is archived.
 - #335 RAM-first: Windows GUI exact run/event FIFO 50 pairs, 16 MiB/512 KiB each, 8 IPC pending; headless none. Quality schema unchanged; `CZJLLM_JSON_REPAIR_CAPTURE=1/on` opts into 72h disk TTL/ACL/quota, directory alone does not. No effect on LLM/Queue/ES/writeback; RAM ends on exit; no public API.
 ## Local Web monitor WEB-04A
 - GET `/api/v1/status.documents`: status observed/waiting_for_meter/unavailable/stale/delivery_incomplete; rows(alias,stage,done,total,pending,running); observed all/active/errors/matching/omitted, sink_readback_verified=false. First12, refresh2s/expiry8s; unsafe/missing/stale hides; loopback, no raw identities or HTTP path/filter.
-- WEB-04B adds `documents.workers`: status, visible-page scope, count/omitted, running_rows_without_observations, calls (row_alias,endpoint_alias,status,stream_event,chunks,thinking_seen,content_seen,clock_text); max 24. No raw identifiers, GPU phase or whole-run coverage; stale hides activity.
+- WEB-04B documents.workers: visible-page count/omitted/missing, <=24 calls, alias/state/stream flags/chunks/clock_text, no GPU inference.
 - WEB-05A `/api/v1/status.audit`: strict YES/NO, numeric counts/P50/P95/max, calls/failures and provider/heuristic coverage; unknown null; stale/unsafe/dropped hides. Original 8 MiB/20k bounds superseded by WEB-05C1.
 - WEB-05B2 `audit.stream_timing`: all-Audit denominator, observed/unreported/invalid/no_text(subset), client_monotonic_completed_sse; count/P50/P95/max TTFT, first thinking/content, chunks. Missing null, zero valid; phase_metrics.ttft client P50; native prefill/decode null.
 - WEB-05C1: 4MiB/read, 512MiB file, 200k rows,4096 template groups supersede 8MiB/20k. catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
@@ -164,7 +164,7 @@ Accepted through #239; historical chronology is archived.
 - RunRegistry.publish: monotonic counters/sequence, 32hex IDs, immutable generation/terminal, duplicate no refresh, lost20s, idle7200s(0 disables), max256/no eviction.
 - SingletonLease: owner-private absolute dir, persistent flock; trusted ancestors. central-service.sock GLM-CENTRAL-SERVICE-1.
 - Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject unknown/duplicate/truncated; fixed status, None ambiguous; Linux 5s counters/UUID/frozen terminal/rethrow Ctrl+C/2s join; no durable/sink ACK.
-- snapshot-v1 schema1/128KiB/256, None unknown, no idle refresh; local bearer GET /api/runs[/{32hex}],401/404/503,1s cache. GLM_WEB_PORT, dashboard-link-v1 same UID, bind fail-open. diagnostics-update-v1:/diagnostics-v1: strict 2048B, nullable coverage, generation/sequence, 8s expiry, terminal/lost/stale hide; GET /api/runs/{32hex}/diagnostics.
+- snapshot-v1 schema1/128KiB/256, bearer GET /api/runs[/{32hex}],401/404/503,1s cache. GLM_WEB_PORT, same-UID dashboard-link-v1, bind fail-open. diagnostics-update-v1:/diagnostics-v1 2048B nullable coverage, generation/sequence,8s expiry; terminal/lost/stale hide; GET /api/runs/{32hex}/diagnostics.
 - `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
@@ -172,6 +172,7 @@ Accepted through #239; historical chronology is archived.
 - 04D4A observed audit only: eight distributions count/P50/P95/max, cache numerator/denominator, effective/SSE coverage; strict legacy fallback.
 - 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups, fresh accepted complete diagnostic sequence/generation/counts; bearer GET /api/runs/{32hex}/comparison, 404/503; no lifecycle refresh.
 - 04D5A Quality {status,counts,incidents}, observed only carries fixed numeric fields; 64MiB/50k events/4M identity chars/64KiB line.
-- 04D5B quality-update-v1:/quality-v1 2048B, exact generation/independent sequence, 8s receipt expiry; bearer GET /api/runs/{32hex}/quality, 404/503; terminal/lost hide.
-- api_contract.md-20261202-central04d6a.md (45b5f2d6d1a70df7998a63ac264b3f0a18331427); prior indexes retained.
-- 04D6A worker-activity-update-v1:/worker-activity-v1 codec, 16KiB/24 calls/12 visible rows; 20hex aliases, fixed stream flags and bounded nullable timing; exact Run/generation/diagnostic sequence envelope. Transport deferred.
+- 04D5B quality-update-v1:/quality-v1 2048B, exact generation/independent sequence, 8s expiry; bearer GET /api/runs/{32hex}/quality,404/503, terminal/lost hide.
+- 04D6A worker activity: 16KiB/24 calls/12 visible rows, fixed 20hex aliases, nullable bounded last-observed timing, no raw identifiers.
+- api_contract.md-20261202-central04d6b.md (eed0fd3b38da547c389db5acaf37db50d6cf760f); previous indexes retained.
+- 04D6B worker-activity-update-v1:/worker-activity-v1 16KiB/24 calls, exact generation/accepted fresh diagnostic sequence and coverage, GET /api/runs/{32hex}/worker-activity bearer 404/503; terminal/lost/stale hide.

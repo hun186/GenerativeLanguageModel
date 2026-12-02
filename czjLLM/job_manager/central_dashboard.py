@@ -18,7 +18,7 @@ class DashboardServer(HTTPServer):
     request_queue_size = 8
 
     def __init__(self, runtime_dir, port, *, snapshot_provider=None, diagnostic_provider=None,
-                 comparison_provider=None, quality_provider=None):
+                 comparison_provider=None, quality_provider=None, worker_activity_provider=None):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux loopback dashboard only")
         self.runtime_dir = runtime_dir
@@ -26,6 +26,7 @@ class DashboardServer(HTTPServer):
         self.diagnostic_provider = diagnostic_provider
         self.comparison_provider = comparison_provider
         self.quality_provider = quality_provider
+        self.worker_activity_provider = worker_activity_provider
         self._stop = threading.Event()
         self._active_lock = threading.Lock()
         self._active = None
@@ -103,6 +104,12 @@ class DashboardServer(HTTPServer):
         from czjLLM.job_manager.central_service import query_quality
         return query_quality(self.runtime_dir, run_id)
 
+    def worker_activity(self, run_id):
+        if self.worker_activity_provider is not None:
+            return self.worker_activity_provider(run_id)
+        from czjLLM.job_manager.central_service import query_worker_activity
+        return query_worker_activity(self.runtime_dir, run_id)
+
     def snapshot(self):
         now = time.monotonic()
         if self._cached_at is None or now - self._cached_at >= 1:
@@ -157,7 +164,8 @@ class _Handler(BaseHTTPRequestHandler):
         diagnostic = re.fullmatch(r"/api/runs/([0-9a-f]{32})/diagnostics", self.path)
         grouped = re.fullmatch(r"/api/runs/([0-9a-f]{32})/comparison", self.path)
         quality_view = re.fullmatch(r"/api/runs/([0-9a-f]{32})/quality", self.path)
-        if self.path != "/api/runs" and detail is None and diagnostic is None and grouped is None and quality_view is None:
+        activity_view = re.fullmatch(r"/api/runs/([0-9a-f]{32})/worker-activity", self.path)
+        if self.path != "/api/runs" and detail is None and diagnostic is None and grouped is None and quality_view is None and activity_view is None:
             return self._send(404, "not found")
         supplied = self.headers.get_all("Authorization")
         expected = "Bearer " + self.server.access
@@ -165,8 +173,10 @@ class _Handler(BaseHTTPRequestHandler):
                 or not supplied[0].isascii()
                 or not hmac.compare_digest(supplied[0], expected)):
             return self._send(401, "unauthorized")
-        if diagnostic is not None or grouped is not None or quality_view is not None:
-            if quality_view is not None:
+        if diagnostic is not None or grouped is not None or quality_view is not None or activity_view is not None:
+            if activity_view is not None:
+                data = self.server.worker_activity(activity_view.group(1))
+            elif quality_view is not None:
                 data = self.server.quality(quality_view.group(1))
             else:
                 data = (self.server.diagnostic(diagnostic.group(1)) if diagnostic is not None
