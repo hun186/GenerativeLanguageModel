@@ -181,3 +181,4 @@
 - [ ] 04D2 hosted/browser UAT; detailed Worker calls, Audit/Quality and multi-run resource/UAT remain.
 - [ ] 04D3 CI/browser UAT; 04D4 token/TTFT/model comparison; detailed Worker calls, Quality, resource validation remain.
 - [ ] 04D4A CI/browser UAT; 04D4B bounded anonymous grouped comparison; detailed Worker rows, Quality and resource UAT.
+- [ ] 04D4B1 codec CI; 04D4B2 registry/IPC/Runtime/HTTP/UI integration; 04D5 quality, detailed Worker rows, resource UAT, #399 integration.

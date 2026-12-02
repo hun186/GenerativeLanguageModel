@@ -1422,3 +1422,81 @@ def test_central_performance_equal_real_samples_rounding(tmp_path):
                     (2,1e-20,0.0,1e-20), (2,1.3,1.3,1.29)]:
         with pytest.raises(ValueError):
             _metric(invalid,2)
+
+def test_central_comparison_real_audit_projection_and_codec(tmp_path):
+    from copy import deepcopy
+    from czjLLM.job_manager.audit_distribution_incremental import IncrementalAuditReader
+    from czjLLM.job_manager import central_audit_comparison as c
+    path = tmp_path / "llm_call_audit_20261102-1.csv"
+    path.write_text("ok,prompt_file,token_usage_source,model,base_url,context_limit_tokens,context_limit_source,input_tokens,output_tokens,elapsed_seconds\n"
+        "YES,PRIVATE,llm_api_usage,PRIVATE_M,PRIVATE_E,4096,model_spec,100,20,1.3\n"
+        "NO,PRIVATE,llm_api_usage,PRIVATE_M,PRIVATE_E,4096,model_spec,100,20,1.3\n"
+        "YES,PRIVATE,llm_api_usage,PRIVATE_M,PRIVATE_E,8192,model_spec,100,20,2\n"
+        "YES,PRIVATE,llm_api_usage,,,,,100,20,2\n",encoding="utf-8")
+    view = IncrementalAuditReader().read(str(path))
+    groups = c.project(view)
+    assert groups["total_rows"] == 4 and groups["unidentified_rows"] == 1
+    assert len(groups["groups"]) == 2 and groups["grouped_rows"] == 3
+    assert groups["groups"][0]["slice_time"]["p95"] == 1.3
+    a,b,g = "1"*32,"2"*32,"a"*32
+    packet = c.encode_update(a,g,1,groups)
+    assert b"PRIVATE" not in packet and c.decode_update(packet) == (a,g,1,groups)
+    assert c.decode_read(c.encode_read(a)) == a
+    reply = {"schema":1,"run_id":a,"status":"reported","sequence":1,"comparison":groups}
+    assert c.decode_reply(c.encode_reply(reply),a) == reply
+    assert c.decode_reply(c.encode_reply(reply),b) is None
+    for invalid in (b"", packet+b"x"*32768, packet.replace(b'"schema":1', b'"schema":1,"schema":1')):
+        with pytest.raises(ValueError):
+            c.decode_update(invalid)
+    for key, value in (("total_rows",5), ("grouped_rows",4), ("omitted_rows",1)):
+        bad = deepcopy(groups)
+        bad[key] = value
+        with pytest.raises(ValueError):
+            c.encode_update(a,g,1,bad)
+    bad = deepcopy(groups)
+    bad["groups"][0]["model_alias"] = "PRIVATE_MODEL"
+    with pytest.raises(ValueError):
+        c.encode_update(a,g,1,bad)
+    assert c.project({"status":"catching_up"}) is None
+    view["failures"] = 4
+    assert c.project(view) is None
+
+
+def test_central_comparison_group_limit_and_packet_budget(tmp_path):
+    from copy import deepcopy
+    from czjLLM.job_manager.audit_distribution_incremental import IncrementalAuditReader
+    from czjLLM.job_manager import central_audit_comparison as c
+    path = tmp_path / "llm_call_audit_20261102-1.csv"
+    path.write_text("ok,prompt_file,token_usage_source,model,base_url,input_tokens,output_tokens,elapsed_seconds\n"
+        + "".join("YES,PRIVATE,llm_api_usage,PRIVATE_M"+str(i)+",PRIVATE_E,100,20,2\n"
+                  for i in range(33)),encoding="utf-8")
+    groups = c.project(IncrementalAuditReader().read(str(path)))
+    assert groups["status"] == "limited"
+    assert len(groups["groups"]) == 32 and groups["omitted_rows"] == 1
+    assert groups["grouped_rows"] == 32 and groups["total_rows"] == 33
+    assert len(c.encode_update("1"*32,"2"*32,1,groups)) <= 32768
+    bad = deepcopy(groups)
+    bad["groups"][1] = deepcopy(bad["groups"][0])
+    with pytest.raises(ValueError):
+        c.validate(bad)
+    # Large valid group values remain bounded; actual codec rejects oversized
+    # packets rather than silently truncating groups.
+    for row in groups["groups"]:
+        row["calls"] = 6249
+        row["failures"] = 6249
+        row["effective_provider_rows"] = 6249
+        row["effective_heuristic_rows"] = 0
+        row["context_limit_tokens"] = 9007199254740991
+        row["context_limit_source"] = "model_spec"
+        row["provider_cache"] = {"eligible_rows":6249,"observed_rows":6249,
+            "observed_input_tokens":9007199254740991,"observed_cached_tokens":9007199254740991}
+        for metric in c.GROUP_METRICS:
+            row[metric] = {"count":6249,"p50":1.1234567890123456e99,
+                "p95":2.1234567890123456e99,"max":3.1234567890123456e99}
+    groups["grouped_rows"] = 32*6249
+    groups["total_rows"] = groups["grouped_rows"]+1
+    packet = c.encode_update("1"*32,"2"*32,9007199254740991,groups)
+    assert len(packet) <= c.MAX_COMPARISON_PACKET
+    assert c.decode_update(packet)[3] == groups
+    assert c.decode_reply(c.encode_reply({"schema":1,"run_id":"1"*32,"status":"reported",
+        "sequence":9007199254740991,"comparison":groups}),"1"*32)["comparison"] == groups
