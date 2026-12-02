@@ -431,3 +431,39 @@ def test_group_budget_does_not_combine_distinct_or_unidentified_calls():
     assert result["total_rows"] == 4 and result["grouped_rows"] == 2
     assert result["omitted_rows"] == result["unidentified_rows"] == 1
     assert len(result["groups"]) == 1
+
+
+def test_worker_coverage_partitions_visible_running_rows_without_paths(monkeypatch):
+    from czjLLM.job_manager import web_document_monitor as docs
+    meter = {"rows": {
+        "active": {"item_dir": "PRIVATE_ACTIVE"},
+        "missing": {},
+        "empty": {"item_dir": "PRIVATE_EMPTY"},
+        "terminal": {"item_dir": "PRIVATE_TERMINAL"},
+        "not_running": {"item_dir": "PRIVATE_OTHER"},
+    }}
+    view = {"shown": [
+        {"key": key, "state": "in_progress", "running": 1 if key != "not_running" else 0}
+        for key in meter["rows"]]}
+    def evidence(_audit, item_dirs):
+        assert set(item_dirs) == {"active", "empty", "terminal"}
+        return {"active": {"active_count": 2, "count": 2, "active_calls": []},
+                "empty": {"count": 0}, "terminal": {"count": 1, "active_count": 0}}
+    monkeypatch.setattr(docs, "read_visible_dispatch_observations", evidence)
+    result = docs._project_workers(meter, view, b"test", "private_audit",
+                                   wall_ns=0, monotonic_s=0)
+    assert result["count"] == 2
+    assert result["running_rows_without_observations"] == 3
+    assert result["coverage"] == {
+        "visible_running_rows": 4, "rows_with_active_observations": 1,
+        "rows_without_item_dir": 1, "rows_without_records": 1,
+        "rows_with_terminal_records_only": 1}
+    assert "PRIVATE" not in json.dumps(result)
+    assert "private_audit" not in json.dumps(result)
+    assert docs._project_workers(meter, view, b"test", "", wall_ns=0,
+                                 monotonic_s=0) == {"status": "waiting_for_audit", "calls": []}
+    def unavailable(*_):
+        raise ValueError("private_path")
+    monkeypatch.setattr(docs, "read_visible_dispatch_observations", unavailable)
+    assert docs._project_workers(meter, view, b"test", "private_audit",
+                                 wall_ns=0, monotonic_s=0) == {"status": "unavailable", "calls": []}

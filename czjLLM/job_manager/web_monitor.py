@@ -86,6 +86,14 @@ function showWorkers(doc) {
   status.textContent = '最後觀測 ' + workers.count + ' 個呼叫；顯示 ' +
     workers.calls.length + ' 個；省略 ' + workers.omitted + ' 個；' +
     workers.running_rows_without_observations + ' 個執行中文件無活動觀測';
+  const coverage = workers.coverage;
+  if (coverage) {
+    status.textContent += '｜可見執行中文件 ' + coverage.visible_running_rows +
+      '；有活動觀測 ' + coverage.rows_with_active_observations +
+      '；無來源目錄 ' + coverage.rows_without_item_dir +
+      '；無可用紀錄 ' + coverage.rows_without_records +
+      '；僅終態紀錄 ' + coverage.rows_with_terminal_records_only;
+  }
   const phases = {started:'等待首段資料', received:'已收到資料',
     assembled:'串流已組裝', failed:'串流失敗'};
   for (const call of workers.calls) {
