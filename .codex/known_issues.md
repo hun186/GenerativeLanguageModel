@@ -174,3 +174,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - CENTRAL-03A1 source-only: caller must run off computation thread and own identity/sequence; bounded socket probes may extend startup deadline. Hosted CI and real GLM scheduler UAT pending; restart restores only reported snapshots, not historical runs.
 
 - CENTRAL-03A2 Linux opt-in only; per-UID /tmp lifetime, console counters not sink readback, terminal best effort (2s join). Exceptional unwind stops reporter without guessing terminal state; Ctrl+C explicit report pending. Hosted CI and physical scheduler UAT pending.
+- #404 initial CI failure was static source-location regression after lifecycle wrapper; assertions now target actual coordinator and verify public delegation. Fresh hosted run needed.
