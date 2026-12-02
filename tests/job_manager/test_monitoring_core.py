@@ -314,3 +314,86 @@ def test_central_registration_real_unix_packets_and_truncation():
     left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
     with left, right:
         assert not handle_registration(right, registry)
+
+
+def test_central_registry_explicit_interruption_never_inferred():
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    now = [0.]
+    registry = RunRegistry(clock=lambda: now[0], heartbeat_timeout=1, idle_timeout=2)
+    run, generation = "1" * 32, "a" * 32
+    assert registry.publish(run, generation, RunObservation(0, 10, 8, 7),
+                            register=True) == "accepted"
+    now[0] = 10
+    assert registry.snapshot()["counts"]["lost_contact"] == 1
+    assert not registry.shutdown_eligible()
+    assert registry.publish(run, generation,
+                            RunObservation(1, 10, 8, 7, "interrupted")) == "accepted"
+    snap = registry.snapshot()
+    assert snap["counts"]["interrupted"] == 1
+    assert snap["runs"][0]["completed"] == 7
+    assert not snap["runs"][0]["sink_readback_verified"]
+    now[0] = 12
+    assert registry.shutdown_eligible()
+
+
+def test_central_service_real_process_multiple_runs_and_idle():
+    import subprocess
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import probe_service, publish_service, SOCKET_NAME
+    if sys.platform != "linux":
+        pytest.skip("Linux Unix socket and flock")
+    with tempfile.TemporaryDirectory(prefix="glm-svc-") as root:
+        runtime = Path(root) / "run"
+        cmd = [sys.executable, "-m", "czjLLM.job_manager.central_service",
+               str(runtime), "--idle-timeout", "2", "--heartbeat-timeout", "0.2"]
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 6
+            while not probe_service(runtime):
+                assert proc.poll() is None
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            inode = (runtime / SOCKET_NAME).stat().st_ino
+            a, b, ga, gb = "1"*32, "2"*32, "a"*32, "b"*32
+            def send(run, gen, seq, state, completed, register=False):
+                return publish_service(runtime, run, gen,
+                    RunObservation(seq, 10, 8, completed, state), register=register)
+            assert send(a, ga, 0, "running", 0, True) == "accepted"
+            assert send(b, gb, 0, "running", 0, True) == "accepted"
+            assert send(a, ga, 1, "completed", 8) == "accepted"
+            assert subprocess.run(cmd, timeout=5).returncode == 2
+            # B has lost contact for longer than idle timeout. It must hold service.
+            time.sleep(2.4)
+            assert proc.poll() is None
+            assert probe_service(runtime)
+            assert (runtime / SOCKET_NAME).stat().st_ino == inode
+            assert send(b, gb, 1, "interrupted", 7) == "accepted"
+            assert proc.wait(timeout=6) == 0
+            assert not (runtime / SOCKET_NAME).exists()
+            assert publish_service(runtime, b, gb, RunObservation(2, 10, 8, 7)) is None
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=5)
+
+
+def test_central_service_preserves_non_socket(tmp_path):
+    import sys
+    import tempfile
+    from pathlib import Path
+    from czjLLM.job_manager.central_service import run_service, SOCKET_NAME
+    from czjLLM.job_manager.central_singleton import SingletonUnavailable
+    if sys.platform != "linux":
+        pytest.skip("Linux Unix socket")
+    with tempfile.TemporaryDirectory(prefix="glm-svc-") as root:
+        runtime = Path(root) / "run"
+        runtime.mkdir(mode=0o700)
+        path = runtime / SOCKET_NAME
+        path.write_text("preserve", encoding="ascii")
+        with pytest.raises(SingletonUnavailable):
+            run_service(runtime, idle_timeout=1)
+        assert path.read_text(encoding="ascii") == "preserve"
