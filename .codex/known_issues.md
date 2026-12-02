@@ -185,3 +185,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - known_issues.md-20261202-central04d3.md (91bb287b5450f717ed87b5b29c6d10b17d932354).
 - 04D3 audit counts are completed CSV observations, not provider attempts or sink proof; incomplete/unsafe scan hides counts. Old daemon supports only coverage; live UAT pending.
 - 04D4A aggregate only; invalid metric/unsafe large totals unknown, no GPU phase inference; grouped comparison and live UAT pending.
+- #413 P2 rounding inversion fix preserves valid equal-sample quantiles; material disorder remains invalid; CI pending.

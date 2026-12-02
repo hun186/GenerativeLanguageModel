@@ -40,7 +40,11 @@ def _metric(value, calls):
                 or (type(number) is int and number > MAX_COUNT)
                 or not math.isfinite(number)):
             raise ValueError("invalid quantile")
-    if not p50 <= p95 <= maximum:
+    # Existing linear interpolation may differ by a few ULPs for equal
+    # samples. Permit only rounding-sized inversions, never real disorder.
+    def ordered(a, b):
+        return a <= b or math.isclose(a, b, rel_tol=1e-15, abs_tol=0.0)
+    if not ordered(p50, p95) or not ordered(p95, maximum) or not ordered(p50, maximum):
         raise ValueError("invalid quantile order")
 
 
@@ -119,6 +123,11 @@ def project(view, calls):
         item = take(source.get(key) if isinstance(source, dict) else None, DIST_FIELDS)
         try:
             _metric(item, calls)
+            if item is not None and item[0]:
+                count, p50, p95, maximum = item
+                p50 = min(p50, maximum)
+                p95 = min(max(p50, p95), maximum)
+                item = (count, p50, p95, maximum)
         except ValueError:
             item = None
         metrics.append(item)

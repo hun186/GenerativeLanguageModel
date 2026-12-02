@@ -1405,3 +1405,20 @@ def test_central_performance_provider_cache_and_sse_real_audit(tmp_path):
     assert p["cache"]["observed_cached_tokens"] == 150
     assert p["cache"]["observed_input_tokens"] == 300
     assert p["effective"]["effective_provider_rows"] == 2
+
+def test_central_performance_equal_real_samples_rounding(tmp_path):
+    from czjLLM.job_manager.audit_distribution_incremental import IncrementalAuditReader
+    from czjLLM.job_manager.central_audit_performance import project, public, _metric
+    path = tmp_path / "llm_call_audit_20261102-1.csv"
+    path.write_text("ok,prompt_file,token_usage_source,input_tokens,output_tokens,elapsed_seconds\n"
+                    "YES,PRIVATE,llm_api_usage,100,20,1.3\n"
+                    "YES,PRIVATE,llm_api_usage,100,20,1.3\n", encoding="utf-8")
+    view = IncrementalAuditReader().read(str(path))
+    assert view["status"] == "observed"
+    elapsed = public(project(view,2))["metrics"]["elapsed_seconds"]
+    assert elapsed == {"count":2,"p50":1.3,"p95":1.3,"max":1.3}
+    _metric((2,1.3,1.2999999999999998,1.3),2)
+    for invalid in [(2,1.3,1.29,1.3), (2,1.3,1.31,1.3),
+                    (2,1e-20,0.0,1e-20), (2,1.3,1.3,1.29)]:
+        with pytest.raises(ValueError):
+            _metric(invalid,2)
