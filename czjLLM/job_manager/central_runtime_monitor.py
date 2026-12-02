@@ -45,7 +45,8 @@ class CentralRuntimeMonitor:
                     or not info.st_mode & stat.S_ISVTX):
                 return None
             port = None
-            if os.environ.get("GLM_WEB_HOST", "127.0.0.1") == "127.0.0.1":
+            if (os.environ.get("GLM_WEB_REMOTE", "off") == "off"
+                    and os.environ.get("GLM_WEB_HOST", "127.0.0.1") == "127.0.0.1"):
                 try:
                     candidate = int(os.environ.get("GLM_WEB_PORT", "9010"))
                     if 1 <= candidate <= 65535:

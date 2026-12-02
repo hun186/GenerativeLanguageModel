@@ -190,8 +190,9 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 04D4B separate 32KiB/32 groups, immutable slot tied to accepted complete diagnostic sequence; newer sample clears; same-UID/bearer and browser ID/sequence check.
 - 04D5A archive-aware Quality reader, exact audit-derived path, strict opt-in byte/IO, queue counts; incomplete/unsafe -> null.
 - 04D5B independent per-run quality reader thread and sequence/8s expiry, immutable numeric slot, same-UID IPC and bearer HTTP; no audit or heartbeat dependency.
-- 04D6A/B opt-in anonymous model/numeric clocks, immutable worker detail slot bound to accepted diagnostic seq/counts; same UID/bearer selected Run; no new scan.
+- 04D6A/B anonymous worker clocks/detail, immutable slot tied to diagnostic seq/counts; same UID/bearer; no extra scan.
 - 04D6C fixture/capacity test and separate procfs samples; no production changes.
 - WEB-04C1 legacy visible-running partition, same scan; IP != exact endpoint URL; central activity unchanged.
-- architecture.md-20261202-central04e1.md (fcc4cf3c0b72eb5d42768c485d96e66c8874f7b8); earlier indexes retained.
-- 04E1 standalone read-only evidence CLI uses existing validated service query APIs, bounded sequential sampling, no service/sink control.
+- 04E1 bounded sequential read-only evidence CLI via IPC; no control.
+- architecture.md-20261203-central05a.md (49f3b9b402a73360435a38ebefce81481a4c06c8); earlier indexes retained.
+- 05A standalone HTTPS reuses MonitorTLS, mTLS+bearer, bounded handshake, same-UID read-only IPC; managed loopback disabled for explicit remote request.
