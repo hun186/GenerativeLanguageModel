@@ -174,5 +174,5 @@
 
 
 - [ ] Physical scheduler/browser/resource/sink/SSE UAT; no rollout.
-- backlog.md-20261203-central05b1.md (9363aeb3f442c54ba02249fba0488de3db629b9c); prior indexes retained.
-- [ ] 05B1 gates; 05B2 renewal preserving CA/recovery; 05C client enrollment, 05D managed TLS,05E ENV/deployment; #395/#396 reconciliation and 04E2 physical UAT.
+- backlog.md-20261203-central05b2.md (1b877ecaa0094347d82aed429b66225064006cbc); prior indexes retained.
+- [ ] 05B2 gates; 05C separate client CA/enrollment, 05D daemon HTTPS, 05E startup renewal policy/backup/rotation/deployment, #395/#396 and 04E2 physical UAT.

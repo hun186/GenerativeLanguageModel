@@ -168,5 +168,6 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - Reconcile #399 onto main without replacing newer central source/context; preserve legacy row partition and exact archives; IP != exact endpoint URL.
 - 04E1 no automatic workload or sink mutation, operator-controlled isolated A/B; no hardcoded overhead threshold; capture CI resource output without claiming physical results.
 - 05A reuse #395 TLS module; explicit standalone mTLS plus bearer; persistent PKI and managed config separate, no automatic remote bind.
-- decisions.md-20261203-central05b1.md (a7f594de928f4da9f7708ef6e2a1ee72370bc5a3); prior indexes retained.
 - 05B1 separate server CA from client CA; reuse SingletonLease, stage atomic identity, explicit persistent location, never rotate silently; no mandatory package.
+- decisions.md-20261203-central05b2.md (e1a2d2af8a154e298e0e47d31c430b485f0021a2); prior indexes retained.
+- 05B2 preserve server key during leaf renewal to make publication a single atomic file replace; require pinned CA, no automatic regeneration, no silent key/CA rotation.
