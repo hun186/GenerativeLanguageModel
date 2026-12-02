@@ -1681,3 +1681,47 @@ def test_central_quality_archive_and_run_isolation(tmp_path):
     emit_quality_event(b,event="worker_phase_failure",code="WORKER_RESPONSE_EXCEPTION",scope="run",outcome="observed")
     assert CentralQualityReader(b).read()["counts"]["events"] == 2
     assert reader.read()["counts"] is None
+
+def test_central_quality_first_create_during_rebuild_then_append(tmp_path, monkeypatch):
+    from czjLLM.job_manager.central_quality_reader import CentralQualityReader
+    from czjLLM.utilities.processing_quality import emit_quality_event, quality_event_path, QualityTailReader
+    from czjLLM.utilities.processing_quality_run_reader import QualityRunTailReader
+    audit = str(tmp_path / "llm_call_audit_20261202-create-race.csv")
+    def emit():
+        emit_quality_event(audit,event="queue_recovery",code="OPERATOR_ACTION_REQUIRED",scope="run",outcome="observed")
+    reader = CentralQualityReader(audit,max_stream_bytes=300)
+    original = QualityRunTailReader._rebuild
+    def rebuild(self,*args):
+        emit()
+        return original(self,*args)
+    poll = QualityTailReader.poll
+    def append(self):
+        value = poll(self)
+        emit()
+        return value
+    monkeypatch.setattr(QualityRunTailReader,"_rebuild",rebuild)
+    monkeypatch.setattr(QualityTailReader,"poll",append)
+    assert reader.read() == {"status":"capacity_exceeded","counts":None,"incidents":None}
+    assert quality_event_path(audit).stat().st_size > 300
+
+
+def test_central_quality_archive_hash_growth_rejected_before_read(tmp_path, monkeypatch):
+    from czjLLM.job_manager.central_quality_reader import CentralQualityReader
+    from czjLLM.utilities.processing_quality import emit_quality_event, quality_event_path
+    from czjLLM.utilities.processing_quality_rotation import rotate_quality_event_stream, quality_stream_segments
+    from czjLLM.utilities import processing_quality_manifest as manifest
+    audit = str(tmp_path / "llm_call_audit_20261202-hash-race.csv")
+    emit_quality_event(audit,event="queue_recovery",code="OPERATOR_ACTION_REQUIRED",scope="run",outcome="observed")
+    active = quality_event_path(audit)
+    rotate_quality_event_stream(audit)
+    manifest.initialize_quality_manifest(audit)
+    shard = quality_stream_segments(active)[0]
+    cap = shard.stat().st_size
+    original = manifest._regular_snapshot
+    def grow(path, **kwargs):
+        with path.open("ab") as fp:
+            fp.write(b"x"*24000)
+        return original(path, **kwargs)
+    monkeypatch.setattr(manifest,"_regular_snapshot",grow)
+    reader = CentralQualityReader(audit,max_stream_bytes=cap)
+    assert reader.read() == {"status":"capacity_exceeded","counts":None,"incidents":None}

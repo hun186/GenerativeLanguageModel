@@ -466,7 +466,7 @@ class QualityTailReader:
         if max_line_bytes is not None and (
                 type(max_line_bytes) is not int or max_line_bytes < 1):
             raise ValueError("invalid quality JSONL line budget")
-        if strict_file_bytes is not None and (type(strict_file_bytes) is not int or strict_file_bytes < 1):
+        if strict_file_bytes is not None and (type(strict_file_bytes) is not int or strict_file_bytes < 0):
             raise ValueError("invalid strict quality file budget")
         self._strict_file_bytes = strict_file_bytes
         self._max_line_bytes = max_line_bytes

@@ -190,3 +190,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04D4B group transient unreported between aggregate/attach; stale/terminal/lost hidden; old daemon rejects, no restart; physical/resource UAT pending.
 - known_issues.md-20261202-central04d5a.md (95b94a5993deba3bf7a2bc007bc795c6b09c655e); previous archive indexes retained.
 - 04D5A strict quality reader uses archive verification and append-only assumptions, not full tamper-proof live history; capacity/incomplete/unsealed/corrupt/IO hide counts. Resource/physical UAT pending.
+- #416 P2 fixes bound sealed archive hashing/replay and reconcile late active creation before publication; fresh CI pending.

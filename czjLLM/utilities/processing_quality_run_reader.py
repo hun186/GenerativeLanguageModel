@@ -147,21 +147,33 @@ class QualityRunTailReader:
                  archive_identity: tuple, ledger_identity: tuple | None) -> None:
         # Only replace previous metrics after *all* shard reads have succeeded;
         # an inconsistent sealed ledger must not be displayed as valid zeros.
-        integrity = verify_quality_manifest(active, archives)
+        archived_bytes = sum(identity[2] for _, identity in archive_identity if identity is not None)
+        if self._strict_stream_bytes is not None and archived_bytes > self._strict_stream_bytes:
+            raise QualityCapacityExceeded("quality archive byte budget exceeded")
+        def verify():
+            if self._strict_stream_bytes is None:
+                return verify_quality_manifest(active, archives)
+            return verify_quality_manifest(active, archives, max_bytes=archived_bytes)
+        integrity = verify()
         acc = self._new_accumulator()
         corrupt = 0
-        for shard in archives:
+        for shard, (_, identity) in zip(archives, archive_identity):
+            if self._strict_stream_bytes is not None and identity is None:
+                raise ValueError("quality archive disappeared")
             reader = QualityTailReader(
                 str(shard), accumulator=acc, max_line_bytes=self._max_line_bytes,
-                strict_file_bytes=self._strict_stream_bytes,
+                strict_file_bytes=identity[2] if self._strict_stream_bytes is not None else None,
             )
             reader.poll()
+            if self._strict_stream_bytes is not None and (_file_identity(shard) != identity or reader._file_identity != identity[:2]):
+                raise ValueError("quality archive changed during replay")
             if reader.offset != shard.stat().st_size:
                 raise ValueError("incomplete archived quality shard")
             corrupt += reader.skipped_corrupt_lines
         live = QualityTailReader(
             str(active), accumulator=acc, max_line_bytes=self._max_line_bytes,
-            strict_file_bytes=self._strict_stream_bytes,
+            strict_file_bytes=(self._strict_stream_bytes - archived_bytes
+                               if self._strict_stream_bytes is not None else None),
         )
         if _file_identity(active) is not None:
             live.poll()
@@ -169,7 +181,7 @@ class QualityRunTailReader:
                 != archive_identity or
                 _file_identity(manifest_path(active)) != ledger_identity):
             raise ValueError("quality archive generation changed while reading")
-        if verify_quality_manifest(active, archives) != integrity:
+        if verify() != integrity:
             raise ValueError("quality archive integrity changed while reading")
         self._active_reader = live
         self._accumulator = acc
@@ -275,16 +287,31 @@ class QualityRunTailReader:
             raise
         self._capacity_generation = None
         incomplete = False
-        if active_identity is not None and self._active_reader is not None:
+        if self._strict_stream_bytes is not None:
+            current = _file_identity(active)
+            reader = self._active_reader
+            if current is None:
+                if active_identity is not None or (reader is not None and reader._file_identity is not None):
+                    raise ValueError("quality active disappeared during polling")
+            else:
+                archived_bytes = sum(identity[2] for _, identity in archive_identity if identity is not None)
+                if archived_bytes + current[2] > self._strict_stream_bytes:
+                    self._observed_archive_count = len(archive_identity)
+                    self._observed_active_identity = current
+                    raise QualityCapacityExceeded("quality stream byte budget exceeded")
+                if (reader is None or reader._file_identity != current[:2]
+                        or (active_identity is not None and active_identity[:2] != current[:2])
+                        or current[2] < reader.offset):
+                    raise ValueError("quality active generation changed during polling")
+                incomplete = current[2] > reader.offset
+                active_identity = current
+            if (tuple((p.name, _file_identity(p)) for p in quality_stream_segments(active)) != archive_identity
+                    or _file_identity(manifest_path(active)) != ledger_identity):
+                raise ValueError("quality archive generation changed during polling")
+        elif active_identity is not None and self._active_reader is not None:
             current = _file_identity(active)
             if current is None or current[:2] != active_identity[:2]:
                 raise ValueError("quality active generation changed during polling")
-            if self._strict_stream_bytes is not None:
-                archived_bytes = sum(identity[2] for _, identity in archive_identity if identity is not None)
-                if archived_bytes + current[2] > self._strict_stream_bytes:
-                    raise QualityCapacityExceeded("quality stream byte budget exceeded")
-                if current[2] < self._active_reader.offset:
-                    raise ValueError("quality active shrank during polling")
             incomplete = current[2] > self._active_reader.offset
         result = self._status_snapshot(active_incomplete=incomplete)
         # Commit observed history only for a successful read or a definite
