@@ -114,11 +114,30 @@ def test_refuse_unsafe_ancestors_or_partial_identity(tmp_path):
 def test_pki_rejects_self_trusted_non_ca_and_corrupt_private_components(tmp_path):
     identity=pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")
     saved=_bytes(identity.directory)
-    for dest,source in (("ca.pem","server.pem"),("ca.key","server.key")):
-        (identity.directory/dest).write_bytes(saved[source])
+    # A genuine self-signed non-CA leaf, not a leaf signed by another CA.
+    # This is trusted explicitly by the old verification calls.
+    fixture=tmp_path/"non-ca"
+    fixture.mkdir(mode=0o700)
+    pki._openssl(shutil.which("openssl"),fixture,"req","-x509","-newkey","rsa:2048",
+                 "-nodes","-sha256","-days","2","-subj","/CN=Self Signed Leaf",
+                 "-keyout","leaf.key","-out","leaf.pem",
+                 "-addext","basicConstraints=critical,CA:FALSE",
+                 "-addext","keyUsage=critical,digitalSignature,keyEncipherment",
+                 "-addext","extendedKeyUsage=serverAuth",
+                 "-addext","subjectAltName=IP:127.0.0.1")
+    for name in ("ca","server"):
+        for suffix in ("pem","key"):
+            (identity.directory/(name+"."+suffix)).write_bytes((fixture/("leaf."+suffix)).read_bytes())
+    rejected=_bytes(identity.directory)
+    # Demonstrate the pre-fix trust-anchor verification alone accepts it.
+    pki._openssl(shutil.which("openssl"),identity.directory,"verify","-x509_strict",
+                 "-check_ss_sig","-trusted","ca.pem","ca.pem")
+    pki._openssl(shutil.which("openssl"),identity.directory,"verify","-x509_strict",
+                 "-check_ss_sig","-purpose","sslserver","-verify_ip","127.0.0.1",
+                 "-trusted","ca.pem","server.pem")
     with pytest.raises(pki.PKIUnavailable):
         pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")
-    assert identity.ca.read_bytes()==saved["server.pem"]
+    assert _bytes(identity.directory)==rejected
     for name,content in saved.items():
         (identity.directory/name).write_bytes(content)
     assert pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")==identity
