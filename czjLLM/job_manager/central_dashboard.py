@@ -4,6 +4,7 @@ import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import secrets
+import re
 import socket
 import threading
 import sys
@@ -130,7 +131,8 @@ class _Handler(BaseHTTPRequestHandler):
                   "/dashboard.js": (JS, "text/javascript; charset=utf-8")}
         if self.path in assets:
             return self._send(200, *assets[self.path])
-        if self.path != "/api/runs":
+        detail = re.fullmatch(r"/api/runs/([0-9a-f]{32})", self.path)
+        if self.path != "/api/runs" and detail is None:
             return self._send(404, "not found")
         supplied = self.headers.get_all("Authorization")
         expected = "Bearer " + self.server.access
@@ -141,6 +143,11 @@ class _Handler(BaseHTTPRequestHandler):
         snap = self.server.snapshot()
         if snap is None:
             return self._send(503, '{"status":"unavailable"}', "application/json")
+        if detail is not None:
+            row = next((r for r in snap["runs"] if r["run_id"] == detail.group(1)), None)
+            if row is None:
+                return self._send(404, '{"status":"not_observed"}', "application/json")
+            snap = {"schema": 1, "scope": snap["scope"], "run": row}
         return self._send(200, json.dumps(snap, ensure_ascii=True, allow_nan=False,
                                          separators=(",", ":")), "application/json")
 

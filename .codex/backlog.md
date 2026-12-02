@@ -184,3 +184,4 @@
 - [ ] CENTRAL-04A local snapshot IPC gates; CENTRAL-04B loopback Dashboard, 04C/D per-run readers and diagnostics, 05 TLS/auth, 06 history remain open.
 - [ ] 04B1 dashboard CI/browser UAT; 04B2 daemon listener lifecycle, 04C/D readers, 05 TLS/auth, 06 history pending.
 - [ ] 04B2 CI/browser/scheduler UAT; 04C/D per-run diagnostics, 05 TLS/auth, 06 history, #399 integration.
+- [ ] 04C1 CI/browser UAT; 04D actual per-run Worker/Audit/Quality transport and isolation.
