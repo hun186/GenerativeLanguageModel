@@ -803,3 +803,88 @@ def test_central_snapshot_actual_service_read_does_not_start_or_keep_alive():
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=5)
+
+def test_central_dashboard_actual_http_service_and_security():
+    import http.client
+    import json
+    import subprocess
+    import sys
+    import tempfile
+    import threading
+    import time
+    from pathlib import Path
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import probe_service, publish_service
+    if sys.platform != "linux":
+        pytest.skip("Linux local service")
+    with tempfile.TemporaryDirectory(prefix="glm-dash-") as root:
+        runtime = Path(root) / "run"
+        with DashboardServer(runtime, 0) as dashboard:
+            assert dashboard.server_address[0] == "127.0.0.1"
+            auth = {"Authorization": "Bearer " + dashboard.access}
+            thread = threading.Thread(target=dashboard.serve_forever, daemon=True)
+            thread.start()
+            service = None
+            def request(path="/api/runs", headers=None, method="GET"):
+                conn = http.client.HTTPConnection("127.0.0.1", dashboard.server_port, timeout=4)
+                try:
+                    conn.request(method, path, headers=headers or {})
+                    reply = conn.getresponse()
+                    return reply.status, dict(reply.getheaders()), reply.read()
+                finally:
+                    conn.close()
+            try:
+                assert request()[0] == 401
+                assert request(headers={"Authorization": "Bearer invalid"})[0] == 401
+                assert request(headers={**auth, "Host": "untrusted.invalid"})[0] == 403
+                assert request(headers={**auth, "Origin": "http://untrusted.invalid"})[0] == 403
+                assert request(headers={**auth, "Sec-Fetch-Site": "cross-site"})[0] == 403
+                assert request(headers=auth, method="POST")[0] == 405
+                assert request("/api/runs?path=/etc/passwd", auth)[0] == 404
+                status, headers, body = request("/", {})
+                assert status == 200 and b"GLM Central Monitor" in body
+                assert dashboard.access.encode() not in body
+                assert headers["Cache-Control"] == "no-store"
+                assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+                assert request("/dashboard.js")[0] == 200
+                assert request("/dashboard.css")[0] == 200
+                status, _, body = request(headers=auth)
+                assert status == 503 and json.loads(body) == {"status": "unavailable"}
+                assert not runtime.exists()
+                service = subprocess.Popen(
+                    [sys.executable, "-m", "czjLLM.job_manager.central_service",
+                     str(runtime), "--idle-timeout", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                deadline = time.monotonic() + 10
+                while not probe_service(runtime):
+                    assert service.poll() is None and time.monotonic() < deadline
+                    time.sleep(0.05)
+                gen = "b"*32
+                for i, state in enumerate(("running", "interrupted")):
+                    assert publish_service(runtime, format(i, "032x"), gen,
+                        RunObservation(1, 20, 8, 7, state), register=True) == "accepted"
+                deadline = time.monotonic() + 5
+                while True:
+                    status, _, body = request(headers=auth)
+                    if status == 200:
+                        data = json.loads(body)
+                        if len(data["runs"]) == 2:
+                            break
+                    assert time.monotonic() < deadline
+                    time.sleep(0.05)
+                assert data["counts"]["running"] == data["counts"]["interrupted"] == 1
+                assert all(row["completed"] == 7 for row in data["runs"])
+                assert gen.encode() not in body and dashboard.access.encode() not in body
+                service.terminate()
+                service.wait(timeout=5)
+                deadline = time.monotonic() + 5
+                while request(headers=auth)[0] != 503:
+                    assert time.monotonic() < deadline
+                    time.sleep(0.05)
+            finally:
+                if service is not None and service.poll() is None:
+                    service.terminate()
+                    service.wait(timeout=5)
+                dashboard.shutdown()
+                thread.join(timeout=3)
+            assert not thread.is_alive()
