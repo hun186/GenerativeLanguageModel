@@ -3,6 +3,7 @@ import argparse
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import os
 import secrets
 import re
 import socket
@@ -11,6 +12,7 @@ import sys
 import time
 
 from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
+from czjLLM.job_manager.web_monitor_tls import MonitorTLS, tls_from_environ
 
 
 class DashboardServer(HTTPServer):
@@ -18,9 +20,14 @@ class DashboardServer(HTTPServer):
     request_queue_size = 8
 
     def __init__(self, runtime_dir, port, *, snapshot_provider=None, diagnostic_provider=None,
-                 comparison_provider=None, quality_provider=None, worker_activity_provider=None):
+                 comparison_provider=None, quality_provider=None, worker_activity_provider=None,
+                 tls=None):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
-            raise ValueError("Linux loopback dashboard only")
+            raise ValueError("Linux dashboard only")
+        if tls is not None and type(tls) is not MonitorTLS:
+            raise ValueError("invalid TLS configuration")
+        self._tls_context = tls.context() if tls is not None else None
+        self._bind_host = tls.host if tls is not None else "127.0.0.1"
         self.runtime_dir = runtime_dir
         self.snapshot_provider = snapshot_provider
         self.diagnostic_provider = diagnostic_provider
@@ -34,11 +41,20 @@ class DashboardServer(HTTPServer):
         self.access = secrets.token_urlsafe(32)
         self._cached_at = None
         self._cached = None
-        super().__init__(("127.0.0.1", port), _Handler)
+        super().__init__((self._bind_host, port), _Handler)
 
     @property
     def origin(self):
-        return "http://127.0.0.1:" + str(self.server_port)
+        scheme = "https" if self._tls_context is not None else "http"
+        authority = self._bind_host if scheme == "https" and self.server_port == 443 else self._bind_host + ":" + str(self.server_port)
+        return scheme + "://" + authority
+
+    @property
+    def authorities(self):
+        values = [self._bind_host + ":" + str(self.server_port)]
+        if self._tls_context is not None and self.server_port == 443:
+            values.append(self._bind_host)
+        return tuple(values)
 
     @property
     def operator_url(self):
@@ -47,12 +63,28 @@ class DashboardServer(HTTPServer):
     def get_request(self):
         conn, addr = super().get_request()
         conn.settimeout(1)
-        with self._active_lock:
-            if self._stop.is_set():
-                conn.close()
-                raise OSError("dashboard stopping")
-            self._active = conn
-        return conn, addr
+        # Track the actual TLS socket before bounded handshake.
+        try:
+            with self._active_lock:
+                if self._stop.is_set():
+                    raise OSError("dashboard stopping")
+                if self._tls_context is not None:
+                    conn = self._tls_context.wrap_socket(conn, server_side=True,
+                                                        do_handshake_on_connect=False)
+                self._active = conn
+            if self._tls_context is not None:
+                conn.do_handshake()
+            return conn, addr
+        except (OSError, ValueError):
+            conn.close()
+            with self._active_lock:
+                if self._active is conn:
+                    self._active = None
+            raise OSError("dashboard connection unavailable") from None
+
+    def handle_error(self, request, client_address):
+        # Do not log traceback or peer address.
+        pass
 
     def shutdown_request(self, request):
         try:
@@ -145,9 +177,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _local_headers(self):
-        host = "127.0.0.1:" + str(self.server.server_port)
-        return (self.headers.get_all("Host") == [host]
-                and self.headers.get_all("Origin") in (None, [self.server.origin])
+        hosts = self.server.authorities
+        scheme = "https" if self.server._tls_context is not None else "http"
+        origins = tuple([scheme + "://" + host] for host in hosts)
+        return (self.headers.get_all("Host") in tuple([host] for host in hosts)
+                and self.headers.get_all("Origin") in (None, *origins)
                 and self.headers.get_all("Sec-Fetch-Site") in (None, ["same-origin"], ["none"])
                 and self.headers.get_all("Transfer-Encoding") is None
                 and self.headers.get_all("Content-Length") in (None, ["0"]))
@@ -208,9 +242,12 @@ def main():
     parser.add_argument("runtime_dir")
     parser.add_argument("--port", type=int, default=9010)
     parser.add_argument("--link", action="store_true", help="retrieve existing managed link only")
+    parser.add_argument("--mtls", action="store_true", help="explicit standalone private-interface mTLS")
     args = parser.parse_args()
     if not sys.stdout.isatty():
         parser.error("interactive terminal required for private access link")
+    if args.link and args.mtls:
+        parser.error("--link and --mtls are mutually exclusive")
     if args.link:
         from czjLLM.job_manager.central_service import query_dashboard_link
         link = query_dashboard_link(args.runtime_dir)
@@ -220,14 +257,17 @@ def main():
         print("Private local access URL (do not share):", link, flush=True)
         return 0
     try:
-        with DashboardServer(args.runtime_dir, args.port) as server:
+        tls = tls_from_environ(os.environ)
+        if args.mtls != (tls is not None):
+            raise ValueError("explicit mTLS mode and configuration must agree")
+        with DashboardServer(args.runtime_dir, args.port, tls=tls) as server:
             print("Private local access URL (do not share):", server.operator_url, flush=True)
             try:
                 server.serve_forever(poll_interval=0.2)
             except KeyboardInterrupt:
                 pass
     except (OSError, ValueError):
-        print("Local dashboard unavailable", file=sys.stderr)
+        print("Dashboard unavailable", file=sys.stderr)
         return 3
     return 0
 

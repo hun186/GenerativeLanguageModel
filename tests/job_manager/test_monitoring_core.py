@@ -1981,3 +1981,100 @@ def test_central_worker_registry_exact_coverage_and_expiry():
     assert reg.worker_activity_snapshot(run)["status"]=="lost_contact"
     assert reg.publish(run,gen,RunObservation(2,10,5,4,"interrupted"))=="accepted"
     assert reg.worker_activity_snapshot(run)["status"]=="terminal"
+
+def test_central_mtls_config_does_not_enable_managed_plaintext(monkeypatch):
+    import sys
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.web_monitor_tls import tls_from_environ
+    if sys.platform != "linux":
+        pytest.skip("Linux central runtime")
+    monkeypatch.setenv("GLM_UI_MODE","central")
+    monkeypatch.setenv("GLM_WEB_HOST","127.0.0.1")
+    monkeypatch.setenv("GLM_WEB_PORT","9010")
+    monkeypatch.setenv("GLM_WEB_REMOTE","mtls")
+    assert CentralRuntimeMonitor.from_environment().dashboard_port is None
+    monkeypatch.setenv("GLM_WEB_REMOTE","unknown")
+    assert CentralRuntimeMonitor.from_environment().dashboard_port is None
+    monkeypatch.setenv("GLM_WEB_REMOTE","off")
+    assert CentralRuntimeMonitor.from_environment().dashboard_port == 9010
+    assert tls_from_environ({}) is None
+    for host in ("0.0.0.0","8.8.8.8","::","localhost"):
+        with pytest.raises(ValueError):
+            tls_from_environ({"GLM_WEB_REMOTE":"mtls","GLM_WEB_HOST":host})
+
+
+def test_central_standalone_real_mtls_and_bearer(tmp_path):
+    import http.client
+    import json
+    import shutil
+    import ssl
+    import subprocess
+    import sys
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+    from czjLLM.job_manager.web_monitor_tls import MonitorTLS
+    if sys.platform != "linux":
+        pytest.skip("Linux POSIX key ownership gate")
+    openssl=shutil.which("openssl")
+    if not openssl:
+        pytest.skip("openssl CLI required for disposable test PKI")
+    def run(*args):
+        subprocess.run([openssl,*args],cwd=tmp_path,check=True,timeout=30,
+                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    run("req","-x509","-newkey","rsa:2048","-nodes","-days","2",
+        "-subj","/CN=Test Operator CA","-keyout","ca.key","-out","ca.pem",
+        "-addext","basicConstraints=critical,CA:TRUE",
+        "-addext","keyUsage=critical,keyCertSign,cRLSign")
+    for name,extension in (("server","subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth"),
+                           ("client","extendedKeyUsage=clientAuth")):
+        run("req","-newkey","rsa:2048","-nodes","-subj","/CN="+name,
+            "-keyout",name+".key","-out",name+".csr")
+        (tmp_path/(name+".ext")).write_text(extension+"\n",encoding="ascii")
+        run("x509","-req","-in",name+".csr","-CA","ca.pem","-CAkey","ca.key",
+            "-CAcreateserial","-days","2","-out",name+".pem","-extfile",name+".ext")
+    key=tmp_path/"server.key"
+    tls=MonitorTLS("127.0.0.1",str(tmp_path/"server.pem"),str(key),str(tmp_path/"ca.pem"))
+    key.chmod(0o644)
+    with pytest.raises(ValueError):
+        DashboardServer(tmp_path,0,tls=tls)
+    key.chmod(0o600)
+    registry=RunRegistry()
+    rid,gen="1"*32,"2"*32
+    assert registry.publish(rid,gen,RunObservation(1,10,4,3),register=True)=="accepted"
+    with DashboardServer(tmp_path,0,tls=tls,snapshot_provider=registry.snapshot) as dashboard:
+        dashboard.start_managed()
+        context=ssl.create_default_context(cafile=str(tmp_path/"ca.pem"))
+        context.verify_flags |= ssl.VERIFY_X509_STRICT
+        def request(context,auth=True,method="GET",path="/api/runs",headers=None):
+            conn=http.client.HTTPSConnection("127.0.0.1",dashboard.server_port,context=context,timeout=3)
+            try:
+                hdr={"Authorization":"Bearer "+dashboard.access} if auth else {}
+                hdr.update(headers or {})
+                conn.request(method,path,headers=hdr)
+                response=conn.getresponse()
+                return response.status,response.read()
+            finally:
+                conn.close()
+        try:
+            assert dashboard.operator_url.startswith("https://127.0.0.1:")
+            with pytest.raises((OSError,http.client.HTTPException)):
+                request(context)
+            context.load_cert_chain(str(tmp_path/"client.pem"),str(tmp_path/"client.key"))
+            assert request(context,False)[0]==401
+            status,body=request(context)
+            assert status==200 and json.loads(body)["runs"][0]["completed"]==3
+            assert gen.encode() not in body
+            assert request(context,path="/")[0]==200
+            assert request(context,method="POST")[0]==405
+            assert request(context,headers={"Host":"other.example"})[0]==403
+            assert request(context,headers={"Origin":"https://other.example"})[0]==403
+            plain=http.client.HTTPConnection("127.0.0.1",dashboard.server_port,timeout=3)
+            try:
+                with pytest.raises((OSError,http.client.HTTPException)):
+                    plain.request("GET","/api/runs")
+                    plain.getresponse()
+            finally:
+                plain.close()
+            assert request(context)[0]==200
+        finally:
+            dashboard.close_managed()
