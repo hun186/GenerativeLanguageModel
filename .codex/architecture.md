@@ -180,3 +180,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-01: pure in-memory locked RunRegistry; full per-run snapshots keyed by run ID and generation, monotonic sequence/counters, explicit terminal state, lost-contact hold. On-demand independent daemon planned; no IPC or runtime integration yet.
 
 - CENTRAL-02A Linux singleton lease uses owner-only runtime directory, persistent private lock inode and nonblocking flock. Independent daemon must acquire itself and hold through listener cleanup; no PID authority.
+
+- CENTRAL-02B1 detached Python process in own session acquires singleton; private same-UID Unix SOCK_SEQPACKET readiness socket only. Parent exit independence tested; no HTTP, Run registration or runtime entry integration.

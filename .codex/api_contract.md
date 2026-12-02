@@ -163,6 +163,7 @@ Accepted through #239; historical chronology is archived.
 - WEB-05D1 `audit.comparison`: max32 anonymous model/endpoint/context/source groups, separate unidentified/omitted rows; group calls/failures, latency, throughput, TTFT/cache coverage. No raw labels or GPU inference; heuristics nonadditive.
 - CENTRAL-01 RunRegistry.publish(run_id,generation,RunObservation,register=False): 32-hex IDs, nonnegative bounded ints, sequence increases, generation immutable, scheduled/completed nonregressing, terminal immutable. Lost contact at 20s is nonterminal; duplicates do not refresh. Idle 7200s (0 disables), advisory only; max256 entries, no eviction. Snapshot excludes generation.
 - CENTRAL-02A SingletonLease.try_acquire(absolute private dir): lease or None (contention); SingletonUnavailable for unsafe paths/platform. close releases descriptor, never unlinks lock; trusted ancestors.
-- Prior exact: `api_contract.md-20261130-central02a.md` (`d7272a97f23b5661902ed418b6374b3f8ed56d9d`).
+- CENTRAL-02B1 readiness-only protocol: ping → GLM-CENTRAL-READY-1; same UID, short bounded wait, fixed launcher command, owner socket cleanup under lease. Candidate fixed lifetime, not Run idle semantics.
+- Prior exact: `api_contract.md-20261130-central02b1.md` (`9157c9bc0eaafca2c043abd897e03f85548b95b6`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
-- Pre-index fix: api_contract.md-20261202-pr398-pre-index-fix.md (9157c9bc0eaafca2c043abd897e03f85548b95b6).
+- Pre-index fix: api_contract.md-20261202-pr400-pre-index-fix.md (de47ca453a6e5d43517d537a00b538023c52746e).

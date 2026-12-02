@@ -203,3 +203,48 @@ def test_central_singleton_simultaneous_contenders(tmp_path):
     finally:
         for lease in acquired:
             lease.close()
+
+
+def test_central_detached_candidate_survives_launcher_exit(tmp_path):
+    import sys
+    import subprocess
+    import time
+    from czjLLM.job_manager.central_daemon_candidate import probe_ready, SOCKET_NAME
+    if sys.platform != "linux":
+        pytest.skip("Linux private Unix socket and flock")
+    # Short path: AF_UNIX has a platform limit, pytest paths can be long.
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix="glm-central-") as root:
+        runtime = Path(root) / "run"
+        script = ("import sys; from czjLLM.job_manager.central_daemon_candidate "
+                  "import ensure_candidate; "
+                  "raise SystemExit(0 if ensure_candidate(sys.argv[1],idle_timeout=3) else 1)")
+        result = subprocess.run([sys.executable, "-c", script, str(runtime)], timeout=12)
+        assert result.returncode == 0
+        assert probe_ready(runtime)
+        inode = (runtime / SOCKET_NAME).stat().st_ino
+        second = subprocess.run([sys.executable, "-c", script, str(runtime)], timeout=12)
+        assert second.returncode == 0
+        assert (runtime / SOCKET_NAME).stat().st_ino == inode
+        deadline = time.monotonic() + 8
+        while (runtime / SOCKET_NAME).exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not (runtime / SOCKET_NAME).exists()
+        assert not probe_ready(runtime)
+
+
+def test_central_candidate_does_not_replace_unrelated_file(tmp_path):
+    import sys
+    from czjLLM.job_manager.central_daemon_candidate import run_candidate, SOCKET_NAME
+    if sys.platform != "linux":
+        pytest.skip("Linux private Unix socket")
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix="glm-central-") as root:
+        runtime = Path(root) / "run"
+        runtime.mkdir(mode=0o700)
+        path = runtime / SOCKET_NAME
+        path.write_text("keep", encoding="ascii")
+        assert run_candidate(runtime, idle_timeout=1) == 3
+        assert path.read_text(encoding="ascii") == "keep"
