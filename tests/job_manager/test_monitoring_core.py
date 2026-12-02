@@ -1602,3 +1602,126 @@ def test_central_comparison_actual_service_and_http(tmp_path):
         finally:
             reporter.finish("interrupted")
             reporter.close()
+
+def test_central_quality_reader_real_events_and_units(tmp_path):
+    from czjLLM.job_manager.central_quality_reader import CentralQualityReader, validate_public
+    from czjLLM.utilities.processing_quality import emit_quality_event, quality_event_path
+    audit = str(tmp_path / "llm_call_audit_20261202-quality.csv")
+    reader = CentralQualityReader(audit)
+    assert reader.read() == {"status":"not_initialized","counts":None,"incidents":None}
+    def emit(event, code, scope, **extra):
+        return emit_quality_event(audit, run_id="PRIVATE_RUN", event=event, code=code,
+                                  scope=scope, outcome="observed", **extra)
+    emit("slice_json_validation","JSON_SYNTAX_INVALID","slice",slice_id="PRIVATE_SLICE")
+    emit("slice_json_repair","JSON_REPAIR_SUCCEEDED","slice",slice_id="PRIVATE_SLICE")
+    emit("document_schema_rejected","SCHEMA_OTHER","document",document_id="PRIVATE_DOC")
+    emit("document_writeback_confirmed","WRITEBACK_CONFIRMED","document",document_id="PRIVATE_DOC")
+    emit("worker_phase_failure","WORKER_LLM_TIMEOUT_EXCEPTION","run")
+    emit("queue_recovery","VERIFIED_EXISTING_TODO","run")
+    emit("queue_recovery","OPERATOR_ACTION_REQUIRED","run")
+    view = reader.read()
+    validate_public(view)
+    assert view["status"] == "observed"
+    counts = view["counts"]
+    assert counts["events"] == 7 and counts["slice_initial_invalid"] == 1
+    assert counts["repair_succeeded"] == 1 and counts["documents_schema_pending"] == 0
+    assert counts["documents_decided"] == counts["documents_writeback_confirmed"] == 1
+    assert counts["queue_recovered_events"] == counts["queue_operator_required_events"] == 1
+    assert view["incidents"]["WORKER_LLM_TIMEOUT_EXCEPTION"] == 1
+    assert "PRIVATE" not in str(view)
+    path = quality_event_path(audit)
+    record = path.read_bytes().splitlines(keepends=True)[0]
+    with path.open("ab") as fp:
+        fp.write(record)
+    assert reader.read() == view
+    with path.open("ab") as fp:
+        fp.write(b'{"partial":')
+    assert reader.read() == {"status":"incomplete_tail","counts":None,"incidents":None}
+    with path.open("ab") as fp:
+        fp.write(b'true}\n')
+    assert reader.read() == {"status":"degraded_corrupt_lines","counts":None,"incidents":None}
+
+
+def test_central_quality_reader_capacity_and_strict_io(tmp_path, monkeypatch):
+    from czjLLM.job_manager.central_quality_reader import CentralQualityReader
+    from czjLLM.utilities.processing_quality import emit_quality_event, quality_event_path, QualityTailReader
+    audit = str(tmp_path / "llm_call_audit_20261202-bounded.csv")
+    emit_quality_event(audit,event="worker_phase_failure",code="WORKER_RESPONSE_EXCEPTION",
+                       scope="run",outcome="observed")
+    path = quality_event_path(audit)
+    reader = CentralQualityReader(audit,max_stream_bytes=1)
+    assert reader.read()["status"] == "capacity_exceeded"
+    reader = CentralQualityReader(audit)
+    assert reader.read()["counts"]["events"] == 1
+    def denied(_):
+        raise OSError("private path")
+    monkeypatch.setattr(QualityTailReader,"_open",denied)
+    assert reader.read() == {"status":"unverified","counts":None,"incidents":None}
+    # Legacy reader retains prior behavior on I/O errors.
+    legacy = QualityTailReader(str(path))
+    assert legacy.poll()[1]["events"] == 0
+
+
+def test_central_quality_archive_and_run_isolation(tmp_path):
+    from czjLLM.job_manager.central_quality_reader import CentralQualityReader
+    from czjLLM.utilities.processing_quality import emit_quality_event, quality_event_path
+    from czjLLM.utilities.processing_quality_rotation import rotate_quality_event_stream
+    from czjLLM.utilities.processing_quality_manifest import initialize_quality_manifest
+    a = str(tmp_path / "llm_call_audit_20261202-a.csv")
+    b = str(tmp_path / "llm_call_audit_20261202-b.csv")
+    for path in (a,b):
+        emit_quality_event(path,event="queue_recovery",code="OPERATOR_ACTION_REQUIRED",scope="run",outcome="observed")
+    reader = CentralQualityReader(a)
+    assert reader.read()["counts"]["events"] == 1
+    rotate_quality_event_stream(a)
+    assert reader.read()["status"] == "unsealed_legacy"
+    # Use the existing manifest API's explicit trust-on-first-use contract.
+    # Sealed-history acceptance is exercised by existing GUI continuity tests.
+    assert CentralQualityReader(b).read()["counts"]["events"] == 1
+    emit_quality_event(b,event="worker_phase_failure",code="WORKER_RESPONSE_EXCEPTION",scope="run",outcome="observed")
+    assert CentralQualityReader(b).read()["counts"]["events"] == 2
+    assert reader.read()["counts"] is None
+
+def test_central_quality_first_create_during_rebuild_then_append(tmp_path, monkeypatch):
+    from czjLLM.job_manager.central_quality_reader import CentralQualityReader
+    from czjLLM.utilities.processing_quality import emit_quality_event, quality_event_path, QualityTailReader
+    from czjLLM.utilities.processing_quality_run_reader import QualityRunTailReader
+    audit = str(tmp_path / "llm_call_audit_20261202-create-race.csv")
+    def emit():
+        emit_quality_event(audit,event="queue_recovery",code="OPERATOR_ACTION_REQUIRED",scope="run",outcome="observed")
+    reader = CentralQualityReader(audit,max_stream_bytes=300)
+    original = QualityRunTailReader._rebuild
+    def rebuild(self,*args):
+        emit()
+        return original(self,*args)
+    poll = QualityTailReader.poll
+    def append(self):
+        value = poll(self)
+        emit()
+        return value
+    monkeypatch.setattr(QualityRunTailReader,"_rebuild",rebuild)
+    monkeypatch.setattr(QualityTailReader,"poll",append)
+    assert reader.read() == {"status":"capacity_exceeded","counts":None,"incidents":None}
+    assert quality_event_path(audit).stat().st_size > 300
+
+
+def test_central_quality_archive_hash_growth_rejected_before_read(tmp_path, monkeypatch):
+    from czjLLM.job_manager.central_quality_reader import CentralQualityReader
+    from czjLLM.utilities.processing_quality import emit_quality_event, quality_event_path
+    from czjLLM.utilities.processing_quality_rotation import rotate_quality_event_stream, quality_stream_segments
+    from czjLLM.utilities import processing_quality_manifest as manifest
+    audit = str(tmp_path / "llm_call_audit_20261202-hash-race.csv")
+    emit_quality_event(audit,event="queue_recovery",code="OPERATOR_ACTION_REQUIRED",scope="run",outcome="observed")
+    active = quality_event_path(audit)
+    rotate_quality_event_stream(audit)
+    manifest.initialize_quality_manifest(audit)
+    shard = quality_stream_segments(active)[0]
+    cap = shard.stat().st_size
+    original = manifest._regular_snapshot
+    def grow(path, **kwargs):
+        with path.open("ab") as fp:
+            fp.write(b"x"*24000)
+        return original(path, **kwargs)
+    monkeypatch.setattr(manifest,"_regular_snapshot",grow)
+    reader = CentralQualityReader(audit,max_stream_bytes=cap)
+    assert reader.read() == {"status":"capacity_exceeded","counts":None,"incidents":None}
