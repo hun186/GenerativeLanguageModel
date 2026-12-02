@@ -151,4 +151,7 @@
 
 - #400/#401/#402 accepted main 9bdf665; #403 contract P2 fixed a8ff1fc, fresh gates pending. CENTRAL-03A2 source adds opt-in actual SQL/Table/ES runtime reporter, background IPC and classified normal terminal observation. Real two-reporter service regression added; CI/physical UAT pending.
 - #403 accepted 84ca214; #404 initial hosted E2E failed old inspect.getsource target in queue-no-clobber gate; actual coordinator ordering assertions retained and public delegation checked. Fresh gates pending.
+
+- CENTRAL-03B source: real SIGINT wrapper rethrows original KeyboardInterrupt; freezes first explicit terminal observation, preserves other Run. Tests include actual service and signal to a subprocess using controlled coordinator fixture, not live GLM/LLM. CI/review pending.
 - #404 second hosted run passed queue safety gate but failed analogous effective-model policy source inspection; retargeted ordering assertion to coordinator and verified public delegation; fresh gates pending.
+- #405 initial real SIGINT subprocess exceeded 20s startup deadline before readiness. Added phase diagnostics and bounded 90s startup window; registration and exit deadlines unchanged. Exact cause not yet proven. Fresh CI required.

@@ -387,6 +387,14 @@ def run_pipeline(ctx, pending_iter: Iterable[Tuple[Any, str]], is_sqlite: bool, 
         pass
     try:
         return _run_pipeline(ctx, pending_iter, is_sqlite, sink, central)
+    except KeyboardInterrupt:
+        if central is not None:
+            try:
+                central.finish("interrupted")
+            except (Exception, KeyboardInterrupt):
+                # Best effort only; preserve the original interruption.
+                pass
+        raise
     finally:
         if central is not None:
             try:

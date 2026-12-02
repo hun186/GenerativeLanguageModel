@@ -559,3 +559,147 @@ def test_central_runtime_reporter_opt_in_and_nonblocking_unavailable(monkeypatch
         reporter.close()
         reporter._thread.join(timeout=2)
     assert not reporter._thread.is_alive()
+
+
+def test_central_runtime_first_terminal_freezes_observed_counters(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+    from czjLLM.job_manager import central_runtime_monitor as module
+    entered, release = threading.Event(), threading.Event()
+    observed = []
+    def publish(*args, **kwargs):
+        obs = args[3]
+        observed.append(obs)
+        if obs.state == "running":
+            entered.set()
+            assert release.wait(5)
+        return "accepted"
+    monkeypatch.setattr(module, "publish_reconnecting", publish)
+    reporter = module.CentralRuntimeMonitor("/unused", interval=0.05)
+    sched, done = SimpleNamespace(total=20, n=8), SimpleNamespace(n=7)
+    try:
+        reporter.start(sched, done)
+        assert entered.wait(2)
+        sched.n, done.n = 9, 8
+        finished = threading.Thread(target=reporter.finish, args=("interrupted",))
+        finished.start()
+        assert reporter._wake.wait(1)
+        # Later worker activity must not become the interruption snapshot.
+        sched.n, done.n = 12, 11
+        release.set()
+        finished.join(timeout=3)
+        assert not finished.is_alive()
+        reporter.finish("completed")
+        assert [o.state for o in observed] == ["running", "interrupted"]
+        assert (observed[-1].total, observed[-1].scheduled, observed[-1].completed) == (20, 9, 8)
+        assert reporter.last_status == "accepted"
+    finally:
+        release.set()
+        reporter.close()
+
+
+def test_central_runtime_wrapper_preserves_original_keyboard_interrupt(monkeypatch):
+    from czjLLM.sql_mode.runtime import orchestrator
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    calls = []
+    class Reporter:
+        def finish(self, state):
+            calls.append(state)
+            raise RuntimeError("monitor unavailable")
+        def close(self):
+            calls.append("close")
+    monkeypatch.setattr(CentralRuntimeMonitor, "from_environment", lambda: Reporter())
+    def interrupted(*args):
+        raise KeyboardInterrupt("original")
+    monkeypatch.setattr(orchestrator, "_run_pipeline", interrupted)
+    with pytest.raises(KeyboardInterrupt, match="original"):
+        orchestrator.run_pipeline(object(), [], False)
+    assert calls == ["interrupted", "close"]
+
+
+def test_central_runtime_real_sigint_preserves_other_run():
+    import json
+    import signal
+    import subprocess
+    import sys
+    import tempfile
+    import time
+    import textwrap
+    from pathlib import Path
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_service import probe_service, publish_service, SOCKET_NAME
+    if sys.platform != "linux":
+        pytest.skip("Linux Unix service and SIGINT")
+    with tempfile.TemporaryDirectory(prefix="glm-int-") as root:
+        runtime = Path(root) / "run"
+        ready, result = Path(root) / "ready", Path(root) / "result"
+        phase = Path(root) / "phase"
+        service = subprocess.Popen(
+            [sys.executable, "-m", "czjLLM.job_manager.central_service", str(runtime),
+             "--idle-timeout", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        child = None
+        try:
+            deadline = time.monotonic() + 10
+            while not probe_service(runtime):
+                assert service.poll() is None and time.monotonic() < deadline
+                time.sleep(0.05)
+            inode = (runtime / SOCKET_NAME).stat().st_ino
+            other, gen = "1"*32, "2"*32
+            assert publish_service(runtime, other, gen, RunObservation(0, 20, 3, 1), register=True) == "accepted"
+            script = textwrap.dedent("""
+                import json, sys, time
+                from pathlib import Path
+                from types import SimpleNamespace
+                from dataclasses import asdict
+                Path(sys.argv[4]).write_text('importing', encoding='ascii')
+                from czjLLM.sql_mode.runtime import orchestrator
+                from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+                Path(sys.argv[4]).write_text('imported', encoding='ascii')
+                reporter = CentralRuntimeMonitor(sys.argv[1], interval=0.05)
+                CentralRuntimeMonitor.from_environment = staticmethod(lambda: reporter)
+                def work(ctx, pending, sqlite, sink, central):
+                    sched, done = SimpleNamespace(total=20128, n=80), SimpleNamespace(n=71)
+                    Path(sys.argv[4]).write_text('registering', encoding='ascii')
+                    central.start(sched, done)
+                    deadline = time.monotonic() + 10
+                    while central.last_status != "accepted":
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError("registration timeout")
+                        time.sleep(0.02)
+                    Path(sys.argv[2]).touch()
+                    while True:
+                        time.sleep(0.1)
+                orchestrator._run_pipeline = work
+                try:
+                    orchestrator.run_pipeline(object(), [], False)
+                except KeyboardInterrupt:
+                    Path(sys.argv[3]).write_text(json.dumps({
+                        "run": reporter.run_id, "generation": reporter.generation,
+                        "observation": asdict(reporter.last_observation),
+                        "status": reporter.last_status}), encoding="utf-8")
+                    raise SystemExit(130)
+            """)
+            child = subprocess.Popen([sys.executable, "-c", script, str(runtime), str(ready), str(result), str(phase)],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            deadline = time.monotonic() + 90
+            while not ready.exists():
+                stage = phase.read_text(encoding='ascii') if phase.exists() else 'starting'
+                assert child.poll() is None, f'child exited during {stage}: {child.returncode}'
+                assert time.monotonic() < deadline, f'child readiness timeout during {stage}'
+                time.sleep(0.05)
+            child.send_signal(signal.SIGINT)
+            assert child.wait(timeout=10) == 130
+            report = json.loads(result.read_text(encoding="utf-8"))
+            obs = RunObservation(**report["observation"])
+            assert report["status"] == "accepted"
+            assert (obs.total, obs.scheduled, obs.completed, obs.state) == (20128, 80, 71, "interrupted")
+            assert publish_service(runtime, report["run"], report["generation"], obs) == "duplicate"
+            assert publish_service(runtime, other, gen, RunObservation(1, 20, 4, 2)) == "accepted"
+            assert (runtime / SOCKET_NAME).stat().st_ino == inode
+        finally:
+            if child is not None and child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+            if service.poll() is None:
+                service.terminate()
+                service.wait(timeout=5)

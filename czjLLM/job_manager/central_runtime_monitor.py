@@ -23,6 +23,7 @@ class CentralRuntimeMonitor:
         self._stop = threading.Event()
         self._terminal = None
         self._thread = None
+        self._bars = None
         self.last_status = None
         self.last_observation = None
 
@@ -46,6 +47,7 @@ class CentralRuntimeMonitor:
     def start(self, scheduled_bar, completed_bar):
         if self._thread is not None:
             return
+        self._bars = (scheduled_bar, completed_bar)
         self._thread = threading.Thread(
             target=self._run, args=(scheduled_bar, completed_bar),
             name="glm-central-reporter", daemon=True)
@@ -55,16 +57,31 @@ class CentralRuntimeMonitor:
         previous = None
         sequence = 0
         while not self._stop.is_set():
-            state = self._terminal or "running"
+            terminal = self._terminal
+            state = terminal[0] if terminal is not None else "running"
             try:
-                # Same observed counters as the existing console. No disk
-                # scan, queue extrapolation, or inferred sink acknowledgement.
-                obs = RunObservation(sequence, scheduled_bar.total,
-                                     scheduled_bar.n, completed_bar.n, state)
+                # Terminal counters are frozen by the caller at the explicit
+                # transition. Never derive them from subsequent worker activity.
+                if terminal is None:
+                    counts = (scheduled_bar.total, scheduled_bar.n, completed_bar.n)
+                    if self._terminal is not None:
+                        continue
+                else:
+                    counts = terminal[1]
+                if counts is None:
+                    if previous is None:
+                        raise ValueError("no observed counters")
+                    counts = (previous.total, previous.scheduled, previous.completed)
+                obs = RunObservation(sequence, *counts, state)
                 if previous is not None and (
                         obs.scheduled < previous.scheduled
                         or obs.completed < previous.completed):
-                    raise ValueError("counter regression")
+                    if terminal is None:
+                        raise ValueError("counter regression")
+                    # Preserve the entire last valid observation, never
+                    # manufacture a mixed or regressed set of counters.
+                    obs = RunObservation(sequence, previous.total,
+                                         previous.scheduled, previous.completed, state)
                 previous = obs
                 sequence += 1
                 self.last_observation = obs
@@ -81,13 +98,22 @@ class CentralRuntimeMonitor:
                 self._wake.clear()
 
     def finish(self, state):
-        """Best-effort bounded normal terminal delivery, never a sink ACK."""
-        if state not in ("completed", "failed", "cancelled"):
+        """Freeze first explicit terminal state; delivery remains best effort."""
+        if state not in ("completed", "failed", "cancelled", "interrupted"):
             return
-        if self._thread is None:
+        if self._thread is None or not self._thread.is_alive():
             return
-        self._terminal = state
-        self._wake.set()
+        if self._terminal is None:
+            counts = None
+            try:
+                scheduled, completed = self._bars
+                observed = RunObservation(0, scheduled.total, scheduled.n, completed.n, state)
+                counts = (observed.total, observed.scheduled, observed.completed)
+            except Exception:
+                # The single writer may fall back to its last valid observation.
+                pass
+            self._terminal = (state, counts)
+            self._wake.set()
         self._thread.join(timeout=2)
 
     def close(self):
