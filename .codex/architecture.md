@@ -192,5 +192,6 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 04D5B independent per-run quality reader thread and sequence/8s expiry, immutable numeric slot, same-UID IPC and bearer HTTP; no audit or heartbeat dependency.
 - 04D6A/B opt-in anonymous model/numeric clocks, immutable worker detail slot bound to accepted diagnostic seq/counts; same UID/bearer selected Run; no new scan.
 - 04D6C fixture/capacity test and separate procfs samples; no production changes.
-- architecture.md-20261202-pr399-reconcile.md (c4383e4590c762c6d20a0c65e1ad83fd7462401c); prior indexes retained.
-- WEB-04C1 legacy visible-running coverage partitions active/missing locator/no records/terminal-only; same bounded scan; host IP differs from exact endpoint URL. Central activity unchanged.
+- WEB-04C1 legacy visible-running partition, same scan; IP != exact endpoint URL; central activity unchanged.
+- architecture.md-20261202-central04e1.md (fcc4cf3c0b72eb5d42768c485d96e66c8874f7b8); earlier indexes retained.
+- 04E1 standalone read-only evidence CLI uses existing validated service query APIs, bounded sequential sampling, no service/sink control.

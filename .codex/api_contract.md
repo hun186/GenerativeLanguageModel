@@ -158,7 +158,7 @@ Accepted through #239; historical chronology is archived.
 - GET `/api/v1/status.documents`: status observed/waiting_for_meter/unavailable/stale/delivery_incomplete; rows(alias,stage,done,total,pending,running); observed all/active/errors/matching/omitted, sink_readback_verified=false. First12, refresh2s/expiry8s; unsafe/missing/stale hides; loopback, no raw identities or HTTP path/filter.
 - WEB-04B documents.workers: <=24 visible calls, counts, aliases, stream flags/chunks/clock_text; no GPU inference.
 - WEB-05A `/api/v1/status.audit`: strict YES/NO, numeric counts/P50/P95/max, calls/failures and provider/heuristic coverage; unknown null; stale/unsafe/dropped hides. Original 8 MiB/20k bounds superseded by WEB-05C1.
-- WEB-05B2 `audit.stream_timing`: all-Audit denominator, observed/unreported/invalid/no_text(subset), client_monotonic_completed_sse; count/P50/P95/max TTFT, first thinking/content, chunks. Missing null, zero valid; phase_metrics.ttft client P50; native prefill/decode null.
+- WEB-05B2 audit.stream_timing: all-Audit observed/unreported/invalid/no_text, client_monotonic_completed_sse; count/P50/P95/max TTFT/first thinking/content/chunks; native prefill/decode null.
 - WEB-05C1: 4MiB/read, 512MiB file, 200k rows,4096 template groups supersede 8MiB/20k. catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
 - WEB-05D1 audit.comparison: max32 anonymous model/endpoint/context/source groups, unidentified/omitted, distributions/cache coverage; no raw labels/GPU inference; heuristics nonadditive.
 - RunRegistry.publish: monotonic counters/sequence, 32hex IDs, immutable generation/terminal, duplicate no refresh, lost20s, idle7200s(0 disables), max256/no eviction.
@@ -168,12 +168,13 @@ Accepted through #239; historical chronology is archived.
 - `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
-- 04D3 optional audit{status,calls,failures,scanned_bytes,total_bytes}; complete counts only; 200k rows/512MiB; explicit invalid_request legacy fallback.
-- 04D4A observed audit only: eight distributions count/P50/P95/max, cache numerator/denominator, effective/SSE coverage; strict legacy fallback.
+- 04D3 audit{status,calls,failures,scanned_bytes,total_bytes}; complete counts only,200k rows/512MiB; explicit invalid_request fallback.
+- 04D4A observed audit only: eight distributions count/P50/P95/max, cache numerator/denominator, effective/SSE coverage, strict fallback.
 - 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups, fresh accepted diag seq/generation/counts; bearer GET /api/runs/{32hex}/comparison,404/503.
 - 04D5A Quality {status,counts,incidents}: observed-only fixed numbers; 64MiB/50k events/4M identity chars/64KiB line.
 - 04D5B quality-update-v1:/quality-v1 2048B, generation/independent seq/8s expiry; bearer GET /api/runs/{32hex}/quality,404/503; terminal/lost hide.
-- 04D6B worker-activity-update-v1:/worker-activity-v1 16KiB/24 calls/12 rows, 20hex aliases, nullable clocks; exact generation/diag seq/coverage; bearer GET /api/runs/{32hex}/worker-activity,404/503; terminal/lost/stale hide.
-- api_contract.md-20261202-pr399-reconcile.md (014cd0a7b8982e322b3cea47c3c81e28127b820f); prior indexes retained.
-- WEB-04C1 observed documents.workers.coverage: visible_running_rows = rows_with_active_observations + rows_without_item_dir + rows_without_records + rows_with_terminal_records_only. Legacy fields retained.
+- 04D6B worker-activity-update-v1:/worker-activity-v1 16KiB/24 calls/12 rows,20hex aliases/nullable clocks, exact generation/diag seq/coverage; bearer GET /api/runs/{32hex}/worker-activity,404/503,terminal/lost/stale hide.
+- WEB-04C1 observed documents.workers.coverage: visible_running_rows = rows_with_active_observations + rows_without_item_dir + rows_without_records + rows_with_terminal_records_only.
 - #399 exact archives: api_contract.md-20261130-web04c1.md and api_contract.md-20261202-pr399-pre-index-fix.md.
+- api_contract.md-20261202-central04e1.md (4f019ed6f9bdf83a2cdfb9baf57d62767bdf46e5); earlier indexes retained.
+- 04E1 operator CLI read-only JSON schema1, <=8 explicit IDs/120 samples, existing IPC only; exit0 observed each,3 missing,2 invalid; no acceptance certification.
