@@ -162,3 +162,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 04D4B2 separate 32KiB group packet; legacy request limit remains 2048B. Attach only after accepted/duplicate aggregate ACK, exact sequence and counts; clear old group on new sample.
 - 04D5A reuse run-scoped archive reader, opt-in strict IO/byte and queue observation counts preserve legacy shape. Do not equate repairs, incidents or queue observations with failed documents.
 - 04D5B independent quality slot/thread; same generation, bounded complete/unknown projection, no heartbeat/idle refresh or Audit sequence coupling.
+- 04D6A reuse existing redacted dispatch view, opt-in numeric timing and model alias; keep legacy web shape unchanged. Separate bounded packet, tie to diagnostic sequence in integration.
