@@ -177,6 +177,5 @@
 - [ ] #402 process tests/review, upstream integration; next producer auto-start/reconnect and best-effort explicit Ctrl+C terminal reporting, durable history, HTTP/PKI. No changes to operator invocation until acceptance.
 
 - [ ] CENTRAL-03/04 live scheduler/browser UAT; detailed Worker calls, Quality, resource verification, TLS/auth, history, #399 integration. No physical rollout.
-- [ ] 04D5B fresh CI/browser UAT; 04D6 detailed Worker rows and resource/isolation verification, #399 integration; 04E real scheduler acceptance, 05 TLS/auth, 06 history.
-- backlog.md-20261202-central04d6b.md (fd8baa0a1aff2a13a6961e60d488ccec9d1de517); previous indexes retained.
-- [ ] 04D6B gates; 04D6C multi-Run resource/isolation, #399 integration; 04E scheduler/browser UAT; 05 TLS/auth, 06 history.
+- backlog.md-20261202-central04d6c.md (b939e58ec52f31f84c45e21c77eb3f745610a84d); previous indexes retained.
+- [ ] 04D6C gates, real scheduler on/off performance and browser UAT (04E), #399 integration, TLS/auth, history.

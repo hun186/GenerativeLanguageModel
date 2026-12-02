@@ -188,7 +188,6 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04D5A incomplete/unsealed/corrupt/IO/capacity -> unknown; archive checks not authenticated/tamper-proof live history.
 - #416 P2 fixed bounded archive hashing/replay and late active creation; fresh gates pending.
 - 04D5B independent Quality; no sink/provider proof; old daemon rejects.
-- 04D6A visible-page call evidence only; no Worker process identity or GPU utilization.
-- #418 P2 capacity/clock fixes; CI pending.
-- known_issues.md-20261202-central04d6b.md (9f40411b160307db959bef39cd24f6acde85f40c); previous indexes retained.
-- 04D6B briefly unreported between diagnostic and detail; last observed clocks not GPU/process identity. Old daemon rejects; no restart. Browser/resource UAT pending.
+- 04D6B transient unreported; last-observed visible-page only, no GPU/process identity. Old daemon rejects, no restart; physical/browser UAT pending.
+- known_issues.md-20261202-central04d6c.md (3faa94d706f1011b5bf5110a90d5b45e02854db7); previous indexes retained.
+- 04D6C sample uses synthetic local sources, not real LLM/sink throughput; procfs CPU/RSS/I/O indicative only, no fixed performance threshold. Physical/browser UAT and #399 remain.

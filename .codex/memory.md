@@ -170,5 +170,6 @@
 - #415 merged b19c67d; #416 two P2 races fixed: final active identity/size even initially absent; strict archive hash descriptor and replay budgets; fresh review/CI pending.
 - #415 merged b19c67d; #416 P2 fixes 47bfc96. 04D5B candidate independent bounded quality reporter, versioned IPC/registry/selected Run HTTP and UI; real source and freshness tests; gates pending.
 - 04D6A candidate central-only anonymized worker activity projection/16KiB codec, 24-call visible-page bound, numeric last-observed clocks; real dispatch/legacy tests. Integration 04D6B pending.
-- #417 merged eba66d9; #418 P2 fixes enforce observed-row capacity and gap>=age; fresh gates pending.
-- #417 merged eba66d9; #418 P2 fixes ad94470; 04D6B candidate worker detail transport tied to diagnostic sequence and coverage; dual-Run IPC/HTTP tests; gates pending.
+- #417 merged eba66d9. #418 worker codec P2 capacity/clock/fixture fixes d7b3eb4; #419 worker transport/UI fb235c2; fresh Linux gates pending.
+- memory.md-20261202-central04d6c.md (39dd6441962f4eb55228c32b8c40eecc7676ac26); previous indexes retained.
+- 04D6C candidate: 256-entry registry capacity and packet accounting, 4 actual per-run file reporters + owned service/HTTP, controlled blocked Quality and heartbeat/diagnostic isolation, procfs CPU/RSS/IO samples. CI pending; not production performance proof.
