@@ -288,11 +288,15 @@ def renew_server_identity(directory, host, expected_ca_sha256):
             # refuses unsafe existing locators (including a dangling symlink).
             leaf = target/"server.pem"
             try:
-                leaf.lstat()
+                info = leaf.lstat()
             except FileNotFoundError:
                 pass
             else:
-                _private_file(leaf)
+                # Old leaf bytes are never reused; allow an empty or
+                # otherwise corrupt owner-only regular file to be replaced.
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                        or info.st_nlink != 1 or info.st_mode & 0o077):
+                    raise PKIUnavailable("unsafe existing leaf")
             with tempfile.TemporaryDirectory(prefix=".pki-renew-", dir=root) as tmp:
                 work=Path(tmp)
                 for name in ("ca.pem","ca.key","server.key"):
