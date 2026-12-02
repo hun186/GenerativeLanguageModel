@@ -1,0 +1,127 @@
+"""CENTRAL-04B1 explicit loopback diagnostic dashboard; independent of daemon."""
+import argparse
+import hmac
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import secrets
+import sys
+import time
+
+from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
+from czjLLM.job_manager.central_service import query_service_snapshot
+
+
+class DashboardServer(HTTPServer):
+    allow_reuse_address = False
+    request_queue_size = 8
+
+    def __init__(self, runtime_dir, port):
+        if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
+            raise ValueError("Linux loopback dashboard only")
+        self.runtime_dir = runtime_dir
+        self.access = secrets.token_urlsafe(32)
+        self._cached_at = None
+        self._cached = None
+        super().__init__(("127.0.0.1", port), _Handler)
+
+    @property
+    def origin(self):
+        return "http://127.0.0.1:" + str(self.server_port)
+
+    @property
+    def operator_url(self):
+        return self.origin + "/#" + self.access
+
+    def get_request(self):
+        conn, addr = super().get_request()
+        conn.settimeout(1)
+        return conn, addr
+
+    def snapshot(self):
+        now = time.monotonic()
+        if self._cached_at is None or now - self._cached_at >= 1:
+            self._cached = query_service_snapshot(self.runtime_dir)
+            self._cached_at = time.monotonic()
+        return self._cached
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _send(self, status, content, content_type="text/plain; charset=utf-8"):
+        body = content.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _local_headers(self):
+        host = "127.0.0.1:" + str(self.server.server_port)
+        return (self.headers.get_all("Host") == [host]
+                and self.headers.get_all("Origin") in (None, [self.server.origin])
+                and self.headers.get_all("Sec-Fetch-Site") in (None, ["same-origin"], ["none"])
+                and self.headers.get_all("Transfer-Encoding") is None
+                and self.headers.get_all("Content-Length") in (None, ["0"]))
+
+    def do_GET(self):
+        if not self._local_headers():
+            return self._send(403, "forbidden")
+        assets = {"/": (HTML, "text/html; charset=utf-8"),
+                  "/dashboard.css": (CSS, "text/css; charset=utf-8"),
+                  "/dashboard.js": (JS, "text/javascript; charset=utf-8")}
+        if self.path in assets:
+            return self._send(200, *assets[self.path])
+        if self.path != "/api/runs":
+            return self._send(404, "not found")
+        supplied = self.headers.get_all("Authorization")
+        expected = "Bearer " + self.server.access
+        if (supplied is None or len(supplied) != 1
+                or not supplied[0].isascii()
+                or not hmac.compare_digest(supplied[0], expected)):
+            return self._send(401, "unauthorized")
+        snap = self.server.snapshot()
+        if snap is None:
+            return self._send(503, '{"status":"unavailable"}', "application/json")
+        return self._send(200, json.dumps(snap, ensure_ascii=True, allow_nan=False,
+                                         separators=(",", ":")), "application/json")
+
+    def _method_not_allowed(self):
+        return self._send(405, "method not allowed")
+
+    do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _method_not_allowed
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Local read-only central dashboard candidate")
+    parser.add_argument("runtime_dir")
+    parser.add_argument("--port", type=int, default=9010)
+    args = parser.parse_args()
+    if not sys.stdout.isatty():
+        parser.error("interactive terminal required for private access link")
+    try:
+        with DashboardServer(args.runtime_dir, args.port) as server:
+            print("Private local access URL (do not share):", server.operator_url, flush=True)
+            try:
+                server.serve_forever(poll_interval=0.2)
+            except KeyboardInterrupt:
+                pass
+    except (OSError, ValueError):
+        print("Local dashboard unavailable", file=sys.stderr)
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
