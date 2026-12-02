@@ -194,6 +194,13 @@ def test_explicit_leaf_renewal_preserves_trust_and_key(tmp_path):
     for name in ("ca.pem","ca.key","server.key"):
         assert (identity.directory/name).read_bytes()==old[name]
     assert pki.ensure_server_identity(root,"192.168.10.10")==identity
+    identity.cert.write_bytes(b"")
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"192.168.10.10")
+    assert pki.renew_server_identity(root,"192.168.10.10",identity.ca_sha256)==identity
+    assert pki.ensure_server_identity(root,"192.168.10.10")==identity
+    for name in ("ca.pem","ca.key","server.key"):
+        assert (identity.directory/name).read_bytes()==old[name]
 
 
 def test_leaf_renewal_failure_never_replaces_verified_identity(tmp_path,monkeypatch):
