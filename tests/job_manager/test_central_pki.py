@@ -148,12 +148,16 @@ def test_pki_rejects_self_trusted_non_ca_and_corrupt_private_components(tmp_path
                                      "-outform","DER"],stderr=subprocess.DEVNULL,timeout=30)
         # Last PKCS#1 INTEGER is the CRT coefficient, not the public modulus.
         damaged=raw[:-1]+bytes([raw[-1]^1])
-        import base64
-        import textwrap
-        pem=("-----BEGIN RSA PRIVATE KEY-----\n"
-             +"\n".join(textwrap.wrap(base64.b64encode(damaged).decode("ascii"),64))
-             +"\n-----END RSA PRIVATE KEY-----\n").encode("ascii")
-        key.write_bytes(pem)
+        # Let OpenSSL serialize the disposable corrupt DER fixture. No PEM
+        # credential marker or key material is embedded in repository text.
+        damaged_der=tmp_path/"damaged.der"
+        damaged_der.write_bytes(damaged)
+        damaged_der.chmod(0o600)
+        subprocess.run([executable,"rsa","-inform","DER","-in",str(damaged_der),
+                        "-traditional","-out",str(key)],check=True,
+                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+        pem=key.read_bytes()
+        damaged_der.unlink()
         def public():
             return subprocess.check_output([executable,"pkey","-in",str(key),"-pubout"],
                                            stderr=subprocess.DEVNULL,timeout=30)
