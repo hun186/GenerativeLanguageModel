@@ -56,6 +56,9 @@ jobs:
 
       - name: Central multi-run resource evidence
         run: python -m pytest -q -s tests/job_manager/test_central_multi_run_acceptance.py --maxfail=1 --disable-warnings
+
+      - name: Central Registry authorization numeric evidence
+        run: python -m pytest -q -s tests/job_manager/test_central_pki.py -k authorization_measured_generations_and_ipc --maxfail=1 --disable-warnings
       - name: Verify stopped-producer interrupted JSONL rotation recovery
         run: python -m pytest -q tests/test_processing_quality_recovery.py --maxfail=1 --disable-warnings
       - name: Verify RUNNING recovery and Worker Success no-clobber publication

@@ -156,14 +156,13 @@
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
 - #430/431 exact gates PASS.
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
-- #431/432 exact gates PASS; #433 CI pending; #434 measurement no cache; P2 fixed.
+- #431–433 exact CI/scan/review PASS; #434 measurement CI PASS; no cache.
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
-- #434 P2 fixed: synchronize IPC samples on actual failed flock attempt; fresh gates pending. User raises per-round PR cap to 10; gates unchanged.
+- #434 P2 fixed actual failed-flock synchronization; per-round PR cap10, gates unchanged.
 - 05E3 supplementary: bounded JSON recursion normalized, exact revoked retry resync; real PKI tests submitted.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-
 - 05E3 shutdown real-lock regression submitted; measures close and eventual worker exit; no production change.
-
-- 05E4A complete pinned PKI inventory preflight, no export/restore; tests submitted.
-- 05E4B explicit private ZIP export candidate; no restore, fresh gates.
+- 05E4A/B/C pinned inventory/private export/isolated verify candidates, no live restore.
 - 05E4C ZIP64/count P2 fix, bounded directory parse before ZipFile; #435–439 ES date contract restored; fresh gates.
+- 05E3A CI PASS, sample hidden by capture; dedicated hosted numeric evidence step submitted. #435–439 fresh gates after date contract fix; #439 ZIP64 P2 corrected.
+- memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
