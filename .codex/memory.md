@@ -158,3 +158,5 @@
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
 - #431 exact CI/scan/review PASS; #432/433 CI pending, scan/review PASS. 05E3A real authorization/IPC measurement fixture submitted, no cache; sample pending.
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
+
+- #434 P2 fixed: synchronize IPC samples on actual failed flock attempt; fresh gates pending. User raises per-round PR cap to 10; gates unchanged.

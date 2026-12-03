@@ -1390,6 +1390,7 @@ def test_registry_authorization_measured_generations_and_ipc(enrollment_store):
                 worker = threading.Thread(target=contended_request, daemon=True)
                 worker.start()
                 assert event("GATE_BEGIN") == ""
+                assert event("LEASE_CONTENDED") == ""
                 during = [ipc() for _ in range(3)]
                 time.sleep(0.25)
             worker.join(timeout=60)
