@@ -11,6 +11,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  central-security-fixture:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-e2e.txt
+      - name: Install isolated fixture dependencies
+        run: python -m pip install -r requirements-e2e.txt
+      - name: Execute exact-head CENTRAL-05 security fixtures
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m czjLLM.cli_tools.central_security_fixture_acceptance --expected-head "$EXPECTED_HEAD" --confirm-disposable-fixtures
+
   offline-e2e:
     runs-on: ubuntu-latest
     steps:
