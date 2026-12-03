@@ -160,3 +160,4 @@
 - [ ] Reconcile authoritative GitHub evidence per candidate/parent, independent security and physical gates; no automatic merge.
 - [ ] Owner review provider-neutral security policy proposal; independently authenticate reviewer/report, recheck #423 and parent gates. Existing HOLD unchanged.
 - [ ] V1 policy authorized 2026-12-04; implement report binding and verify designated reviewer/source, exact PR and all original gates before any merge.
+- [ ] Validate V1 checker and obtain independently verified reviewer/report; no merge authorization.
