@@ -52,7 +52,7 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
         if expected is not None and probe_service(directory):
             # An existing mismatched/legacy daemon must not be killed,
             # reconfigured, or mistaken for the requested HTTPS mode.
-            return False
+            return ready()
         deadline = time.monotonic() + startup_timeout
         args = [sys.executable, "-m", "czjLLM.job_manager.central_service",
                 str(directory), "--idle-timeout", str(idle_timeout)]
@@ -73,7 +73,7 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
             if ready():
                 return True
             if expected is not None and probe_service(directory):
-                return False
+                return ready()
             time.sleep(0.05)
         return False
     except (OSError, ValueError, SingletonUnavailable, PKIUnavailable):

@@ -1040,3 +1040,30 @@ def test_managed_registry_autostart_exact_config(enrollment_store):
             while probe_service(runtime) and time.monotonic()<deadline:
                 time.sleep(0.1)
             assert not probe_service(runtime)
+
+
+@pytest.mark.parametrize("during_launch", [False, True])
+@pytest.mark.parametrize("matching", [False, True])
+def test_registry_config_rechecked_after_ping(monkeypatch, tmp_path, during_launch, matching):
+    from czjLLM.job_manager import central_service_client as client
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_managed_config import registry_config_digest
+    gate = OperatorRegistryTLS(str(tmp_path/"pki"), "127.0.0.1", "a"*64, "b"*64)
+    expected = registry_config_digest(gate, 9010)
+    values = ([None, None] if during_launch else [None]) + [
+        expected if matching else "0"*64]
+    pings = iter([False, True] if during_launch else [True])
+    monkeypatch.setattr(client, "query_registry_config", lambda _: values.pop(0))
+    monkeypatch.setattr(client, "probe_service", lambda _: next(pings))
+    launches = []
+    class Child:
+        def wait(self):
+            return 0
+    def spawn(*args, **kwargs):
+        launches.append(1)
+        return Child()
+    monkeypatch.setattr(client.subprocess, "Popen", spawn)
+    assert client.ensure_service(tmp_path/"run", dashboard_port=9010,
+                                 operator_registry=gate) is matching
+    assert not values
+    assert len(launches) == int(during_launch)
