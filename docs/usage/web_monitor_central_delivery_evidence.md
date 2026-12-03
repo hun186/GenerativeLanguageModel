@@ -31,3 +31,50 @@ freshness, run-attempt authenticity, branch protection, resolved-thread,
 parent acceptance, owner approval, or physical LAN/browser/storage evidence
 is proven. These require separate authoritative checks before any merge or
 deployment. Do not use this checker as a substitute for those controls.
+
+## Authoritative GitHub reconciliation (operator/agent procedure)
+
+For the current stacked release, collect PR metadata and exact-head Actions
+runs via the authenticated GitHub Connector (or equivalent read-only GitHub
+API). Do not pass credentials into this CLI. Treat missing API permissions,
+truncated pages, ambiguous runs or unexpected sources as HOLD.
+
+1. Walk the parent PR chain from candidate to accepted main. Verify each
+   repository, base branch, base SHA, parent head SHA, open/merged state,
+   and actual accepted merge commit. Never infer parent acceptance from a
+   descendant's tests. After a merge/rebase, re-read affected heads and bases
+   and require the applicable new-head evidence.
+2. Query CI and changed-line secret scan for each exact current PR head;
+   inspect actual mandatory job/step conclusions, not workflow title alone.
+   For #456 onward, inspect the dedicated fixture job log for exactly one
+   successful JSON receipt from the actual execution step, matching the
+   candidate revision and ten cases. Missing/ambiguous receipt is HOLD.
+3. Obtain the structured review state from the authentic Codex bot on the
+   same PR and full commit SHA, separately for code_review and security_review.
+   Ordinary "no major issues" text or a security-review request is not a
+   security result. Inspect all review threads; unresolved or unknown is HOLD.
+4. Re-read head and base immediately before any authorized merge; if either
+   changed, invalidate the earlier checks. Never bypass draft, branch
+   protection, parent/security/owner or physical gates. The offline checker
+   only checks record consistency; it does not perform these API checks.
+
+### 2026-12-03 observed candidate snapshot (not a release receipt)
+
+Authenticated Connector observations at the time of this handoff:
+- #422 merged; #423 through #458 were 36 open Draft PRs with consecutive
+  parent head/base SHA bindings (at the then-observed heads). #423 targets
+  main at 94132cc356f5d95c4826729f6b9e6f54cb720d41. #458 later updated its
+  archive regression, so re-check its head. No merge was performed.
+- [#423](https://github.com/hun186/GenerativeLanguageModel/pull/423):
+  exact-head code review clean, four threads resolved, structured security
+  review absent. Earliest observed security blocker. #451–#453 and #456–#457
+  also lacked structured security receipts at this check.
+- [#456 fixture job](https://github.com/hun186/GenerativeLanguageModel/actions/runs/47135427937/job/144356097399):
+  actual log emitted fixture_pass, fixture_count=10, revision
+  5375e9b799cec688b94f1f73edab97a5e245d6c2.
+- [#457 fixture job](https://github.com/hun186/GenerativeLanguageModel/actions/runs/47135805970/job/144357448614):
+  actual log emitted fixture_pass, fixture_count=10, revision
+  b15d635fd25760d8bb5399e09de776eb98f50e22.
+- Both receipts explicitly false for release approval, independent security,
+  physical UAT and production deployment. Full CI was still running at the
+  sampled time. Do not reuse this snapshot as fresh authorization.
