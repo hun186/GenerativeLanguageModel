@@ -142,29 +142,12 @@
 - #399/421 merged 7b9f021/9dd1872. CI 256 slots 7.01MiB serialized sample; four fixtures 4.061s, service CPU .03s/RSS +132KiB, test process .09s/+612KiB. 04E1 read-only evidence CLI; physical UAT pending.
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
 - 05B1/2 pinned atomic leaf renewal/recovery; preserves CA/key.
-- memory.md-20261203-central05c1.md (de113f292e6d040ba9a7657105b7a47cff95be39); prior indexes retained.
 - Single-root canonical PEM/DER; CRLF allowed.
 - 05C2 CSR registry, dual pins, 90d RSA; no device key.
 - 05C3A exact-leaf status/revoke; earlier archives retained.
 - #423–450 CI/scan/review PASS; security pending.
-- memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80).
-- memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2).
-- memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68).
-- memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9).
 - PR cap10; gates unchanged.
-- memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc).
-- memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d).
-- memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975).
-- memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975).
-- memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7).
 - #443 22/40 calls; #446 22/40/112, HTTPS 293/440/1032ms; full capacity denial PASS.
-- memory.md-20261203-measured-baseline.md (754baee7efa692ea64a380c09371d63943cb6422).
-- memory.md-20261203-maint-policy.md (c28f4c5892f939444e19bd47ce9174fdb486f106).
-- #451 paired archive/state receipts under one lease; concurrent revoke test; CI/review pending.
-- memory.md-20261203-recovery-runbook.md (6a488fd0522b52d6489923ced398d6424f03293d).
-- memory.md-20261203-capacity-16.md (bfdede0641a069edc5306b67cf05bfc5ed029ff2).
-- memory.md-20261203-bound-ipc.md (bcb76fb95915c5a66613f4add4f5d643bf9e00c5).
-- memory.md-20261203-bound-detail.md (0a44328f3a69cff8f6fdbfd98e98d04409e7b4e7).
-- memory.md-20261203-restored-https.md (1c7dffc73bc45dda5ef5c61d7073d6a23d3655da).
-- memory.md-20261203-recovery-state.md (f39f2e6d74ee46de4d0405477786b63ee13abb96).
-- memory.md-20261203-paired-receipt.md (c5e55650504694742fb2894aa138751ec26c165c).
+- #451 paired archive/state receipts under one lease; review/scan PASS, CI pending.
+- Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot memory.md-20261203-recovery-index.md (9679a0b911b822ce8b367f3df08f98e3067afade).
+- Dec3 archive-index compaction: six exact snapshots retained; active contracts/receipts unchanged; regression submitted.

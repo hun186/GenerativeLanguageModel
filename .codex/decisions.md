@@ -133,7 +133,6 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05A reuse #395 TLS module; explicit standalone mTLS plus bearer; persistent PKI and managed config separate, no automatic remote bind.
 - 05B1 separate server CA from client CA; reuse SingletonLease, stage atomic identity, explicit persistent location, never rotate silently; no mandatory package.
 - 05B2 preserve server key during leaf renewal to make publication a single atomic file replace; require pinned CA, no automatic regeneration, no silent key/CA rotation.
-- decisions.md-20261203-central05c1.md (0e8958618c818edf1465b457cbefd8b3ac4bbc43); prior indexes retained.
 - 05C1 require verified pinned server root before independent client CA creation; validate clientAuth-only CA policy, distinct public key and fingerprint, atomic private publication.
 - 05C2 narrow RSA/ID, dual pins, fixed clientAuth 90d, no copied CSR subject/extensions; atomically register.
 - 05C3A exact leaf fingerprint confirmation, immutable revocation marker, same lease, fail-closed corrupt records; no authorization claim.
@@ -145,7 +144,6 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05E2 explicit timer only, separate worker, immutable context swap; fail closed on detected error, retain local IPC.
 - 05E3A measure first; no positive authorization cache or weaker validation.
 - No revocation rewrite; repeat fsync for exact idempotent mutation.
-- decisions.md-20261203-registry-hardening.md (22f05a0dd0df72a40f9c2d181b6de09c8fa6af48); exact prior text.
 - Measure shutdown state, do not assert cancellation from join.
 - 05E4A validate exact inventory before export; no secrets in output.
 - 05E4B explicit private export only; no overwrite or auto sync.
@@ -156,4 +154,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05E3B reduce leaf metadata subprocess count only; no positive cache or weaker chain check.
 - Explicit maintenance only; v2 exact policy match, no takeover/downgrade.
 - Independent state exact match; paired receipt from archived bytes; no freshness claim.
-- decisions.md-20261203-paired-receipt.md (dc244504fc6f3c82ebdedbc49546169ac6e52a98).
+- Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot decisions.md-20261203-recovery-index.md (970ebb89de7129ef96d100b8a9df5adc9bd26ae4).
