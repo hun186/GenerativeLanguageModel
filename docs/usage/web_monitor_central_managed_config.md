@@ -34,4 +34,15 @@ worker health.
 
 ## Atomic config-bound registration
 Explicit managed producers send registry-publish-v1:<64 lowercase hex digest>:<existing schema1 registration JSON>.
-The receiving daemon checks its own startup digest before applying register/update in the same IPC operation. A mismatch returns configuration_mismatch with no mutation; malformed packets return invalid_request. No fallback to unbound registration. Legacy local producers retain the original packet. Older v2 daemons without support reject the packet; coordinate upgrade. Base register/update only, not separate diagnostic/quality/comparison/worker activity packets; not live TLS health or authorization proof.
+The receiving daemon checks its own startup digest before applying register/update in the same IPC operation. A mismatch returns configuration_mismatch with no mutation; malformed packets return invalid_request. No fallback to unbound registration. Legacy local producers retain the original packet. Older v2 daemons without support reject the packet; coordinate upgrade. Not live TLS health or authorization proof.
+
+## Bound detail updates
+Managed document and quality reporters also bind each diagnostic, comparison,
+worker-activity and quality update using registry-detail-v1:<64 lowercase hex digest>:<original detail packet>.
+Only the four write prefixes are allowed; no nested envelope, read request or
+implicit unbound retry. The original decoder and per-protocol size limits
+remain (2 KiB diagnostic/quality, 16 KiB activity, 32 KiB comparison), with
+only fixed envelope overhead added to the receiver. Legacy unbound producers
+remain supported. Explicit invalid_request may still downgrade diagnostic
+payload shape for compatibility, but never remove the configuration binding.
+An old daemon without bound-detail support requires coordinated upgrade.

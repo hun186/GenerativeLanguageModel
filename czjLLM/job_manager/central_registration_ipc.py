@@ -27,6 +27,11 @@ IO_TIMEOUT = 0.5
 SERVICE_READY = b"GLM-CENTRAL-SERVICE-1"
 DASHBOARD_LINK_REQUEST = b"dashboard-link-v1"
 BOUND_REGISTRATION_PREFIX = b"registry-publish-v1:"
+BOUND_DETAIL_PREFIX = b"registry-detail-v1:"
+_DETAIL_LIMITS = ((comparison.WRITE, comparison.MAX_COMPARISON_PACKET),
+                  (activity.WRITE, activity.MAX_PACKET),
+                  (quality.WRITE, quality.MAX_PACKET), (WRITE_PREFIX, MAX_PACKET_BYTES))
+MAX_WIRE_PACKET = comparison.MAX_COMPARISON_PACKET + len(BOUND_DETAIL_PREFIX) + 65
 _FIELDS = frozenset({"schema", "op", "run_id", "generation", "sequence",
                      "total", "scheduled", "completed", "state"})
 _STATUSES = frozenset({"accepted", "not_registered", "capacity_exceeded",
@@ -94,6 +99,47 @@ def apply_packet(registry, packet):
     return registry.publish(run_id, generation, obs, register=register)
 
 
+def _detail_limit(packet):
+    for prefix, limit in _DETAIL_LIMITS:
+        if packet.startswith(prefix):
+            return limit
+    raise ValueError("unsupported detail update")
+
+
+def bind_detail_update(packet, expected_config=None):
+    if type(packet) is not bytes or not 0 < len(packet) <= _detail_limit(packet):
+        raise ValueError("invalid detail packet")
+    if expected_config is None:
+        return packet
+    if type(expected_config) is not str or not re.fullmatch(r"[0-9a-f]{64}", expected_config):
+        raise ValueError("invalid expected registry configuration")
+    return BOUND_DETAIL_PREFIX + expected_config.encode("ascii") + b":" + packet
+
+
+def _apply_bound_detail(registry, packet, registry_config):
+    prefix_len = len(BOUND_DETAIL_PREFIX)
+    pin = packet[prefix_len:prefix_len+64]
+    payload = packet[prefix_len+65:]
+    if (not re.fullmatch(rb"[0-9a-f]{64}", pin)
+            or packet[prefix_len+64:prefix_len+65] != b":"):
+        return "invalid_request"
+    try:
+        if not 0 < len(payload) <= _detail_limit(payload):
+            return "invalid_request"
+        if (type(registry_config) is not str
+                or not hmac.compare_digest(pin, registry_config.encode("ascii"))):
+            return "configuration_mismatch"
+        if payload.startswith(comparison.WRITE):
+            return registry.publish_comparison(*comparison.decode_update(payload))
+        if payload.startswith(activity.WRITE):
+            return registry.publish_worker_activity(*activity.decode_update(payload))
+        if payload.startswith(quality.WRITE):
+            return registry.publish_quality(*quality.decode_update(payload))
+        return registry.publish_diagnostic(*decode_update(payload))
+    except ValueError:
+        return "invalid_request"
+
+
 def _apply_bound_registration(registry, packet, registry_config):
     # Same packet and same daemon as mutation; never fall back on mismatch.
     prefix_len = len(BOUND_REGISTRATION_PREFIX)
@@ -124,8 +170,12 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
         if uid != os.geteuid():
             return False
         conn.settimeout(IO_TIMEOUT)
-        packet, _, flags, _ = conn.recvmsg(comparison.MAX_COMPARISON_PACKET)
+        packet, _, flags, _ = conn.recvmsg(MAX_WIRE_PACKET)
         if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+            status = "invalid_request"
+        elif packet.startswith(BOUND_DETAIL_PREFIX):
+            status = _apply_bound_detail(registry, packet, registry_config)
+        elif len(packet) > comparison.MAX_COMPARISON_PACKET:
             status = "invalid_request"
         elif packet.startswith(comparison.WRITE):
             try:

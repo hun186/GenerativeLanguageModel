@@ -7,7 +7,7 @@ import threading
 import uuid
 
 from czjLLM.job_manager.central_run_registry import RunObservation
-from czjLLM.job_manager.central_managed_config import registry_from_environment, maintenance_from_environment
+from czjLLM.job_manager.central_managed_config import registry_from_environment, maintenance_from_environment, registry_config_digest
 from czjLLM.job_manager.central_pki import PKIUnavailable
 from czjLLM.job_manager.central_service_client import publish_reconnecting
 
@@ -76,12 +76,17 @@ class CentralRuntimeMonitor:
         """Bind the producer's exact run-local sources before starting."""
         if self._thread is not None or self._document_reporter is not None:
             return
+        binding = {}
+        if self.operator_registry is not None:
+            binding["expected_config"] = registry_config_digest(
+                self.operator_registry, self.dashboard_port,
+                maintenance_days=self.maintenance_days, maintenance_interval=self.maintenance_interval)
         from czjLLM.job_manager.central_document_reporter import CentralDocumentReporter
         self._document_reporter = CentralDocumentReporter(
-            self.runtime_dir, self.run_id, self.generation, meter_path, audit_path)
+            self.runtime_dir, self.run_id, self.generation, meter_path, audit_path, **binding)
         from czjLLM.job_manager.central_quality_reporter import CentralQualityReporter
         self._quality_reporter = CentralQualityReporter(
-            self.runtime_dir, self.run_id, self.generation, audit_path)
+            self.runtime_dir, self.run_id, self.generation, audit_path, **binding)
 
     def start(self, scheduled_bar, completed_bar):
         if self._thread is not None:
