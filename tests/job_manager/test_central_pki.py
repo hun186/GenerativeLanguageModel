@@ -2550,3 +2550,24 @@ def test_offline_recovery_atomic_race_and_post_publication_failure(enrollment_st
     assert target.is_dir()
     assert state.capture_operator_state(target,"127.0.0.1",*pins).sha256 == exported.operator_state_sha256
     assert list(private.iterdir()) == [target]
+
+def test_central_security_fixture_receipt_rejects_incomplete_or_skipped():
+    import xml.etree.ElementTree as ET
+    from czjLLM.cli_tools import central_security_fixture_acceptance as acceptance
+    suite = ET.Element("testsuite", tests=str(len(acceptance.TESTS)),
+                       failures="0", errors="0", skipped="0")
+    for name in acceptance.TESTS:
+        ET.SubElement(suite, "testcase", classname="tests.job_manager.test_central_pki", name=name)
+    assert acceptance._complete_report(ET.tostring(suite))
+    first = suite[0]
+    ET.SubElement(first, "skipped")
+    assert not acceptance._complete_report(ET.tostring(suite))
+    first.remove(first[0])
+    first.set("name", acceptance.TESTS[1])
+    assert not acceptance._complete_report(ET.tostring(suite))
+    first.set("name", acceptance.TESTS[0])
+    suite.remove(first)
+    assert not acceptance._complete_report(ET.tostring(suite))
+    assert not acceptance._complete_report(b"<!DOCTYPE a><a/>")
+    assert not acceptance._complete_report(b"x" * (acceptance.MAX_REPORT + 1))
+    assert not acceptance.collect("not-a-revision")
