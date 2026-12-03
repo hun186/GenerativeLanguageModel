@@ -1,10 +1,11 @@
-# CENTRAL-05 — provider-neutral independent security review (PROPOSAL)
+# CENTRAL-05 — provider-neutral independent security review (V1)
 
-Status: **PROPOSED / NOT ACTIVE**. Existing merge and release gates remain
-unchanged. No alternative report can authorize a merge until the owner
-explicitly approves a versioned replacement policy and the applicable
-repository protections permit it. This document does not assert an independent
-review took place.
+Status: **OWNER-APPROVED POLICY V1 / IMPLEMENTATION AND REVIEWER VERIFICATION PENDING**.
+On 2026-12-04 the owner authorized adopting this provider-neutral policy,
+retaining all existing security standards, implementing evidence reconciliation,
+and explicitly withholding unverified merge and deployment authorization.
+Individual reviewers and evidence sources still require verification. This
+policy does not override branch protection or assert a review took place.
 
 ## Independence and authority
 
@@ -63,7 +64,7 @@ channel, verifies provenance and records its immutable digest plus retrieval
 reference. Never commit raw secrets or customer/production data. Report must
 include:
 
-- policy version (proposal-v1 until owner approves); repository full name;
+- policy version (central-independent-security-v1); repository full name;
   PR number; full 40-character head SHA and base SHA; review scope and diff
   reference; report ID; start and completion times in UTC.
 - reviewer identity/accountable reviewer, provider/tool and model/version
@@ -94,11 +95,11 @@ HOLD even when supplied machine records are complete.
 
 ## Owner approval boundary
 
-Before adopting any alternate security gate, obtain explicit approval of
-the policy version, acceptable reviewers, report provenance mechanism and
-acceptance criteria. Then implement and independently test that policy as a
-separate change; do not retroactively accept reports against an unapproved
-policy. Preserve mandatory exact-head CI, scan, formal Code Review,
+The policy version and continued implementation are approved by the owner.
+Individual reviewer identity, authority, independence and report provenance
+remain to be verified before commissioning or accepting an alternative review.
+Implement and independently test the reconciliation mechanism; do not
+retroactively accept reports against an unapproved policy or unverified source. Preserve mandatory exact-head CI, scan, formal Code Review,
 resolved-thread, parent, owner, branch protection and physical delivery gates.
 No production activation or data/credential transfer is authorized here.
 
@@ -129,4 +130,16 @@ Existing machine evidence (context only):
 
 At the latest observed check the structured security_review was null; existing
 ordinary review and CI are clean but independent security remains HOLD.
-No alternate reviewer has been commissioned or approved by this proposal.
+No alternate reviewer has been commissioned or individually approved by this policy.
+
+## Machine reconciliation implementation boundary
+
+The separately implemented checker accepts a report and independently selected
+expected repository, PR, full head/base, reviewer ID, report SHA-256 and required
+historical finding IDs. A digest only binds bytes; the caller must acquire the
+expected digest and identity from the verified reviewer channel, not copy them
+from the submitted report. The checker cannot independently establish identity,
+independence, completeness of source analysis, GitHub current state or owner
+acceptance. Even a structurally complete matched report remains HOLD until
+those separate checks and every existing gate are satisfied. The Codex bot
+record must remain separate and unmodified.
