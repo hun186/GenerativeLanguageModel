@@ -312,3 +312,66 @@ def test_client_ca_missing_partial_and_sign_failure(tmp_path,monkeypatch):
     assert _bytes(server.directory)==original
     monkeypatch.setattr(client,"_openssl",original_openssl)
     assert client.ensure_client_ca(root,server.ca_sha256).ca.is_file()
+
+
+def test_ca_bundle_cannot_change_trust_anchor(tmp_path):
+    a_root, b_root = tmp_path/"a", tmp_path/"b"
+    a = pki.ensure_server_identity(a_root, "127.0.0.1")
+    b = pki.ensure_server_identity(b_root, "127.0.0.1")
+    original = _bytes(a.directory)
+    other = _bytes(b.directory)
+    assert a.ca_sha256 != b.ca_sha256
+    executable = shutil.which("openssl")
+    a.ca.write_bytes(original["ca.pem"] + other["ca.pem"])
+    a.cert.write_bytes(other["server.pem"])
+    a.key.write_bytes(other["server.key"])
+    # Reproduce the old split trust check with two real independent roots.
+    pki._openssl(executable, a.directory, "verify", "-x509_strict",
+                 "-check_ss_sig", "-purpose", "sslserver", "-verify_ip",
+                 "127.0.0.1", "-trusted", "ca.pem", "server.pem")
+    rejected = _bytes(a.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(a_root, "127.0.0.1")
+    assert _bytes(a.directory) == rejected
+    for name, value in original.items():
+        (a.directory/name).write_bytes(value)
+    for extra in (original["ca.pem"], b"unexpected trailing content"):
+        a.ca.write_bytes(original["ca.pem"] + extra)
+        rejected = _bytes(a.directory)
+        with pytest.raises(pki.PKIUnavailable):
+            pki.ensure_server_identity(a_root, "127.0.0.1")
+        assert _bytes(a.directory) == rejected
+    a.ca.write_bytes(original["ca.pem"].replace(b"\n", b"\r\n"))
+    assert pki.ensure_server_identity(a_root, "127.0.0.1") == a
+    a.ca.write_bytes(original["ca.pem"])
+    assert _bytes(a.directory) == original
+
+
+def test_renewal_refuses_bundled_server_root(tmp_path):
+    root = tmp_path/"pki"
+    a = pki.ensure_server_identity(root, "127.0.0.1")
+    a.ca.write_bytes(a.ca.read_bytes() * 2)
+    rejected = _bytes(a.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.renew_server_identity(root, "127.0.0.1", a.ca_sha256)
+    assert _bytes(a.directory) == rejected
+
+
+def test_client_ca_refuses_bundles_in_either_role(tmp_path):
+    from czjLLM.job_manager import central_client_ca as client
+    root = tmp_path/"pki"
+    server = pki.ensure_server_identity(root, "127.0.0.1")
+    ca = client.ensure_client_ca(root, server.ca_sha256)
+    original = ca.ca.read_bytes()
+    ca.ca.write_bytes(original + original)
+    rejected = ca.ca.read_bytes()
+    with pytest.raises(pki.PKIUnavailable):
+        client.ensure_client_ca(root, server.ca_sha256)
+    assert ca.ca.read_bytes() == rejected
+    ca.ca.write_bytes(original)
+    server.ca.write_bytes(server.ca.read_bytes() * 2)
+    rejected_server = _bytes(server.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        client.ensure_client_ca(root, server.ca_sha256)
+    assert _bytes(server.directory) == rejected_server
+    assert ca.ca.read_bytes() == original

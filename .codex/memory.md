@@ -174,3 +174,5 @@
 - 05B1/2 strict CA/key policy and pinned leaf renewal/recovery, retains CA and key, single-file atomic replacement. Hosted gates pending.
 - memory.md-20261203-central05c1.md (de113f292e6d040ba9a7657105b7a47cff95be39); prior indexes retained.
 - #423/#424 Linux/Windows/Review passed previous heads; #423 PEM test marker secret gate failed, replaced via real OpenSSL DER serialization, synced 95cc432/26f2936; fresh gates pending. 05C1 separate pinned server CA client trust root candidate, no enrollment/listener yet.
+
+- 2026-12-03 PKI P2 candidate: reject CA bundles/trailing content before verification; hash OpenSSL DER of the same single root, accept CRLF. Disposable OpenSSL predicate 5/5; full hosted regressions/security review pending. No deployment.
