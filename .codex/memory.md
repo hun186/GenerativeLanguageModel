@@ -131,3 +131,4 @@
 - #454–459 exact-head CI/scan/code PASS; #456–459 fixture logs 40/40. #423 security null despite request. Provider-neutral independent review proposal and #423 work order, not activated; owner policy approval pending.
 - 2026-12-04 owner approves provider-neutral independent security policy V1, retains existing standards, authorizes checker implementation only; reviewer/source verification and merge/deploy HOLD. #460 scan/code PASS, CI pending.
 - V1 independent report checker candidate: exact external pins/digest, six boundaries, prior finding retest, bounded strict JSON; always HOLD; no authenticity claim. Hosted tests pending.
+- #460–462 exact-head CI/scan/code PASS; #462 actual 23-case step 100%. V1 integrated supplied evidence candidate recomputes both checks; native blockers retained, explicit historical CI profile, always HOLD.

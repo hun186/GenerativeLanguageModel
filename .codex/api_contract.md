@@ -191,3 +191,4 @@ Accepted through #239; historical chronology is archived.
 - 05E4C/F central_pki_recovery_state capture/verify; archive, CA, state pins; exit0 match/3 unavailable; no live restore.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot api_contract.md-20261203-recovery-index.md (21f00694155407cd6036e28239d82b6341b41cb3).
 - 05E4G central_pki_offline_recovery --destination --confirm-offline-recovery + four pins; exit0 recovered/3 unavailable; no service start/live restore.
+- V1 central_v1_delivery: bounded Base64 original report + machine JSON, external profile/pins, native blockers preserved; 0 consistent/3 incomplete/2 invalid, always HOLD.
