@@ -164,3 +164,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - Bounded close can leave blocked gate until lease release; cancellation remains pending.
 
 - Preflight not backup/restore proof; complete existing store required; no rollback defense.
+- Plaintext backup needs encrypted offline custody; post-link ambiguity.

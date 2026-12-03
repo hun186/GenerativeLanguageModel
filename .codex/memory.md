@@ -165,3 +165,4 @@
 - 05E3 shutdown real-lock regression submitted; measures close and eventual worker exit; no production change.
 
 - 05E4A complete pinned PKI inventory preflight, no export/restore; tests submitted.
+- 05E4B explicit private ZIP export candidate; no restore, fresh gates.

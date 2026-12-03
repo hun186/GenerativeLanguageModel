@@ -150,3 +150,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - Measure shutdown state, do not assert cancellation from join.
 
 - 05E4A validate exact inventory before export; no secrets in output.
+- 05E4B explicit private export only; no overwrite or auto sync.

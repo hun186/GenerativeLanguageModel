@@ -1596,3 +1596,64 @@ def test_pki_backup_preflight_rejects_unknown_and_unsafe_files(enrollment_store,
         with pytest.raises(pki.PKIUnavailable):
             backup.inspect_backup_source(*args)
     assert backup.inspect_backup_source(*args).operators == 1
+
+
+def test_pki_backup_export_private_exact_and_no_clobber(enrollment_store, tmp_path):
+    import stat
+    import zipfile
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_pki_backup as backup
+    root, server, ca, work = enrollment_store
+    enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                          server.ca_sha256, ca.ca_sha256)
+    private = tmp_path/"backup"
+    private.mkdir(mode=0o700)
+    destination = private/"identity.zip"
+    args = (root, "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    with pytest.raises(pki.PKIUnavailable):
+        backup.export_backup(*args, destination)
+    assert not destination.exists()
+    result = backup.export_backup(*args, destination, confirm_private_backup=True)
+    raw = destination.read_bytes()
+    assert result.archive_sha256 == hashlib.sha256(raw).hexdigest()
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o600
+    assert destination.stat().st_nlink == 1
+    with zipfile.ZipFile(destination) as archive:
+        expected = {p.relative_to(root).as_posix():p.read_bytes()
+                    for p in root.rglob("*") if p.is_file() and p.name != "central-monitor.lock"}
+        assert set(archive.namelist()) == set(expected)
+        assert all(archive.read(name) == value for name,value in expected.items())
+        assert all(item.compress_type == zipfile.ZIP_STORED for item in archive.infolist())
+    with pytest.raises(pki.PKIUnavailable):
+        backup.export_backup(*args, destination, confirm_private_backup=True)
+    assert destination.read_bytes() == raw
+    with pytest.raises(pki.PKIUnavailable):
+        backup.export_backup(*args, root/"inside.zip", confirm_private_backup=True)
+    alias = private/"alias.zip"
+    alias.symlink_to(destination)
+    with pytest.raises(pki.PKIUnavailable):
+        backup.export_backup(*args, alias, confirm_private_backup=True)
+    assert alias.is_symlink() and destination.read_bytes() == raw
+
+
+def test_pki_backup_export_failed_publication(enrollment_store, tmp_path, monkeypatch):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_pki_backup as backup
+    root, server, ca, work = enrollment_store
+    enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                          server.ca_sha256, ca.ca_sha256)
+    args = (root, "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    private = tmp_path/"backup"
+    private.mkdir(mode=0o755)
+    destination = private/"identity.zip"
+    with pytest.raises(pki.PKIUnavailable):
+        backup.export_backup(*args, destination, confirm_private_backup=True)
+    private.chmod(0o700)
+    def fail(*args, **kwargs):
+        raise OSError("fixture publication failure")
+    with monkeypatch.context() as m:
+        m.setattr(backup.os, "link", fail)
+        with pytest.raises(pki.PKIUnavailable):
+            backup.export_backup(*args, destination, confirm_private_backup=True)
+    assert not destination.exists()
+    assert not list(private.iterdir())
