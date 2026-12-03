@@ -192,3 +192,4 @@ Accepted through #239; historical chronology is archived.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot api_contract.md-20261203-recovery-index.md (21f00694155407cd6036e28239d82b6341b41cb3).
 - 05E4G central_pki_offline_recovery --destination --confirm-offline-recovery + four pins; exit0 recovered/3 unavailable; no service start/live restore.
 - V1 central_v1_delivery: bounded Base64 original report + machine JSON, external profile/pins, native blockers preserved; 0 consistent/3 incomplete/2 invalid, always HOLD.
+- V1 central_review_signature: Ed25519 SPKI/report digest pins and domain-separated raw bytes, 0 signature verified/3 unavailable or mismatch/2 invalid; always HOLD.
