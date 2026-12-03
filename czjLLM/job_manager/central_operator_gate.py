@@ -7,7 +7,7 @@ import ssl
 from czjLLM.job_manager.central_operator_enrollment import OPERATOR_ID, PIN
 from czjLLM.job_manager.central_operator_management import manage_operator, _management_roots
 from czjLLM.job_manager.central_pki import (
-    PKIUnavailable, MAX_FILE_BYTES, _settings, _trusted_parent, _private_dir, _acquire, _validate,
+    PKIUnavailable, MAX_FILE_BYTES, _settings, _trusted_parent, _private_dir, _acquire, _validate, _leaf_state,
 )
 from czjLLM.job_manager.central_singleton import SingletonUnavailable
 from czjLLM.job_manager.web_monitor_tls import MonitorTLS
@@ -27,7 +27,10 @@ class OperatorRegistryTLS:
         _settings(self.directory, self.host)
 
     def context(self):
-        """Bind TLS to the exact verified persistent roots, not arbitrary paths."""
+        return self.context_state()[0]
+
+    def context_state(self):
+        """Build a fresh context and matching leaf metadata under one PKI lease."""
         root, executable = _settings(self.directory, self.host)
         try:
             _trusted_parent(root)
@@ -38,8 +41,10 @@ class OperatorRegistryTLS:
                 identity = _validate(executable, server, self.host)
                 if not hmac.compare_digest(identity.ca_sha256, server_pin):
                     raise PKIUnavailable("server identity pin mismatch")
-                return MonitorTLS(self.host, str(identity.cert), str(identity.key),
-                                  str(client/"ca.pem")).context()
+                pin, _, expiry = _leaf_state(executable, server)
+                context = MonitorTLS(self.host, str(identity.cert), str(identity.key),
+                                     str(client/"ca.pem")).context()
+                return context, pin, expiry
         except (OSError, ValueError, SingletonUnavailable):
             raise PKIUnavailable("registry TLS unavailable") from None
 

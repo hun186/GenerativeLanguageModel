@@ -143,15 +143,17 @@
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
 - 05B1/2 strict CA/key policy and pinned leaf renewal/recovery, retains CA and key, single-file atomic replacement. Hosted gates pending.
 - memory.md-20261203-central05c1.md (de113f292e6d040ba9a7657105b7a47cff95be39); prior indexes retained.
-- #423/#424 earlier CI/review PASS; secret fixture replaced by real OpenSSL serialization; synced 95cc432/26f2936. 05C1 pinned distinct client root candidate.
+- #423/424 earlier CI/review PASS; PEM fixture corrected; pinned distinct client CA.
 - Dec3 single-root P2: reject bundles/trailing data; same DER SHA-256, CRLF supported; OpenSSL predicate 5/5; no rollout.
 - 05C2 local admin CSR signing and atomic registration candidate; 90-day RSA client leaf, dual pins; no operator key. Hosted/security gates pending; sandbox primitive checks only.
 - 05C3A status/revoke candidate; #426 review/scan PASS at observation; API/known issues archived before trim.
-- #423–427 exact-head CI/secret/code PASS, security pending; 05C3B candidate renewal/history, fresh CI/review pending.
-- #428 exact CI/secret/code PASS; 05C3C standalone Registry TLS GET admission candidate, real TLS fixtures submitted; hosted/security/physical acceptance pending.
-- #429 exact CI/scan/review PASS; 05D1 managed HTTPS candidate, archived API/architecture/memory.
+- #423–427 exact CI/scan/review PASS; independent security pending.
+- #428 exact CI/scan/review PASS; 05C3C TLS admission tests submitted.
+- #429 exact CI/scan/review PASS; 05D1 managed HTTPS submitted.
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
-- #430 P1 imports outside try/except; previous CI/scan PASS; new review PASS, CI pending.
-- #431 05D2 ENV/config digest candidate; P2 recheck after successful ping, four probe-order regressions, fresh gates pending.
-- #431 P2 recheck fixed; 05E1 one-shot valid-leaf maintenance candidate, real short-life/concurrent tests submitted; fresh gates pending.
+- #430 import P1 fixed; exact gates PASS.
+- #431 ENV/digest P2 recheck after ping; four regressions.
+- #432 one-shot leaf maintenance, short-life/concurrent tests.
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
+- #430 exact gates PASS; #431/432 code/scan PASS CI pending. 05E2 explicit timer/context reload candidate; real TLS/service tests submitted.
+- memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.

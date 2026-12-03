@@ -1142,3 +1142,137 @@ def test_server_maintenance_concurrent_ticks(tmp_path, monkeypatch):
     assert sorted(x["status"] for x in replies) == ["renewed","unchanged"]
     assert len({x["certificate_sha256"] for x in replies}) == 1
     assert all(x["listener_reloaded"] is False for x in replies)
+
+
+def _tls_peer_hash(dashboard, context):
+    import socket
+    with socket.create_connection(("127.0.0.1", dashboard.server_port), timeout=10) as raw:
+        with context.wrap_socket(raw, server_hostname="127.0.0.1") as conn:
+            pin = hashlib.sha256(conn.getpeercert(binary_form=True)).hexdigest()
+            request = ("GET / HTTP/1.1\r\nHost: 127.0.0.1:"+str(dashboard.server_port)
+                       +"\r\nConnection: close\r\n\r\n")
+            conn.sendall(request.encode("ascii"))
+            assert conn.recv(4096).startswith(b"HTTP/1.0 200")
+            return pin
+
+
+def test_registry_context_refresh_real_tls_and_failure(enrollment_store):
+    import socket
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    ctx = ssl.create_default_context(cafile=str(server.ca))
+    ctx.load_cert_chain(str(operator.certificate), str(work/"device.key"))
+    with DashboardServer(str(root), 0, operator_registry=gate) as dashboard:
+        dashboard.start_managed()
+        try:
+            url = dashboard.operator_url
+            original = _tls_peer_hash(dashboard, ctx)
+            initial_context = dashboard._tls_context
+            assert dashboard.refresh_registry_tls()
+            assert dashboard._tls_context is initial_context
+            pki.renew_server_identity(root, "127.0.0.1", server.ca_sha256)
+            assert dashboard.refresh_registry_tls()
+            assert dashboard._tls_context is not initial_context
+            updated = _tls_peer_hash(dashboard, ctx)
+            assert updated != original
+            assert dashboard.available_operator_url == url
+            leaf = server.cert.read_bytes()
+            server.cert.write_bytes(b"corrupt")
+            assert not dashboard.refresh_registry_tls()
+            assert dashboard.available_operator_url is None
+            with socket.create_connection(("127.0.0.1", dashboard.server_port), timeout=5) as raw:
+                with pytest.raises(OSError):
+                    ctx.wrap_socket(raw, server_hostname="127.0.0.1")
+            server.cert.write_bytes(leaf)
+            assert dashboard.refresh_registry_tls()
+            assert dashboard.available_operator_url == url
+            assert _tls_peer_hash(dashboard, ctx) == updated
+        finally:
+            dashboard.close_managed()
+        assert not dashboard.refresh_registry_tls()
+
+
+def test_registry_managed_maintenance_timer_preserves_registry(enrollment_store, monkeypatch):
+    import http.client
+    import tempfile
+    import time
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_service as service
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    with monkeypatch.context() as m:
+        m.setattr(pki, "SERVER_DAYS", 7)
+        pki.renew_server_identity(root, "127.0.0.1", server.ca_sha256)
+    short = server.cert.read_bytes()
+    ctx = ssl.create_default_context(cafile=str(server.ca))
+    ctx.load_cert_chain(str(operator.certificate), str(work/"device.key"))
+    with tempfile.TemporaryDirectory(prefix="glm-tls-tick-") as private:
+        runtime = Path(private)/"run"
+        cmd = _registry_service_command(runtime, root, server.ca_sha256, ca.ca_sha256)
+        cmd += ["--maintenance-days", "30", "--maintenance-interval", "1"]
+        child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic()+30
+            link = None
+            while time.monotonic()<deadline and child.poll() is None:
+                link = service.query_dashboard_link(runtime)
+                if link:
+                    break
+                time.sleep(0.1)
+            assert link and link.startswith("https://")
+            rid, generation = "a"*32, "b"*32
+            assert service.publish_service(runtime, rid, generation,
+                                           RunObservation(1, 8, 4, 2), register=True) == "accepted"
+            url = urlsplit(link)
+            def peer():
+                conn = http.client.HTTPSConnection(url.hostname, url.port, context=ctx, timeout=10)
+                try:
+                    conn.connect()
+                    observed = hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest()
+                    conn.request("GET", "/api/runs", headers={"Authorization": "Bearer "+url.fragment})
+                    response = conn.getresponse()
+                    assert response.status == 200
+                    assert json.loads(response.read())["runs"][0]["run_id"] == rid
+                    return observed
+                finally:
+                    conn.close()
+            deadline = time.monotonic()+40
+            observed = None
+            while time.monotonic()<deadline:
+                if server.cert.read_bytes() != short:
+                    expected = hashlib.sha256(ssl.PEM_cert_to_DER_cert(server.cert.read_text())).hexdigest()
+                    observed = peer()
+                    if observed == expected:
+                        break
+                time.sleep(0.2)
+            assert observed is not None and observed == expected
+            assert service.query_dashboard_link(runtime) == link
+            assert service.publish_service(runtime, rid, generation,
+                                           RunObservation(2, 8, 5, 3)) == "accepted"
+            assert child.poll() is None
+        finally:
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+
+
+def test_managed_tls_maintenance_requires_explicit_registry(tmp_path):
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_service import run_service
+    with pytest.raises(ValueError):
+        DashboardServer(str(tmp_path), 0, maintenance_days=30)
+    with pytest.raises(ValueError):
+        run_service(tmp_path/"run", dashboard_port=0, maintenance_days=30)

@@ -199,13 +199,16 @@ def _remove_stale(path):
 
 
 def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
-                dashboard_port=None, operator_registry=None):
+                dashboard_port=None, operator_registry=None, maintenance_days=None,
+                maintenance_interval=3600):
     """Hold singleton through cleanup; serialize admission vs idle closure.
 
     No other thread mutates the registry. A request not yet accepted when
     shutdown begins may lose its reply and must retry on a new generation.
     Lost contact never authorizes shutdown. Readiness is not activity.
     """
+    if maintenance_days is not None and operator_registry is None:
+        raise ValueError("maintenance requires explicit Registry HTTPS")
     path = _path(runtime_dir)
     if operator_registry is not None:
         from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
@@ -241,7 +244,9 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                     comparison_provider=registry.comparison_snapshot,
                                                     quality_provider=registry.quality_snapshot,
                                                     worker_activity_provider=registry.worker_activity_snapshot,
-                                                    operator_registry=operator_registry)
+                                                    operator_registry=operator_registry,
+                                                    maintenance_days=maintenance_days,
+                                                    maintenance_interval=maintenance_interval)
                         dashboard.start_managed()
                         if operator_registry is not None:
                             config_digest = registry_config_digest(operator_registry, dashboard_port)
@@ -258,7 +263,7 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         continue
                     with conn:
                         handle_registration(conn, registry, allow_readiness=True, allow_snapshot=True,
-                                            dashboard_link=(dashboard.operator_url if dashboard is not None else None),
+                                            dashboard_link=(dashboard.available_operator_url if dashboard is not None else None),
                                             registry_config=config_digest)
                 return 0
             finally:
@@ -284,12 +289,16 @@ def main():
     parser.add_argument("--operator-host")
     parser.add_argument("--expected-server-ca-sha256")
     parser.add_argument("--expected-client-ca-sha256")
+    parser.add_argument("--maintenance-days", type=int)
+    parser.add_argument("--maintenance-interval", type=int, default=3600)
     args = parser.parse_args()
     registry_args = (args.operator_pki_dir, args.operator_host,
                      args.expected_server_ca_sha256, args.expected_client_ca_sha256)
     if any(value is not None for value in registry_args) and (
             args.dashboard_port is None or not all(value is not None for value in registry_args)):
         parser.error("registry HTTPS requires a dashboard port, PKI directory, host and both pins")
+    if args.maintenance_days is not None and args.operator_pki_dir is None:
+        parser.error("maintenance requires explicit Registry HTTPS")
     from czjLLM.job_manager.central_pki import PKIUnavailable
     try:
         operator_registry = None
@@ -297,7 +306,8 @@ def main():
             operator_registry = OperatorRegistryTLS(*registry_args)
         return run_service(args.runtime_dir, idle_timeout=args.idle_timeout,
                            heartbeat_timeout=args.heartbeat_timeout, dashboard_port=args.dashboard_port,
-                           operator_registry=operator_registry)
+                           operator_registry=operator_registry, maintenance_days=args.maintenance_days,
+                           maintenance_interval=args.maintenance_interval)
     except (OSError, ValueError, SingletonUnavailable, OverflowError, PKIUnavailable):
         return 3
 
