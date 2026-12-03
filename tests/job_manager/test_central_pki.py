@@ -226,3 +226,46 @@ def test_leaf_renewal_failure_never_replaces_verified_identity(tmp_path,monkeypa
     assert not identity.key.exists()
     assert identity.ca.read_bytes()==saved["ca.pem"]
     assert identity.cert.read_bytes()==saved["server.pem"]
+
+
+def test_ca_bundle_cannot_change_trust_anchor(tmp_path):
+    a_root, b_root = tmp_path/"a", tmp_path/"b"
+    a = pki.ensure_server_identity(a_root, "127.0.0.1")
+    b = pki.ensure_server_identity(b_root, "127.0.0.1")
+    original = _bytes(a.directory)
+    other = _bytes(b.directory)
+    assert a.ca_sha256 != b.ca_sha256
+    executable = shutil.which("openssl")
+    a.ca.write_bytes(original["ca.pem"] + other["ca.pem"])
+    a.cert.write_bytes(other["server.pem"])
+    a.key.write_bytes(other["server.key"])
+    # Reproduce the old split trust check with two real independent roots.
+    pki._openssl(executable, a.directory, "verify", "-x509_strict",
+                 "-check_ss_sig", "-purpose", "sslserver", "-verify_ip",
+                 "127.0.0.1", "-trusted", "ca.pem", "server.pem")
+    rejected = _bytes(a.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(a_root, "127.0.0.1")
+    assert _bytes(a.directory) == rejected
+    for name, value in original.items():
+        (a.directory/name).write_bytes(value)
+    for extra in (original["ca.pem"], b"unexpected trailing content"):
+        a.ca.write_bytes(original["ca.pem"] + extra)
+        rejected = _bytes(a.directory)
+        with pytest.raises(pki.PKIUnavailable):
+            pki.ensure_server_identity(a_root, "127.0.0.1")
+        assert _bytes(a.directory) == rejected
+    a.ca.write_bytes(original["ca.pem"].replace(b"\n", b"\r\n"))
+    assert pki.ensure_server_identity(a_root, "127.0.0.1") == a
+    a.ca.write_bytes(original["ca.pem"])
+    assert _bytes(a.directory) == original
+
+
+def test_renewal_refuses_bundled_server_root(tmp_path):
+    root = tmp_path/"pki"
+    a = pki.ensure_server_identity(root, "127.0.0.1")
+    a.ca.write_bytes(a.ca.read_bytes() * 2)
+    rejected = _bytes(a.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.renew_server_identity(root, "127.0.0.1", a.ca_sha256)
+    assert _bytes(a.directory) == rejected

@@ -174,3 +174,5 @@
 - #423 P2: explicit server CA constraints/usage and private key consistency checks; real non-CA and corrupted CRT fixtures; fresh gates pending.
 - memory.md-20261203-central05b2.md (0a4e079ec549ead56961537200cf1c59ec7ce91f); prior indexes retained.
 - #423 P2 fixes 42fa39a; 05B2 explicit pinned-CA leaf renewal/recovery candidate, retains CA/key bytes and server key, stage/verify/fsync/replace only server.pem. Real renewal/failure tests; fresh gates pending.
+
+- 2026-12-03 PKI P2 candidate: reject CA bundles/trailing content before verification; hash OpenSSL DER of the same single root, accept CRLF. Disposable OpenSSL predicate 5/5; full hosted regressions/security review pending. No deployment.

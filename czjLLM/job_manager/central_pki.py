@@ -108,10 +108,24 @@ def _check_pair(executable, directory, name):
         raise PKIUnavailable("certificate and key mismatch")
 
 
+def _single_ca_der(executable, directory):
+    # OpenSSL's x509 reader selects the first certificate, while verify
+    # accepts a bundle. Require the complete file to represent exactly
+    # the one canonical certificate used for policy, key and trust checks.
+    raw = (directory/"ca.pem").read_bytes()
+    canonical = _openssl(executable, directory, "x509", "-in", "ca.pem",
+                         "-outform", "PEM", capture=True)
+    if raw.replace(b"\r\n", b"\n").strip(b" \t\r\n") != canonical.strip(b" \t\r\n"):
+        raise PKIUnavailable("CA must be a single canonical PEM certificate")
+    return _openssl(executable, directory, "x509", "-in", "ca.pem",
+                    "-outform", "DER", capture=True)
+
+
 def _validate_ca(executable, directory):
     _private_dir(directory)
     for name in ("ca.pem", "ca.key"):
         _private_file(directory/name)
+    der = _single_ca_der(executable, directory)
     # Explicitly trusted non-CA leaf certificates can pass verify against
     # themselves. Require the generated dedicated root CA extension policy.
     extensions = _openssl(executable, directory, "x509", "-in", "ca.pem",
@@ -126,7 +140,6 @@ def _validate_ca(executable, directory):
     _openssl(executable, directory, "verify", "-x509_strict", "-check_ss_sig",
              "-trusted", "ca.pem", "ca.pem")
     _check_pair(executable, directory, "ca")
-    der = ssl.PEM_cert_to_DER_cert((directory/"ca.pem").read_text(encoding="ascii"))
     return hashlib.sha256(der).hexdigest()
 
 
