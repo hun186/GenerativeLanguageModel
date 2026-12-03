@@ -161,8 +161,9 @@
 - memory.md-20261203-measured-baseline.md (754baee7efa692ea64a380c09371d63943cb6422).
 - #448 bound detail IPC candidate, all four write paths; CI/review pending.
 - memory.md-20261203-maint-policy.md (c28f4c5892f939444e19bd47ce9174fdb486f106).
-- #445 runbook; no live restore.
+- #445 runbook; #449 restored-stage HTTPS fixture; no live restore.
 - memory.md-20261203-recovery-runbook.md (6a488fd0522b52d6489923ced398d6424f03293d).
 - memory.md-20261203-capacity-16.md (bfdede0641a069edc5306b67cf05bfc5ed029ff2).
 - memory.md-20261203-bound-ipc.md (bcb76fb95915c5a66613f4add4f5d643bf9e00c5).
 - memory.md-20261203-bound-detail.md (0a44328f3a69cff8f6fdbfd98e98d04409e7b4e7).
+- memory.md-20261203-restored-https.md (1c7dffc73bc45dda5ef5c61d7073d6a23d3655da).
