@@ -721,3 +721,104 @@ def test_operator_concurrent_renewal_exact_leaf(enrollment_store):
     assert sorted(code for code, _ in replies) == [0, 3]
     history = renew.operator_history(root, "operator-1", server.ca_sha256, ca.ca_sha256)
     assert len(history) == 2 and history[0].status == "superseded"
+
+
+def test_operator_registry_dashboard_real_tls_admission(enrollment_store):
+    import http.client
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    root, server, ca, work = enrollment_store
+    first = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                   server.ca_sha256, ca.ca_sha256)
+    registry = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    calls = []
+    def snapshot():
+        calls.append(1)
+        return {"schema": 1, "scope": "test", "runs": []}
+    def context(cert, key):
+        ctx = ssl.create_default_context(cafile=str(server.ca))
+        ctx.load_cert_chain(str(cert), str(key))
+        return ctx
+    old_context = context(first.certificate, work/"device.key")
+    with DashboardServer(str(root), 0, snapshot_provider=snapshot, operator_registry=registry) as dash:
+        dash.start_managed()
+        try:
+            def request(ctx, path="/api/runs", bearer=True):
+                conn = http.client.HTTPSConnection("127.0.0.1", dash.server_port, context=ctx, timeout=60)
+                try:
+                    headers = {"Authorization": "Bearer "+dash.access} if bearer else {}
+                    conn.request("GET", path, headers=headers)
+                    response = conn.getresponse()
+                    status, body = response.status, response.read()
+                    return status, body
+                finally:
+                    conn.close()
+            assert request(old_context, "/", False)[0] == 200
+            assert request(old_context, bearer=False)[0] == 401
+            assert not calls
+            assert request(old_context)[0] == 200
+            assert len(calls) == 1
+            # A CA-signed leaf with the same CN but no registry generation
+            # must fail even with the valid bearer.
+            csr = _new_operator_csr(work, "unregistered")
+            stage = work/"unregistered-stage"
+            stage.mkdir(mode=0o700)
+            payload, _, _ = enroll._issue_record(shutil.which("openssl"), stage,
+                server.directory, ca.directory, server.ca_sha256, ca.ca_sha256, "operator-1", csr)
+            unknown = context(payload/"certificate.pem", work/"unregistered.key")
+            assert request(unknown)[0] == 403
+            assert request(unknown, "/", False)[0] == 403
+            second = renew.renew_operator(root, "operator-1", _new_operator_csr(work, "next"),
+                server.ca_sha256, ca.ca_sha256, first.certificate_sha256)
+            current = context(second.certificate, work/"next.key")
+            assert request(old_context)[0] == 403
+            assert request(current)[0] == 200
+            assert manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256,
+                                          revoke_sha256=second.certificate_sha256).status == "revoked"
+            # Same client TLS context, new request, no cached authorization.
+            assert request(current)[0] == 403
+            assert request(current, "/", False)[0] == 403
+            assert request(old_context)[0] == 403
+        finally:
+            dash.close_managed()
+
+
+def test_operator_registry_dashboard_fails_closed(enrollment_store):
+    import http.client
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.web_monitor_tls import MonitorTLS
+    root, server, ca, work = enrollment_store
+    first = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                   server.ca_sha256, ca.ca_sha256)
+    bad = OperatorRegistryTLS(str(root), "127.0.0.1", "0"*64, ca.ca_sha256)
+    with pytest.raises(pki.PKIUnavailable):
+        DashboardServer(str(root), 0, operator_registry=bad)
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    manual = MonitorTLS("127.0.0.1", str(server.cert), str(server.key), str(ca.ca))
+    with pytest.raises(ValueError):
+        DashboardServer(str(root), 0, tls=manual, operator_registry=gate)
+    assert gate.allows(object()) is False
+    ctx = ssl.create_default_context(cafile=str(server.ca))
+    ctx.load_cert_chain(str(first.certificate), str(work/"device.key"))
+    with DashboardServer(str(root), 0, operator_registry=gate) as dash:
+        dash.start_managed()
+        try:
+            metadata = first.directory/"registration.json"
+            saved = metadata.read_bytes()
+            metadata.write_bytes(b"{}")
+            conn = http.client.HTTPSConnection("127.0.0.1", dash.server_port, context=ctx, timeout=60)
+            try:
+                conn.request("GET", "/")
+                response = conn.getresponse()
+                assert response.status == 403
+                response.read()
+            finally:
+                conn.close()
+                metadata.write_bytes(saved)
+        finally:
+            dash.close_managed()

@@ -182,3 +182,5 @@
 - 05C3A candidate: verified operator status and exact-fingerprint atomic revocation marker; no TLS enforcement or renewal. #426 code/secret PASS, Linux pending at observation. API/known issues archived before trim; fresh CI/review pending.
 
 - #423–427 exact-head CI/secret/code PASS, security pending; 05C3B candidate renewal/history, fresh CI/review pending.
+
+- #428 exact CI/secret/code PASS; 05C3C standalone Registry TLS GET admission candidate, real TLS fixtures submitted; hosted/security/physical acceptance pending.

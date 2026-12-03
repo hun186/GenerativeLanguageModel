@@ -152,3 +152,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - known_issues.md-20261203-central05c3a.md (812de661d89cd86bbadd039528e14297f9a16caa); exact prior text.
 
 - 05C3B max16 generations, no privileged rollback defense/live peer gate; post-rename ambiguity; physical UAT pending.
+
+- 05C3C per-GET full OpenSSL chain/lease cost and admission-time race; manual TLS unchanged; no daemon, physical UAT or security approval.

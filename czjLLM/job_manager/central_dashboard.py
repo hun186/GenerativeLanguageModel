@@ -13,6 +13,8 @@ import time
 
 from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
 from czjLLM.job_manager.web_monitor_tls import MonitorTLS, tls_from_environ
+from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+from czjLLM.job_manager.central_pki import PKIUnavailable
 
 
 class DashboardServer(HTTPServer):
@@ -21,13 +23,17 @@ class DashboardServer(HTTPServer):
 
     def __init__(self, runtime_dir, port, *, snapshot_provider=None, diagnostic_provider=None,
                  comparison_provider=None, quality_provider=None, worker_activity_provider=None,
-                 tls=None):
+                 tls=None, operator_registry=None):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux dashboard only")
         if tls is not None and type(tls) is not MonitorTLS:
             raise ValueError("invalid TLS configuration")
-        self._tls_context = tls.context() if tls is not None else None
-        self._bind_host = tls.host if tls is not None else "127.0.0.1"
+        if operator_registry is not None and (type(operator_registry) is not OperatorRegistryTLS or tls is not None):
+            raise ValueError("registry TLS and manual TLS are mutually exclusive")
+        self._operator_registry = operator_registry
+        transport = operator_registry if operator_registry is not None else tls
+        self._tls_context = transport.context() if transport is not None else None
+        self._bind_host = transport.host if transport is not None else "127.0.0.1"
         self.runtime_dir = runtime_dir
         self.snapshot_provider = snapshot_provider
         self.diagnostic_provider = diagnostic_provider
@@ -189,6 +195,9 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._local_headers():
             return self._send(403, "forbidden")
+        registry = self.server._operator_registry
+        if registry is not None and not registry.allows(self.connection):
+            return self._send(403, "forbidden")
         assets = {"/": (HTML, "text/html; charset=utf-8"),
                   "/dashboard.css": (CSS, "text/css; charset=utf-8"),
                   "/dashboard.js": (JS, "text/javascript; charset=utf-8")}
@@ -243,9 +252,16 @@ def main():
     parser.add_argument("--port", type=int, default=9010)
     parser.add_argument("--link", action="store_true", help="retrieve existing managed link only")
     parser.add_argument("--mtls", action="store_true", help="explicit standalone private-interface mTLS")
+    parser.add_argument("--operator-pki-dir")
+    parser.add_argument("--expected-server-ca-sha256")
+    parser.add_argument("--expected-client-ca-sha256")
     args = parser.parse_args()
     if not sys.stdout.isatty():
         parser.error("interactive terminal required for private access link")
+    registry_args = (args.operator_pki_dir, args.expected_server_ca_sha256, args.expected_client_ca_sha256)
+    if any(value is not None for value in registry_args) and (
+            not args.mtls or not all(value is not None for value in registry_args)):
+        parser.error("registry mode requires --mtls, PKI directory and both CA fingerprints")
     if args.link and args.mtls:
         parser.error("--link and --mtls are mutually exclusive")
     if args.link:
@@ -257,16 +273,25 @@ def main():
         print("Private local access URL (do not share):", link, flush=True)
         return 0
     try:
-        tls = tls_from_environ(os.environ)
-        if args.mtls != (tls is not None):
-            raise ValueError("explicit mTLS mode and configuration must agree")
-        with DashboardServer(args.runtime_dir, args.port, tls=tls) as server:
+        registry = None
+        if args.operator_pki_dir is not None:
+            if os.environ.get("GLM_WEB_REMOTE") != "mtls" or any(
+                    os.environ.get(key) for key in ("GLM_WEB_TLS_CERT", "GLM_WEB_TLS_KEY", "GLM_WEB_CLIENT_CA")):
+                raise ValueError("explicit registry mTLS requires no manual TLS locators")
+            registry = OperatorRegistryTLS(args.operator_pki_dir, os.environ.get("GLM_WEB_HOST", "127.0.0.1"),
+                                           args.expected_server_ca_sha256, args.expected_client_ca_sha256)
+            tls = None
+        else:
+            tls = tls_from_environ(os.environ)
+            if args.mtls != (tls is not None):
+                raise ValueError("explicit mTLS mode and configuration must agree")
+        with DashboardServer(args.runtime_dir, args.port, tls=tls, operator_registry=registry) as server:
             print("Private local access URL (do not share):", server.operator_url, flush=True)
             try:
                 server.serve_forever(poll_interval=0.2)
             except KeyboardInterrupt:
                 pass
-    except (OSError, ValueError):
+    except (OSError, ValueError, PKIUnavailable):
         print("Dashboard unavailable", file=sys.stderr)
         return 3
     return 0
