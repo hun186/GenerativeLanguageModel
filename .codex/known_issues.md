@@ -93,7 +93,7 @@
 - Static AST + YAML two-file preview cannot prove the runtime selected these exact profiles, dynamic injected policy, concurrent malicious writer, actual stored ES data, output fidelity or effective server permissions. Nonliteral rerun assignments and unsafe/unknown inputs fail closed `UNAVAILABLE`. A result with no force/historical Timeline codes must NEVER authorize bulk replay. Hosted Linux/Windows CI, exact-head formal review, private workstation confirmation and explicit high-risk activation remain pending.
 - #312 historical review fixes: fixture newline; fail closed on wildcard/indirect exec, aliases, dynamic calls, non-allowlisted AST and annotations; only literal config/ordered stdlib env reads. Fingerprint is independent rerun gate. Complex profiles may return UNAVAILABLE; private ES policy/data unverified; explicit activation gate retained. Exact findings/tests archived.
 ## 2026-11-15 — Issue #294 stored Output Profile diagnostic limitations (Phase A)
-- Existing date-only audit may classify a dated Event with empty Timeline while current Output Profile rejects broken linked `event_ids` or other schema fields; this is an observation gap, not evidence that real ES rerun is needed. New offline aggregate audit reuses current Profile against saved NDJSON; old documents may have been written under different Profile versions. Profile acceptance does not guarantee source accuracy, extract completeness, live ES sink ACK, SRAF retrievability, or effective private rerun policy. Hosted Linux/Windows/Secret CI PASS and Codex 0 Findings on reviewed PR #314; no live source or ES data accessed.
+- Date-only audit can classify dated Event/empty Timeline while current Profile rejects broken event_ids/schema; offline NDJSON aggregate reuses current Profile; historical version may differ. Not rerun need, source accuracy, completeness, sink ACK, SRAF retrieval or private policy proof; #314 hosted/review PASS, no live ES/source.
 ## 2026-11-15 — #302 split-root diagnostic merged, real H100 root cause pending
 - One-folder log assumptions previously returned missing Meter/Audit for legitimate runs using separate roots. #315 safely reads three explicitly selected roots separately with no path/private values; `cross_source_run_identity=NOT_VERIFIED` and no causal inference. Hosted verification passed, but operator H100/LLM receipt correlation not established and runtime Queue/ES changes remain gated.
 ## 2026-11-15 — #302 Phase 2 Quality incident diagnostic merged
@@ -101,7 +101,7 @@
 ## 2026-11-16 — #317 offline Quality retry contract accepted, not ES runtime policy
 - Pure opt-in-off `quality_retry_contract.py` models max two completed rejected repairs, valid unknown and policy downgrades. It does NOT persist attempts, verify source/pipeline, provide cross-process CAS, alter private task YAML `.py`, or authorize production ES reindex/replay. Draft #312 remains P0 operator-gated.
 ## 2026-11-17 — #310 raw JSON remains privacy-gated after source reconciliation
-- Draft branch carries an on-demand GUI original/repair text comparison. The Linux mount allowlist and Windows fixed-volume classifier do not verify native workstation ACL, sync/backup, threat model, or true secure deletion. No automated TTL. The GUI selects by exact run/event; this does not validate source semantic fidelity or sink ACK. Latest CI/Code Review and independent privacy/security acceptance remain prerequisites; do not infer production availability from a merged branch tree.
+- Draft GUI original/repair comparison: mount/fixed-volume classifier not native ACL/sync/backup/threat model/secure deletion proof. No auto TTL; exact run/event selection not semantic fidelity or sink ACK. Latest CI/review and independent privacy/security required; no production availability inference.
 ## 2026-11-17 — Windows Consumer live-refill 尚未實機驗收
 此次改動僅有程式碼及離線 Queue/ACK fixture；沒有 Windows 執行主機、
 兩張 H100 的長時負載、Ollama HTTP 超時／取消驗證，亦未驗證大量 ES/SQL
@@ -158,3 +158,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 05E2 periodic detection, in-flight admissions retained; bounded joins not proof of stopped OpenSSL, no ENV timer policy, physical/security pending.
 - 05E3A samples not production SLO/physical evidence; 16-generation/shutdown stress and security pending.
 - known_issues.md-20261203-central05e3a.md (557330bb5bad415c87fbf75fdc0f419ec6812b1d); exact prior text.
+- Read-only revoked status not proof of durable ACK; post-rename ambiguity until successful retry.
+- known_issues.md-20261203-registry-hardening.md (8c86b3182ccc05ad5b2316c250ad248d8b704287); exact prior text.
