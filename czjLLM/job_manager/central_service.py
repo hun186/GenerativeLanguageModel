@@ -27,6 +27,8 @@ from czjLLM.job_manager.central_snapshot import (
     SNAPSHOT_REQUEST, MAX_SNAPSHOT_BYTES, decode_snapshot,
 )
 from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavailable
+from czjLLM.job_manager.web_monitor_tls import _valid_bind
+from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
 
 from czjLLM.job_manager import central_audit_comparison as comparison
 from czjLLM.job_manager import central_quality_protocol as quality
@@ -87,7 +89,6 @@ def _decode_dashboard_link(reply):
             return link if int(match.group(1)) <= 65535 else None
         match = re.fullmatch(r"https://([0-9.]{7,15})(?::([1-9][0-9]{0,4}))?/#([A-Za-z0-9_-]{43})", link)
         if match:
-            from czjLLM.job_manager.web_monitor_tls import _valid_bind
             host, port, _ = match.groups()
             if _valid_bind(host) and (port is None or 1 <= int(port) <= 65535):
                 return link
@@ -280,7 +281,6 @@ def main():
     try:
         operator_registry = None
         if args.operator_pki_dir is not None:
-            from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
             operator_registry = OperatorRegistryTLS(*registry_args)
         return run_service(args.runtime_dir, idle_timeout=args.idle_timeout,
                            heartbeat_timeout=args.heartbeat_timeout, dashboard_port=args.dashboard_port,
