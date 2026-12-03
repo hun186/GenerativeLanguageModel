@@ -161,3 +161,4 @@
 
 - [ ] 05E4A fresh gates; 05E4B private backup export/restore verification.
 - [ ] 05E4B fresh gates; isolated restore verification.
+- [ ] 05E4C gates; offline recovery policy/security/physical acceptance.

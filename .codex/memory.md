@@ -166,3 +166,4 @@
 
 - 05E4A complete pinned PKI inventory preflight, no export/restore; tests submitted.
 - 05E4B explicit private ZIP export candidate; no restore, fresh gates.
+- 05E4C isolated restore verification candidate; pinned archive/CA, no live restore.
