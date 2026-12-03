@@ -195,3 +195,9 @@
 
 .codex/archive/memory.md-20261203-restored-https.md -text
 .codex/archive/backlog.md-20261203-restored-https.md -text
+
+.codex/archive/memory.md-20261203-recovery-state.md -text
+.codex/archive/architecture.md-20261203-recovery-state.md -text
+.codex/archive/api_contract.md-20261203-recovery-state.md -text
+.codex/archive/known_issues.md-20261203-recovery-state.md -text
+.codex/archive/backlog.md-20261203-recovery-state.md -text
