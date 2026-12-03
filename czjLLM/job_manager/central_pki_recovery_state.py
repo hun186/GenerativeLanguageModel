@@ -3,7 +3,6 @@
 Exact comparison only; not authenticated freshness or live recovery approval.
 """
 import argparse
-from dataclasses import dataclass
 import hashlib
 import hmac
 import json
@@ -12,17 +11,11 @@ from czjLLM.job_manager.central_operator_enrollment import PIN, REGISTRY
 from czjLLM.job_manager.central_pki import (
     PKIUnavailable, _settings, _trusted_parent, _private_dir, _private_file, _acquire,
 )
-from czjLLM.job_manager.central_pki_backup import _inventory_locked
+from czjLLM.job_manager.central_pki_backup import (
+    OperatorState, _inventory_locked, _state_from_records,
+)
 from czjLLM.job_manager.central_pki_backup_verify import _verified_backup_stage
 from czjLLM.job_manager.central_singleton import SingletonUnavailable
-
-
-@dataclass(frozen=True)
-class OperatorState:
-    sha256: str
-    operators: int
-    generations: int
-    revoked: int
 
 
 def _state_locked(root, inventory, paths, host, server_pin, client_pin):
@@ -38,12 +31,7 @@ def _state_locked(root, inventory, paths, host, server_pin, client_pin):
         if len(data) != path.lstat().st_size:
             raise PKIUnavailable("operator state changed")
         records.append((relative.as_posix(), hashlib.sha256(data).hexdigest()))
-    evidence = [1, "glm-operator-state", host, server_pin, client_pin,
-                inventory.operators, inventory.generations, inventory.revoked,
-                sorted(records)]
-    encoded = json.dumps(evidence, ensure_ascii=True, separators=(",", ":")).encode("ascii")
-    return OperatorState(hashlib.sha256(encoded).hexdigest(), inventory.operators,
-                         inventory.generations, inventory.revoked)
+    return _state_from_records(inventory, records, host, server_pin, client_pin)
 
 
 def capture_operator_state(directory, host, expected_server_ca_sha256, expected_client_ca_sha256):

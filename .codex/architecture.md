@@ -148,14 +148,14 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - architecture.md-20261203-central05e1.md (fb6bc78d098b48a6ae4c78efefb51f2bfc7e6cbe).
 - 05E2 opt-in separate worker, verified fresh context atomically swapped, detected failure blocks new handshakes/link; no IPC reset.
 - architecture.md-20261203-central05e2.md (61be2b551550d668403363fd7c08d821a2a8c952).
-- 05E3 real 1/4/16-gen and shutdown fixtures.
 - Registry record parse fails closed; idempotent revocation repeats directory durability barrier.
 - architecture.md-20261203-registry-hardening.md (294e8b5b273aef0557954ff9937343cf38291aa6).
-- 05E4 bounded inventory/private export/isolated verify; state digest under lease.
+- 05E4 inventory/private export/isolated verify; paired state/ZIP hashes under one lease.
 - 05E3D/E cancel read-only lease/crypto; reap before release, no mutation cancellation.
-- 05E3B one combined x509 metadata read per generation; all trust/policy/record checks retained.
+- 05E3B combined x509 metadata; trust/policy/records unchanged.
 - architecture.md-20261203-measured-baseline.md (486bc21548e45a794213172902b78a4f6df1a24a).
 - architecture.md-20261203-maint-policy.md (b54b108cd0503c6e9cb624d62b2a43a981b34605).
 - architecture.md-20261203-bound-ipc.md (fc6eb2078361da2405703d04f6c3e39bbeed4450).
 - architecture.md-20261203-bound-detail.md (c76c1ab62eb72fa2103c6cfbc8ef4420f4996523).
 - architecture.md-20261203-recovery-state.md (086255858d320ca2fd278019eee06c5e420ae69a).
+- architecture.md-20261203-paired-receipt.md (f9ca334488c02e1cadc8a8e47dfafbc6ad6125d7).

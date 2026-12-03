@@ -106,3 +106,7 @@ See [preflight](web_monitor_central_backup_preflight.md),
 [benchmark](web_monitor_central_registry_benchmark.md).
 
 See [independent operator-state receipt comparison](web_monitor_central_recovery_state.md). Require a current independently retained receipt, never one derived from the candidate archive. Matching is not live restore approval.
+
+For new exports, retain the paired archive_sha256/operator_state_sha256 from
+one successful leased operation; compare with independently retained current
+operator state at recovery time. A paired receipt alone never proves freshness.
