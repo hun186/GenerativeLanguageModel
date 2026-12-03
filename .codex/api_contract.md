@@ -185,5 +185,5 @@ Accepted through #239; historical chronology is archived.
 - api_contract.md-20261203-central05c3a.md (9cb45831aca0ab5ea9874c670506eadfd8e1116e); exact prior text.
 - 05C3C registry mTLS: docs/usage/web_monitor_central_operator_gate.md; GET 403, bearer retained.
 - api_contract.md-20261203-central05c3c.md (e0e2301230f5ee5a45e726cd4772b72f74bf64e5); exact pre-change text.
-- 05D1 planned explicit service CLI/private HTTPS discovery; 05D2 ENV/autostart and existing-daemon matching separate.
+- 05D1 explicit service CLI/private HTTPS discovery: docs/usage/web_monitor_central_managed_https.md; failure exit3; 05D2 ENV/mode matching separate.
 - api_contract.md-20261203-central05d1.md (56a7ba48d10157ea7de31aecbd00a168ac019a9f); exact pre-change text.

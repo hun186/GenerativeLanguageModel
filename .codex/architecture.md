@@ -141,5 +141,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - Archive: .codex/archive/architecture.md-20261203-central05c2.md.
 - 05C3A/B shared lease: verified status/revocation, atomic append, full 16-generation chain verify, latest only.
 - 05C3C standalone Registry TLS: actual peer DER/current chain every GET; bearer retained.
-- 05D1 plan: singleton-managed Registry HTTPS with live providers/local IPC, disjoint PKI/runtime roots and explicit failure no downgrade.
+- 05D1 singleton Registry HTTPS with live providers/local IPC, disjoint PKI/runtime roots; explicit failure no fallback.
 - architecture.md-20261203-central05d1.md (f5c0cf9f08ad3cda060d08da00fe979c2a59c396); exact pre-change text.

@@ -76,17 +76,29 @@ def query_service_snapshot(runtime_dir):
     return decode_snapshot(reply)
 
 
-def query_dashboard_link(runtime_dir):
-    """Same-UID local operator discovery; never starts a service or logs link."""
-    reply = _exchange(runtime_dir, DASHBOARD_LINK_REQUEST)
-    if reply is None:
+def _decode_dashboard_link(reply):
+    """Accept legacy loopback HTTP or private IPv4 HTTPS discovery only."""
+    if type(reply) is not bytes or len(reply) > 512:
         return None
     try:
         link = reply.decode("ascii")
         match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/#([A-Za-z0-9_-]{43})", link)
-        return link if match and int(match.group(1)) <= 65535 else None
+        if match:
+            return link if int(match.group(1)) <= 65535 else None
+        match = re.fullmatch(r"https://([0-9.]{7,15})(?::([1-9][0-9]{0,4}))?/#([A-Za-z0-9_-]{43})", link)
+        if match:
+            from czjLLM.job_manager.web_monitor_tls import _valid_bind
+            host, port, _ = match.groups()
+            if _valid_bind(host) and (port is None or 1 <= int(port) <= 65535):
+                return link
+        return None
     except (ValueError, UnicodeError):
         return None
+
+
+def query_dashboard_link(runtime_dir):
+    """Same-UID operator discovery; never starts a service or logs its link."""
+    return _decode_dashboard_link(_exchange(runtime_dir, DASHBOARD_LINK_REQUEST))
 
 
 def publish_service(runtime_dir, run_id, generation, observation, *, register=False):
@@ -177,7 +189,7 @@ def _remove_stale(path):
 
 
 def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
-                dashboard_port=None):
+                dashboard_port=None, operator_registry=None):
     """Hold singleton through cleanup; serialize admission vs idle closure.
 
     No other thread mutates the registry. A request not yet accepted when
@@ -185,6 +197,15 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
     Lost contact never authorizes shutdown. Readiness is not activity.
     """
     path = _path(runtime_dir)
+    if operator_registry is not None:
+        from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+        if (type(operator_registry) is not OperatorRegistryTLS
+                or type(dashboard_port) is not int or not 0 <= dashboard_port <= 65535):
+            raise ValueError("explicit registry HTTPS requires a dashboard port")
+        runtime = path.parent.resolve()
+        pki = Path(operator_registry.directory).resolve()
+        if runtime == pki or runtime in pki.parents or pki in runtime.parents:
+            raise ValueError("runtime and persistent PKI directories must be separate")
     lease = SingletonLease.try_acquire(path.parent)
     if lease is None:
         return 2
@@ -208,12 +229,15 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                     diagnostic_provider=registry.diagnostic_snapshot,
                                                     comparison_provider=registry.comparison_snapshot,
                                                     quality_provider=registry.quality_snapshot,
-                                                    worker_activity_provider=registry.worker_activity_snapshot)
+                                                    worker_activity_provider=registry.worker_activity_snapshot,
+                                                    operator_registry=operator_registry)
                         dashboard.start_managed()
                     except (OSError, ValueError, RuntimeError):
                         if dashboard is not None:
                             dashboard.close_managed()
                         dashboard = None
+                        if operator_registry is not None:
+                            return 3
                 while not registry.shutdown_eligible():
                     try:
                         conn, _ = listener.accept()
@@ -242,11 +266,26 @@ def main():
     parser.add_argument("--idle-timeout", type=float, default=7200)
     parser.add_argument("--heartbeat-timeout", type=float, default=20)
     parser.add_argument("--dashboard-port", type=int, default=None)
+    parser.add_argument("--operator-pki-dir")
+    parser.add_argument("--operator-host")
+    parser.add_argument("--expected-server-ca-sha256")
+    parser.add_argument("--expected-client-ca-sha256")
     args = parser.parse_args()
+    registry_args = (args.operator_pki_dir, args.operator_host,
+                     args.expected_server_ca_sha256, args.expected_client_ca_sha256)
+    if any(value is not None for value in registry_args) and (
+            args.dashboard_port is None or not all(value is not None for value in registry_args)):
+        parser.error("registry HTTPS requires a dashboard port, PKI directory, host and both pins")
+    from czjLLM.job_manager.central_pki import PKIUnavailable
     try:
+        operator_registry = None
+        if args.operator_pki_dir is not None:
+            from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+            operator_registry = OperatorRegistryTLS(*registry_args)
         return run_service(args.runtime_dir, idle_timeout=args.idle_timeout,
-                           heartbeat_timeout=args.heartbeat_timeout, dashboard_port=args.dashboard_port)
-    except (OSError, ValueError, SingletonUnavailable, OverflowError):
+                           heartbeat_timeout=args.heartbeat_timeout, dashboard_port=args.dashboard_port,
+                           operator_registry=operator_registry)
+    except (OSError, ValueError, SingletonUnavailable, OverflowError, PKIUnavailable):
         return 3
 
 

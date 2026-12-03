@@ -149,5 +149,5 @@
 - 05C3A status/revoke candidate; #426 review/scan PASS at observation; API/known issues archived before trim.
 - #423–427 exact-head CI/secret/code PASS, security pending; 05C3B candidate renewal/history, fresh CI/review pending.
 - #428 exact CI/secret/code PASS; 05C3C standalone Registry TLS GET admission candidate, real TLS fixtures submitted; hosted/security/physical acceptance pending.
-- #429 secret PASS, CI/review pending at observation; 05D1 managed Registry HTTPS planned; fresh hosted/security gates required.
+- #429 secret PASS, CI/review pending at observation; 05D1 managed Registry HTTPS submitted with real service tests; fresh hosted/security gates required. API/architecture/memory archives exact.
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
