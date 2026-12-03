@@ -155,3 +155,4 @@
 - #452/#453 exact HEAD CI/scan/code review PASS; independent security requested. Candidate parameterizes real HTTPS fixture for published Store and disposable stage; source/backup immutability, renewed/revoked leaves, bearer, isolated revocation; new gates pending.
 - CENTRAL-05 delivery fixture evidence candidate: ten exact disposable test nodes, clean HEAD before/after, strict bounded JUnit/no skips; no independent security, physical or release claim. CI pending.
 - #454/#455 scan/code PASS; CI pending. Dedicated read-only exact-HEAD Hosted fixture job candidate; no production approval.
+- CENTRAL-05 supplied evidence consistency checker candidate; always HOLD; authentic/physical gates separate.
