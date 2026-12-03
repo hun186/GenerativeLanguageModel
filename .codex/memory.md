@@ -152,3 +152,4 @@
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot memory.md-20261203-recovery-index.md (9679a0b911b822ce8b367f3df08f98e3067afade).
 - Dec3 archive-index compaction: six exact snapshots retained; active contracts/receipts unchanged; regression submitted.
 - #452 index compaction submitted; #453 new-store offline recovery candidate, four pins, atomic no-clobber; real stale/race/durability tests pending.
+- #452/#453 exact HEAD CI/scan/code review PASS; independent security requested. Candidate parameterizes real HTTPS fixture for published Store and disposable stage; source/backup immutability, renewed/revoked leaves, bearer, isolated revocation; new gates pending.
