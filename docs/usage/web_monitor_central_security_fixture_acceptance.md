@@ -27,3 +27,5 @@ formal code review, independent security review, accepted parents, owner
 approval when applicable and separate physical LAN/browser, encrypted backup,
 maintenance and resource evidence. This tool does not establish those gates
 or deploy/activate any Store.
+
+Hosted CI candidate adds a separate read-only Linux job checking out the exact PR head (not the synthetic merge commit), installs isolated dependencies, and executes this CLI as a required non-skipping step. The full existing offline E2E job is unchanged; the fixture job does not represent independent security or physical acceptance.
