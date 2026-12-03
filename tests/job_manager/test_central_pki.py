@@ -2192,15 +2192,19 @@ def test_bound_detail_preserves_individual_size_and_operation_limits():
             bind_detail_update(wire,"a"*64)
 
 
-def test_verified_backup_stage_real_https_admission(enrollment_store, tmp_path):
-    """A verified disposable stage must enforce the restored operator history."""
+@pytest.mark.parametrize("published", [False, True], ids=["disposable-stage", "published-new-store"])
+def test_verified_backup_stage_real_https_admission(enrollment_store, tmp_path, published):
+    """Both disposable and published recovery enforce the operator history."""
     import http.client
+    from contextlib import nullcontext
     from urllib.parse import urlsplit
     from czjLLM.job_manager import central_operator_enrollment as enroll
     from czjLLM.job_manager import central_operator_management as manage
     from czjLLM.job_manager import central_operator_renewal as renew
     from czjLLM.job_manager import central_pki_backup as backup
     from czjLLM.job_manager import central_pki_backup_verify as verify
+    from czjLLM.job_manager import central_pki_offline_recovery as recover
+    from czjLLM.job_manager import central_pki_recovery_state as state
     from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
     from czjLLM.job_manager.central_dashboard import DashboardServer
     root, server, ca, work = enrollment_store
@@ -2231,8 +2235,20 @@ def test_verified_backup_stage_real_https_admission(enrollment_store, tmp_path):
         (client_context(current.certificate, work/"restored-current.key"),200),
         (client_context(revoked.certificate, work/"restored-revoked.key"),403),
     )
-    with verify._verified_backup_stage(archive, workspace, "127.0.0.1", *pins,
-            exported.archive_sha256, confirm_private_workspace=True) as (stage, inventory):
+    target = workspace/"published-store"
+    if published:
+        independent = state.capture_operator_state(root, "127.0.0.1", *pins)
+        assert recover.recover_new_store(archive, target, "127.0.0.1", *pins,
+                    exported.archive_sha256, independent.sha256,
+                    confirm_offline_recovery=True) == independent
+        assert state.capture_operator_state(target, "127.0.0.1", *pins) == independent
+        assert {p.relative_to(target).as_posix(): p.read_bytes()
+                for p in target.rglob("*") if p.is_file()} == source_before
+        stage_context = nullcontext((target, backup.inspect_backup_source(target, "127.0.0.1", *pins)))
+    else:
+        stage_context = verify._verified_backup_stage(archive, workspace, "127.0.0.1", *pins,
+                    exported.archive_sha256, confirm_private_workspace=True)
+    with stage_context as (stage, inventory):
         assert stage != root and workspace in stage.parents
         assert inventory == exported.inventory
         assert (inventory.operators, inventory.generations, inventory.revoked) == (2,3,1)
@@ -2265,7 +2281,11 @@ def test_verified_backup_stage_real_https_admission(enrollment_store, tmp_path):
             request(contexts[1][0],"/api/runs",403)
         finally:
             dashboard.close_managed()
-    assert not list(workspace.iterdir())
+    if published:
+        assert list(workspace.iterdir()) == [target]
+        assert manage.manage_operator(target,"operator-1",*pins).status == "revoked"
+    else:
+        assert not list(workspace.iterdir())
     assert archive.read_bytes() == archive_before
     assert source_before == {p.relative_to(root).as_posix(): p.read_bytes()
                              for p in root.rglob("*") if p.is_file()}
