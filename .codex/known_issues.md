@@ -158,3 +158,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 05D1 explicit service only; long authorization shutdown, latency, independent security and physical UAT pending.
 
 - 05D2 startup config digest not live health; separate IPC exchanges can race restart; no rollout, physical UAT/security pending.
+
+- 05E1 only valid leaf auto-renewal; expired/missing/corrupt explicit recovery; timer/reload/physical acceptance pending.

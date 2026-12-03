@@ -149,11 +149,9 @@
 - 05C3A status/revoke candidate; #426 review/scan PASS at observation; API/known issues archived before trim.
 - #423–427 exact-head CI/secret/code PASS, security pending; 05C3B candidate renewal/history, fresh CI/review pending.
 - #428 exact CI/secret/code PASS; 05C3C standalone Registry TLS GET admission candidate, real TLS fixtures submitted; hosted/security/physical acceptance pending.
-- #429 secret PASS, CI/review pending at observation; 05D1 managed Registry HTTPS submitted with real service tests; fresh hosted/security gates required. API/architecture/memory archives exact.
+- #429 exact CI/scan/review PASS; 05D1 managed HTTPS candidate, archived API/architecture/memory.
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
-
-- #430 P1: move registry TLS and link validator imports outside try/except per AGENTS; prior CI/scan PASS, fresh gates pending. #429 CI/review PASS; security pending.
-
-- 05D2 explicit ENV/autostart + exact config digest IPC; tests submitted, fresh gates pending. #430 P1 corrected.
-
-- #431 P2: recheck config digest after ping succeeds (initial/startup); four deterministic probe-order tests; fresh gates pending.
+- #430 P1 imports outside try/except; previous CI/scan PASS; new review PASS, CI pending.
+- #431 05D2 ENV/config digest candidate; P2 recheck after successful ping, four probe-order regressions, fresh gates pending.
+- #431 P2 recheck fixed; 05E1 one-shot valid-leaf maintenance candidate, real short-life/concurrent tests submitted; fresh gates pending.
+- memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.

@@ -1067,3 +1067,78 @@ def test_registry_config_rechecked_after_ping(monkeypatch, tmp_path, during_laun
                                  operator_registry=gate) is matching
     assert not values
     assert len(launches) == int(during_launch)
+
+
+def test_server_maintenance_threshold_and_preserved_keys(tmp_path, monkeypatch):
+    root = tmp_path/"pki"
+    identity = pki.ensure_server_identity(root, "127.0.0.1")
+    original = _bytes(identity.directory)
+    args = (root, "127.0.0.1", identity.ca_sha256)
+    current = pki.maintain_server_identity(*args)
+    assert current.status == "unchanged"
+    assert _bytes(identity.directory) == original
+    for days in (0, 91, True):
+        with pytest.raises(pki.PKIUnavailable):
+            pki.maintain_server_identity(*args, renewal_days=days)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.maintain_server_identity(root, "127.0.0.1", "0"*64)
+    assert _bytes(identity.directory) == original
+    # Issue a real short-lived leaf via the existing pinned renewal path.
+    with monkeypatch.context() as m:
+        m.setattr(pki, "SERVER_DAYS", 7)
+        pki.renew_server_identity(*args)
+    short = _bytes(identity.directory)
+    result = pki.maintain_server_identity(*args)
+    assert result.status == "renewed"
+    final = _bytes(identity.directory)
+    assert final["server.pem"] != short["server.pem"]
+    assert all(final[name] == original[name] for name in ("ca.pem","ca.key","server.key"))
+    assert pki.maintain_server_identity(*args).status == "unchanged"
+    assert _bytes(identity.directory) == final
+
+
+def test_server_maintenance_corrupt_missing_and_unsafe_leaf(tmp_path):
+    root = tmp_path/"pki"
+    identity = pki.ensure_server_identity(root, "127.0.0.1")
+    args = (root, "127.0.0.1", identity.ca_sha256)
+    leaf = identity.cert
+    original = leaf.read_bytes()
+    for raw in (b"", b"corrupt", original+original):
+        leaf.write_bytes(raw)
+        with pytest.raises(pki.PKIUnavailable):
+            pki.maintain_server_identity(*args)
+        assert leaf.read_bytes() == raw
+    leaf.unlink()
+    with pytest.raises(pki.PKIUnavailable):
+        pki.maintain_server_identity(*args)
+    assert not leaf.exists()
+    leaf.symlink_to(identity.ca)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.maintain_server_identity(*args)
+    assert leaf.is_symlink()
+
+
+def test_server_maintenance_concurrent_ticks(tmp_path, monkeypatch):
+    root = tmp_path/"pki"
+    identity = pki.ensure_server_identity(root, "127.0.0.1")
+    with monkeypatch.context() as m:
+        m.setattr(pki, "SERVER_DAYS", 7)
+        pki.renew_server_identity(root, "127.0.0.1", identity.ca_sha256)
+    cmd = [sys.executable, "-m", "czjLLM.job_manager.central_pki", str(root),
+           "--host", "127.0.0.1", "--maintain-days", "30",
+           "--expected-ca-sha256", identity.ca_sha256]
+    children = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
+    try:
+        replies = []
+        for child in children:
+            out, err = child.communicate(timeout=90)
+            assert child.returncode == 0, err.decode(errors="replace")
+            replies.append(json.loads(out))
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+    assert sorted(x["status"] for x in replies) == ["renewed","unchanged"]
+    assert len({x["certificate_sha256"] for x in replies}) == 1
+    assert all(x["listener_reloaded"] is False for x in replies)
