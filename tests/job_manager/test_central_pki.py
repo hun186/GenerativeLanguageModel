@@ -375,3 +375,129 @@ def test_client_ca_refuses_bundles_in_either_role(tmp_path):
         client.ensure_client_ca(root, server.ca_sha256)
     assert _bytes(server.directory) == rejected_server
     assert ca.ca.read_bytes() == original
+
+
+@pytest.fixture
+def enrollment_store(tmp_path):
+    from czjLLM.job_manager import central_client_ca as client
+    root = tmp_path/"pki"
+    server = pki.ensure_server_identity(root, "127.0.0.1")
+    ca = client.ensure_client_ca(root, server.ca_sha256)
+    work = tmp_path/"operator-device"
+    work.mkdir(mode=0o700)
+    pki._openssl(shutil.which("openssl"), work, "req", "-new", "-newkey",
+                 "rsa:2048", "-nodes", "-subj", "/CN=Untrusted",
+                 "-addext", "basicConstraints=CA:TRUE",
+                 "-addext", "extendedKeyUsage=serverAuth",
+                 "-addext", "subjectAltName=DNS:untrusted.invalid",
+                 "-keyout", "device.key", "-out", "device.csr")
+    return root, server, ca, work
+
+
+def test_operator_enrollment_role_and_private_key_boundary(enrollment_store):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    root, server, ca, work = enrollment_store
+    original = _bytes(server.directory)
+    ca_original = {n:(ca.directory/n).read_bytes() for n in ("ca.pem", "ca.key")}
+    key = (work/"device.key").read_bytes()
+    csr = (work/"device.csr").read_bytes()
+    result = enroll.enroll_operator(root, "operator-1", csr, server.ca_sha256, ca.ca_sha256)
+    record = json.loads((result.directory/"registration.json").read_text())
+    assert record["operator_id"] == "operator-1"
+    assert record["serial"] == result.serial
+    assert record["certificate_sha256"] == result.certificate_sha256
+    assert record["client_ca_sha256"] == ca.ca_sha256
+    assert record["server_ca_sha256"] == server.ca_sha256
+    assert hashlib.sha256(ssl.PEM_cert_to_DER_cert(result.certificate.read_text())).hexdigest() == result.certificate_sha256
+    assert sorted(p.name for p in result.directory.iterdir()) == ["certificate.pem", "registration.json"]
+    assert all(p.stat().st_mode & 0o077 == 0 for p in result.directory.iterdir())
+    exe = shutil.which("openssl")
+    assert pki._openssl(exe, result.directory, "x509", "-in", "certificate.pem",
+                        "-subject", "-nameopt", "RFC2253", "-noout", capture=True).strip() == b"subject=CN=operator-1"
+    assert b"untrusted.invalid" not in pki._openssl(exe, result.directory, "x509",
+                        "-in", "certificate.pem", "-text", "-noout", capture=True)
+    pki._openssl(exe, result.directory, "verify", "-x509_strict", "-purpose", "sslclient",
+                 "-trusted", str(ca.ca), "certificate.pem")
+    for trust, purpose in ((server.ca, "sslclient"), (ca.ca, "sslserver")):
+        with pytest.raises(pki.PKIUnavailable):
+            pki._openssl(exe, result.directory, "verify", "-x509_strict", "-purpose",
+                         purpose, "-trusted", str(trust), "certificate.pem")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_cert_chain(str(result.certificate), str(work/"device.key"))
+    saved = {p.name:p.read_bytes() for p in result.directory.iterdir()}
+    with pytest.raises(pki.PKIUnavailable):
+        enroll.enroll_operator(root, "operator-1", csr, server.ca_sha256, ca.ca_sha256)
+    assert {p.name:p.read_bytes() for p in result.directory.iterdir()} == saved
+    assert (work/"device.key").read_bytes() == key
+    assert _bytes(server.directory) == original
+    assert {n:(ca.directory/n).read_bytes() for n in ca_original} == ca_original
+
+
+def test_operator_enrollment_refuses_invalid_inputs_and_failure(enrollment_store, monkeypatch):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    root, server, ca, work = enrollment_store
+    csr = (work/"device.csr").read_bytes()
+    exe = shutil.which("openssl")
+    der = pki._openssl(exe, work, "req", "-in", "device.csr", "-outform", "DER", capture=True)
+    (work/"damaged.der").write_bytes(der[:-1]+bytes([der[-1]^1]))
+    pki._openssl(exe, work, "req", "-inform", "DER", "-in", "damaged.der", "-out", "damaged.csr")
+    pki._openssl(exe, work, "req", "-new", "-newkey", "rsa:1024", "-nodes",
+                 "-subj", "/CN=Weak", "-keyout", "weak.key", "-out", "weak.csr")
+    for op, data, s, c in (
+        ("../escape", csr, server.ca_sha256, ca.ca_sha256),
+        ("operator-1", csr, "0"*64, ca.ca_sha256),
+        ("operator-1", csr, server.ca_sha256, "0"*64),
+        ("operator-1", csr+csr, server.ca_sha256, ca.ca_sha256),
+        ("operator-1", b"invalid", server.ca_sha256, ca.ca_sha256),
+        ("operator-1", (work/"damaged.csr").read_bytes(), server.ca_sha256, ca.ca_sha256),
+        ("operator-1", (work/"weak.csr").read_bytes(), server.ca_sha256, ca.ca_sha256),
+        ("operator-1", b"x"*(pki.MAX_FILE_BYTES+1), server.ca_sha256, ca.ca_sha256),
+    ):
+        with pytest.raises(pki.PKIUnavailable):
+            enroll.enroll_operator(root, op, data, s, c)
+        assert not (root/enroll.REGISTRY).exists()
+    original = enroll._openssl
+    def fail(executable, directory, *args, **kwargs):
+        if args[:2] == ("x509", "-req"):
+            raise pki.PKIUnavailable("injected signing failure")
+        return original(executable, directory, *args, **kwargs)
+    monkeypatch.setattr(enroll, "_openssl", fail)
+    with pytest.raises(pki.PKIUnavailable):
+        enroll.enroll_operator(root, "operator-1", csr, server.ca_sha256, ca.ca_sha256)
+    assert not (root/enroll.REGISTRY).exists()
+    assert not list(root.glob(".operator-stage-*"))
+    monkeypatch.setattr(enroll, "_openssl", original)
+    assert enroll.enroll_operator(root, "operator-1", csr, server.ca_sha256, ca.ca_sha256).certificate.is_file()
+
+
+def test_operator_enrollment_concurrent_duplicate_and_unsafe_locator(enrollment_store):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    root, server, ca, work = enrollment_store
+    cmd = [sys.executable, "-m", "czjLLM.job_manager.central_operator_enrollment",
+           str(root), "--operator-id", "operator-1", "--csr", str(work/"device.csr"),
+           "--expected-server-ca-sha256", server.ca_sha256,
+           "--expected-client-ca-sha256", ca.ca_sha256]
+    children = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
+    try:
+        replies = []
+        for child in children:
+            out, err = child.communicate(timeout=90)
+            replies.append((child.returncode, json.loads(out)))
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+    assert sorted(code for code, _ in replies) == [0, 3]
+    assert sorted(r["status"] for _, r in replies) == ["registered", "unavailable"]
+    registry = root/enroll.REGISTRY
+    assert sorted(p.name for p in registry.iterdir()) == ["operator-1"]
+    assert sorted(p.name for p in (registry/"operator-1").iterdir()) == ["certificate.pem", "registration.json"]
+    (registry/"operator-2").symlink_to(work, target_is_directory=True)
+    with pytest.raises(pki.PKIUnavailable):
+        enroll.enroll_operator(root, "operator-2", (work/"device.csr").read_bytes(),
+                               server.ca_sha256, ca.ca_sha256)
+    assert (registry/"operator-2").is_symlink()
+    (work/"link.csr").symlink_to(work/"device.csr")
+    with pytest.raises(OSError):
+        enroll._read_csr(work/"link.csr")

@@ -176,3 +176,5 @@
 - #423/#424 Linux/Windows/Review passed previous heads; #423 PEM test marker secret gate failed, replaced via real OpenSSL DER serialization, synced 95cc432/26f2936; fresh gates pending. 05C1 separate pinned server CA client trust root candidate, no enrollment/listener yet.
 
 - 2026-12-03 PKI P2 candidate: reject CA bundles/trailing content before verification; hash OpenSSL DER of the same single root, accept CRLF. Disposable OpenSSL predicate 5/5; full hosted regressions/security review pending. No deployment.
+
+- 05C2 local admin CSR signing and atomic registration candidate; 90-day RSA client leaf, dual pins; no operator key. Hosted/security gates pending; sandbox primitive checks only.
