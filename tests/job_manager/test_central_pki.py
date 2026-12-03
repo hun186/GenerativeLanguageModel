@@ -2270,3 +2270,82 @@ def test_verified_backup_stage_real_https_admission(enrollment_store, tmp_path):
     assert source_before == {p.relative_to(root).as_posix(): p.read_bytes()
                              for p in root.rglob("*") if p.is_file()}
     assert manage.manage_operator(root,"operator-1",*pins).status == "valid"
+
+
+def test_recovery_state_independent_pin_rejects_stale_enrollment_renewal_and_revocation(enrollment_store, tmp_path):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    from czjLLM.job_manager import central_pki_backup as backup
+    from czjLLM.job_manager import central_pki_recovery_state as state
+    root, server, ca, work = enrollment_store
+    pins = (server.ca_sha256, ca.ca_sha256)
+    args = (root, "127.0.0.1", *pins)
+    first = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(), *pins)
+    offline = tmp_path/"state-offline"
+    offline.mkdir(mode=0o700)
+    workspace = tmp_path/"state-verify"
+    workspace.mkdir(mode=0o700)
+
+    def capture():
+        return state.capture_operator_state(*args)
+
+    def export(name):
+        file = offline/name
+        result = backup.export_backup(*args, file, confirm_private_backup=True)
+        return file, result.archive_sha256
+
+    def verify(snapshot, pin):
+        return state.verify_recovery_state(snapshot[0], workspace, args[1], *pins,
+                          snapshot[1], pin, confirm_private_workspace=True)
+
+    original = capture()
+    assert capture() == original
+    old = export("old.zip")
+    assert verify(old, original.sha256) == original
+    pki.renew_server_identity(root, args[1], pins[0])
+    assert capture() == original
+    enroll.enroll_operator(root, "operator-2", _new_operator_csr(work, "state-second"), *pins)
+    enrolled = capture()
+    assert enrolled.operators == 2 and enrolled.sha256 != original.sha256
+    with pytest.raises(pki.PKIUnavailable):
+        verify(old, enrolled.sha256)
+    pre_renewal = export("pre-renewal.zip")
+    current = renew.renew_operator(root, "operator-1", _new_operator_csr(work, "state-next"),
+                                    *pins, first.certificate_sha256)
+    renewed = capture()
+    assert renewed.generations == 3 and renewed.sha256 != enrolled.sha256
+    with pytest.raises(pki.PKIUnavailable):
+        verify(pre_renewal, renewed.sha256)
+    pre_revoke = export("pre-revoke.zip")
+    manage.manage_operator(root, "operator-1", *pins, revoke_sha256=current.certificate_sha256)
+    revoked = capture()
+    assert revoked.revoked == 1 and revoked.sha256 != renewed.sha256
+    with pytest.raises(pki.PKIUnavailable):
+        verify(pre_revoke, revoked.sha256)
+    latest = export("latest.zip")
+    assert verify(latest, revoked.sha256) == revoked
+    with pytest.raises(pki.PKIUnavailable):
+        verify(latest, "0"*64)
+    assert not list(workspace.iterdir())
+    # A stale reference still matches the old snapshot, deliberately.
+    assert verify(old, original.sha256) == original
+    assert capture() == revoked
+
+
+def test_recovery_state_cli_reports_no_freshness_or_live_restore(enrollment_store, capsys):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_pki_recovery_state as state
+    root, server, ca, work = enrollment_store
+    enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                          server.ca_sha256, ca.ca_sha256)
+    args = ["capture", str(root), "--host", "127.0.0.1",
+            "--expected-server-ca-sha256", server.ca_sha256,
+            "--expected-client-ca-sha256", ca.ca_sha256]
+    assert state.main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "captured"
+    assert report["operators"] == 1 and len(report["operator_state_sha256"]) == 64
+    assert report["freshness_proven"] is report["live_restore_performed"] is False
+    assert "operator-1" not in json.dumps(report)
+    assert str(root) not in json.dumps(report)
