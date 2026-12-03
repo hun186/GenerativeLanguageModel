@@ -141,3 +141,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - Archive: .codex/archive/architecture.md-20261203-central05c2.md.
 
 - 05C3A local verified status + atomic revocation.json under shared lease; no listener consumption.
+
+- 05C3B bounded 16-generation successor chain; atomic append, full chain verify, latest only; no listener integration.

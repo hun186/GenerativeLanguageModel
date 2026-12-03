@@ -183,3 +183,5 @@ Accepted through #239; historical chronology is archived.
 - 05C1 pinned server root; client-ca-v1 CA/key, public fingerprint output, no overwrite.
 - 05C2/3A local enrollment/status/revoke CLI: docs/usage/web_monitor_central_operator_{enrollment,management}.md; no HTTP, tls_revocation_enforced=false.
 - api_contract.md-20261203-central05c3a.md (9cb45831aca0ab5ea9874c670506eadfd8e1116e); exact prior text.
+
+- 05C3B explicit renewal/history: docs/usage/web_monitor_central_operator_renewal.md; exact current pin, no revoked renewal.

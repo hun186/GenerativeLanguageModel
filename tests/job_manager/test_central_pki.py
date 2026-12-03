@@ -602,3 +602,122 @@ def test_operator_management_concurrent_revocation(enrollment_store):
     assert replies[0]["tls_revocation_enforced"] is False
     assert sorted(p.name for p in result.directory.iterdir()) == [
         "certificate.pem", "registration.json", "revocation.json"]
+
+
+def _new_operator_csr(work, name):
+    pki._openssl(shutil.which("openssl"), work, "req", "-new", "-newkey", "rsa:2048",
+                 "-nodes", "-subj", "/CN=Ignored", "-keyout", name+".key", "-out", name+".csr")
+    return (work/(name+".csr")).read_bytes()
+
+
+def test_operator_renewal_preserves_history_and_revocation(enrollment_store):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    root, server, ca, work = enrollment_store
+    old_csr = (work/"device.csr").read_bytes()
+    args = (root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    first = enroll.enroll_operator(root, "operator-1", old_csr, server.ca_sha256, ca.ca_sha256)
+    saved = {p.name:p.read_bytes() for p in first.directory.iterdir()}
+    new_csr = _new_operator_csr(work, "next")
+    def rotate(csr, pin):
+        return renew.renew_operator(root, "operator-1", csr, server.ca_sha256, ca.ca_sha256, pin)
+    for csr, pin in ((new_csr, "0"*64), (old_csr, first.certificate_sha256)):
+        with pytest.raises(pki.PKIUnavailable):
+            rotate(csr, pin)
+    assert not (first.directory/manage.SUCCESSOR).exists()
+    second = rotate(new_csr, first.certificate_sha256)
+    assert second.directory == first.directory/manage.SUCCESSOR
+    assert all((first.directory/name).read_bytes() == data for name, data in saved.items())
+    history = renew.operator_history(*args)
+    assert [x.status for x in history] == ["superseded", "valid"]
+    assert [x.certificate_sha256 for x in history] == [first.certificate_sha256, second.certificate_sha256]
+    assert manage.manage_operator(*args).certificate_sha256 == second.certificate_sha256
+    with pytest.raises(pki.PKIUnavailable):
+        rotate(new_csr, first.certificate_sha256)
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args, revoke_sha256=first.certificate_sha256)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_cert_chain(str(second.certificate), str(work/"next.key"))
+    assert manage.manage_operator(*args, revoke_sha256=second.certificate_sha256).status == "revoked"
+    third_csr = _new_operator_csr(work, "third")
+    with pytest.raises(pki.PKIUnavailable):
+        rotate(third_csr, second.certificate_sha256)
+    assert not (second.directory/manage.SUCCESSOR).exists()
+    assert [x.status for x in renew.operator_history(*args)] == ["superseded", "revoked"]
+    # Superseded/revoked are registry state, not yet enforced by TLS.
+    pki._openssl(shutil.which("openssl"), first.directory, "verify", "-x509_strict",
+                 "-purpose", "sslclient", "-trusted", str(ca.ca), "certificate.pem")
+
+
+def test_operator_renewal_failure_and_invalid_chain(enrollment_store, monkeypatch):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    root, server, ca, work = enrollment_store
+    first = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                   server.ca_sha256, ca.ca_sha256)
+    new_csr = _new_operator_csr(work, "next")
+    args = (root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    def rotate():
+        return renew.renew_operator(root, "operator-1", new_csr, server.ca_sha256, ca.ca_sha256,
+                                    first.certificate_sha256)
+    def fail(*args):
+        raise OSError("injected predecessor write failure")
+    with monkeypatch.context() as m:
+        m.setattr(renew, "_write", fail)
+        with pytest.raises(pki.PKIUnavailable):
+            rotate()
+    assert not (first.directory/manage.SUCCESSOR).exists()
+    assert not list(root.glob(".operator-renew-*"))
+    assert manage.manage_operator(*args).status == "valid"
+    target = first.directory/manage.SUCCESSOR
+    target.symlink_to(work, target_is_directory=True)
+    with pytest.raises(pki.PKIUnavailable):
+        rotate()
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args)
+    assert target.is_symlink()
+    target.unlink()
+    second = rotate()
+    link = second.directory/manage.PREDECESSOR
+    saved = link.read_bytes()
+    link.write_bytes(b"{}")
+    with pytest.raises(pki.PKIUnavailable):
+        renew.operator_history(*args)
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args)
+    link.write_bytes(saved)
+    with monkeypatch.context() as m:
+        m.setattr(manage, "MAX_GENERATIONS", 1)
+        with pytest.raises(pki.PKIUnavailable):
+            manage.manage_operator(*args)
+    assert manage.manage_operator(*args).certificate_sha256 == second.certificate_sha256
+
+
+def test_operator_concurrent_renewal_exact_leaf(enrollment_store):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_renewal as renew
+    root, server, ca, work = enrollment_store
+    first = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                   server.ca_sha256, ca.ca_sha256)
+    _new_operator_csr(work, "next")
+    cmd = [sys.executable, "-m", "czjLLM.job_manager.central_operator_renewal",
+           str(root), "--operator-id", "operator-1", "--csr", str(work/"next.csr"),
+           "--expected-server-ca-sha256", server.ca_sha256,
+           "--expected-client-ca-sha256", ca.ca_sha256,
+           "--expected-leaf-sha256", first.certificate_sha256]
+    children = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
+    try:
+        replies = []
+        for child in children:
+            out, err = child.communicate(timeout=90)
+            replies.append((child.returncode, json.loads(out)))
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+    assert sorted(code for code, _ in replies) == [0, 3]
+    history = renew.operator_history(root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    assert len(history) == 2 and history[0].status == "superseded"
