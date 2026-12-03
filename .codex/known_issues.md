@@ -165,3 +165,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 05E3A dedicated CI sample pending.
 - Lease wait cancellation candidate; in-flight OpenSSL/maintenance still bounded only by existing operations.
 - known_issues.md-20261203-registry-cancel.md (54ae5b61b9ff041fc1112818e41e01610c3d7ca4); exact prior text.
+- 05E3E direct-child cancellation not a hard shutdown guarantee; maintenance writes unchanged.

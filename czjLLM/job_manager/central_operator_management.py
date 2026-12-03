@@ -14,7 +14,7 @@ import time
 from czjLLM.job_manager.central_client_ca import CLIENT_CA, _check_distinct
 from czjLLM.job_manager.central_operator_enrollment import OPERATOR_ID, PIN, REGISTRY, _write
 from czjLLM.job_manager.central_pki import (
-    IDENTITY, PKIUnavailable, _acquire, _openssl, _private_dir,
+    IDENTITY, PKIUnavailable, _acquire, _openssl, _openssl_read_only_scope, _private_dir,
     _private_file, _settings, _sync_dir, _trusted_parent, _validate_ca,
 )
 from czjLLM.job_manager.central_singleton import SingletonUnavailable
@@ -177,10 +177,13 @@ def manage_operator(directory, operator_id, expected_server_ca_sha256,
         _trusted_parent(root)
         _private_dir(root)
         with _acquire(root, **({"cancel_event": cancel_event} if cancel_event is not None else {})):
-            server, client, server_pin, client_pin, registry = _management_roots(
-                executable, root, expected_server_ca_sha256, expected_client_ca_sha256)
-            target, result, marker = _chain(
-                executable, registry/operator_id, operator_id, server_pin, client_pin, client)[-1]
+            with _openssl_read_only_scope(cancel_event):
+                server, client, server_pin, client_pin, registry = _management_roots(
+                    executable, root, expected_server_ca_sha256, expected_client_ca_sha256)
+                target, result, marker = _chain(
+                    executable, registry/operator_id, operator_id, server_pin, client_pin, client)[-1]
+                if cancel_event is not None and cancel_event.is_set():
+                    raise PKIUnavailable("operator status cancelled")
             if revoke_sha256 is None:
                 return result
             if not hmac.compare_digest(revoke_sha256, result.certificate_sha256):
