@@ -1733,7 +1733,7 @@ def test_backup_directory_preflight_rejects_zip64_locator_and_count_override():
     assert verify._archive_count(io.BytesIO(raw), len(raw)) == 2
     wrong = bytearray(raw)
     # Classic EOCD says one record but actually contains two.
-    struct.pack_into("<HH", wrong, len(wrong)-12, 1, 1)
+    struct.pack_into("<HH", wrong, len(wrong)-14, 1, 1)
     with pytest.raises(pki.PKIUnavailable):
         verify._archive_count(io.BytesIO(wrong), len(wrong))
     # A ZIP64 locator immediately before EOCD must be rejected independently
