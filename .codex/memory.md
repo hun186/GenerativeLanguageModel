@@ -148,19 +148,20 @@
 - 05C3A exact-leaf status/revoke; earlier archives retained.
 - #423–441 CI/scan/review PASS; independent security pending.
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
-- memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
-- memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
-- memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
+- memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2).
+- memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68).
+- memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9).
 - #434 actual lock sync; PR cap10; gates unchanged.
-- memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-- memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
-- memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact prior text.
+- memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc).
+- memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d).
+- memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975).
 - memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact pre-repair memory.
 - memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7); exact pre-repair memory.
 - #442 CI/scan PASS, review retriggered; #443 exact gates PASS, 22/40 calls vs 25/52, HTTPS 291.60/439.65ms. #446 16-gen boundary/denial fixture submitted.
-- memory.md-20261203-measured-baseline.md (754baee7efa692ea64a380c09371d63943cb6422); exact prior text.
-- #444/445 scan PASS, CI/review pending.
-- memory.md-20261203-maint-policy.md (c28f4c5892f939444e19bd47ce9174fdb486f106); exact prior text.
+- memory.md-20261203-measured-baseline.md (754baee7efa692ea64a380c09371d63943cb6422).
+- #444/445 scan PASS; #447 bound IPC candidate; gates pending.
+- memory.md-20261203-maint-policy.md (c28f4c5892f939444e19bd47ce9174fdb486f106).
 - #445 runbook; no live restore.
-- memory.md-20261203-recovery-runbook.md (6a488fd0522b52d6489923ced398d6424f03293d); exact prior text.
-- memory.md-20261203-capacity-16.md (bfdede0641a069edc5306b67cf05bfc5ed029ff2); exact prior text.
+- memory.md-20261203-recovery-runbook.md (6a488fd0522b52d6489923ced398d6424f03293d).
+- memory.md-20261203-capacity-16.md (bfdede0641a069edc5306b67cf05bfc5ed029ff2).
+- memory.md-20261203-bound-ipc.md (bcb76fb95915c5a66613f4add4f5d643bf9e00c5).

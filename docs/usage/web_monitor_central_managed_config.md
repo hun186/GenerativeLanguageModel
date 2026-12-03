@@ -16,9 +16,7 @@ not plain ping. Existing legacy or mismatched service is not killed, reconfigure
 or used by that caller; missing/old protocol fails closed. No token or key in the
 digest or reply. Port 0 is permitted only in programmatic tests/CLI, not ENV.
 A matching digest describes startup configuration, not continuous TLS health or
-physical reachability; per-GET registry checks still apply. Local producer
-publication and discovery are separate IPC exchanges; a service restart between
-them is not atomic and producer ACK is never remote HTTPS readiness evidence.
+physical reachability; per-GET registry checks still apply. Producer ACK is never remote HTTPS readiness evidence.
 No automatic root creation, migration, rollout or remote health claim. Renewal is off by default.
 
 ## Explicit maintenance policy
@@ -32,4 +30,8 @@ Older v1 managed daemons cannot establish v2 readiness, even with no timer;
 coordinate a deliberate service restart after active jobs. No automatic
 termination, takeover, downgrade or v1 fallback. Legacy local-only IPC
 callers remain unchanged. Policy identity is not proof of live maintenance
-worker health; separate discovery and publication still have a restart race.
+worker health.
+
+## Atomic config-bound registration
+Explicit managed producers send registry-publish-v1:<64 lowercase hex digest>:<existing schema1 registration JSON>.
+The receiving daemon checks its own startup digest before applying register/update in the same IPC operation. A mismatch returns configuration_mismatch with no mutation; malformed packets return invalid_request. No fallback to unbound registration. Legacy local producers retain the original packet. Older v2 daemons without support reject the packet; coordinate upgrade. Base register/update only, not separate diagnostic/quality/comparison/worker activity packets; not live TLS health or authorization proof.
