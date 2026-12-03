@@ -1,5 +1,4 @@
 # GenerativeLanguageModel — Active Project Memory
-
 ## Current Summary
 - **Stream dispatch activity (PENDING):** #377 merged 5ecfb51; #378/#379 corrected explicit cache contract missing data/zero cached input wording, synced. Stacked row-correlated `proc` callback projects bounded numeric observations into existing atomic Worker dispatch file; visible document label shows last observed elapsed/gap/chunk/flags, not current GPU state. No new file per event, raw data, sink authority or legacy default changes. Spawn writer and Worker callback regressions; direct/0112/nested routes and ticking GUI panel not included; physical UAT deferred.
 - **2026-11-26 stream activity (PENDING):** stacked on #378 e21f07f; emit opaque per-call numeric start, accepted chunk transitions/10s cadence and assembled/failed via existing logger; no raw content, no synthetic idle heartbeat, no cross-process GUI delivery claim. Observer exceptions isolated, synchronous logging may add latency. Mock SDK and deterministic clock tests; physical UAT deferred.
@@ -45,7 +44,6 @@
 - **2026-11-02 accepted #271–#274:** GUI #271 `e303a203657933847be4576b97fb9253fb990d7a`; audit evidence #272 `4befa0e1c29e46f614adeec8d3444df67ea4b7d1`; recorded model/IP #273 `a6720a7e636e40d1c814bdf52fc529217c829de2`; incremental GUI Audit #274 `7a7a9ba259e77b90f51737771bcc30058f231eae`, all exact-head hosted/review merged. This does not verify operator endpoints or SQL/ES durable ACK.
 - **2026-11-03 accepted #276:** per-call observed model/IP metadata and GUI `0e4d719577060414f2a938c12aa19dfe6d777dc8`; observed assigned/calling/returned/failed is not authoritative provider receipt or persistence. #266 operator-deferred.
 - **Earlier acceptance:** #239 `46b7c7290417421a6dc09e114f82c1066ce0179d`, hosted Linux `40513712390` SUCCESS; #240, #241, #242 accepted, #242 main `e010a5e07c45016f8f0ab4094c30bcd33825d3b5` and postmerge Linux `40623677955` SUCCESS. #231 merged.
-
 ## Active Safety and Workflow Constraints
 - 2026-11-17 PR #332 review pending: two independent spawn-processes contend for disposable Quality SQLite revision; assert one durable IN_FLIGHT claim and blocked rival. Local fixture only; multi-host, real sink and operator security remain unverified, CI/Codex pending.
 - ES Event date extraction may use core Event dates even when `Event_Timeline=[]`; do not manufacture Timeline entries or treat valid unknown as endless quality failure. Keep `rerun` policy in each task YAML, not connection `.py`. Private operator effective configuration is NOT readable from public CI.
@@ -53,7 +51,6 @@
 - The existing standalone `scripts/diagnose_llm_dispatch_idle.py` only reads existing bounded private logs. `cross_source_run_identity=NOT_VERIFIED`; latest paired active Quality JSONL omits historical archives. Fixed incident counts are event counts, not distinct documents/root cause.
 - Issue #313 Phase A is a pure policy/test contract, no durable claim. Do NOT integrate into live Consumer/ES pending without #293's privacy/config acceptance, persistent transactional CAS and actual operator evidence. Explicit manual force, pipeline version change and lower-level HTTP retry are separate semantics.
 - Active memory remains under 200 lines / 40,000 UTF-8 bytes; historical exact text is in the immutable archive below. Archive-first compaction performed in this Phase A to avoid loss of old investigation and testing outcomes.
-
 ## Recent Changes
 - 2026-11-17 PR #330 in review: correct multi-block Evidence counts so snippet rows in Event-free blocks do not mask missing Evidence in Event-bearing blocks. Synthetic privacy regressions; read-only audit only, no Output Profile/ES/Rerun changes. Exact HEAD CI/Review pending.
 - 2026-11-17 PR #327 resynced onto #326: task-scoped, no-network GLM MultiDim search-field inventory for SRAF, distinguishing keyword-only vs text-template fields. Does not prove Chinese tokenization, actual news_test Mapping or reindex coverage; fresh HEAD Hosted CI and Codex Review required.
@@ -67,14 +64,10 @@
 - 2026-11-15: #316 Quality diagnostic and #315 split-run-root diagnostic merged and Issue #302 remains operator-gated.
 - 2026-11-15: #314 offline stored Profile audit merged; #310/#312 remain Draft despite latest exact-head Hosted gate.
 - 2026-11-15: #313 new independent offline-only immutable retry budget and tests; actual ledger, CAS and ES rollout are future work.
-
 ## Reviewed Work Awaiting CI
 - 2026-11-17 PR #328 resynced after #327 merge: counts-only per-block Event to Evidence reference coverage, source-fidelity explicitly NOT proven, zero-evidence accepted; prior exact HEAD Hosted gates passed, **new HEAD CI and Codex pending**. No live ES or LLM.
-
-
 ## Search capability audit follow-up
 - 2026-11-17 PR #333 under review: do not falsely report `index:false` text/keyword fields or unindexed text subfields as inverted-index searchable; no ES Mapping changed. Template test only; live Mapping/Chinese analyzer/SRAF queries remain unverified, exact-head CI and Codex pending.
-
 ## Archived History
 - `.codex/archive/memory-pr312-pre317-20261116.md` — exact previous Draft #312 memory Git blob `5076db9fcaf7986b86104a72db7c875922df68d9`, original ES/YAML safety rationale and CI history preserved.
 - `.codex/archive/memory.md-20261115-214100.md` — exact immediately preceding active memory Git blob `4470bd56dd3caaa54057f04a646e6c9fde40e4ad`; old pending-stage stories, historical Review/CI evidence and superseded handoffs are preserved.
@@ -85,16 +78,11 @@
 - `.codex/archive/memory.md-20261030-103500.md` — original Git blob `8af2694365bd5202a1533a36c8b7cd4c82f22408`.
 - `.codex/archive/memory.md-20261028-104900.md` — original Git blob `309b57f00fc85f0d03fd12fdb3b7bdfdaa4708d8`.
 - `.codex/archive/memory.md-20261027-213700.md` — original Git blob `72e0fe6912d3c19e46b2c11de4da532e24ed61fd`.
-
 ## TLS Diagnostic Exception (2026-11-17)
 - PR #334 pending: read-only GLM MultiDim Mapping and nested-only sample probes now refuse `--allow-ip-san-mismatch` for DNS hostnames. Only literal IPv4/IPv6 HTTPS origins can use that operator-controlled diagnostic exception. CA chain and certificate validity remain mandatory, no secrets are exported; synthetic CI/Codex still pending. No production ES/LLM/rerun or TLS certificate replacement.
-
-
 ## 2026-11-17 #310 Source Sync Handoff
 - Draft PR #310 carries original/repaired JSON plaintext capture into the existing GLM GUI only when explicitly opted in; all production capture remains OFF. Accepted main #318–#334 is included in the source branch without removing its ES/SQLite/TLS/Queue CI gates. Native Windows NTFS ACL, nonsynced private folder, retention/consent and independent privacy/security review remain blocking for Merge and live use. Exact prior branch .codex architecture/backlog/known_issues/memory were archived before the accepted-main reconciliation. No actual operator private content or live GPU/ES/SQL was touched.
-
 ## 2026-11-17 — GLM Windows Consumer head-of-line blocking 修正 PR
-
 - 根據使用者日誌，6 個 Queue RUNNING 對應實際 2 個 RUNNING 檔及
   4 個 Success，顯示 Legacy Thread round 統一 ACK 的延遲問題；
   日誌的 `combined=N` 並非合併路徑權威證據。
@@ -105,53 +93,35 @@
   快慢 Worker 及缺少 Success 不得假 ACK regression；CI gate 已加入。
 - 本紀錄為源碼變更：Hosted CI、Windows 工作站、雙 H100、實際 ES/SQL
   sink 寫回都 **尚未驗證**。不得聲稱對正在運行中的批次生效。
-
 - 同 PR 後續審核發現正常 JSON output-limit split 會刪除父 RUNNING、
   產生兩個 TODO；新增 source-hash-bound split 驗證與 Queue Meter
   原子計數轉換，並補 `test_verified_split_parent_replaces_one_running_with_two_todo`。
   尚待 exact-head CI/Windows/H100/ES-Sink 實機驗證。
-
 - 追加修正 `debug_snapshot` 的錯誤合併路徑猜測：僅對 Registry
   明確提供的 `CombBackFN` 顯示 Y/N，其他 UNKNOWN；加入單元驗證。
   源碼 PR 仍是 Draft，CI/實機驗收未完成。
-
 ## 2026-11-17 — project-local JSON repair cache follow-up
 - Historical #335 source had default-on protected project-local 72h plaintext capture; **2026-11-18 owner superseded this design**. New HEAD uses GUI-only session RAM latest 50; disk now explicit opt-in only, and Linux headless doesn't capture raw. Original secure disk ACL/prune code remains optional, not default. Latest-head Hosted Linux/Windows/Codex and physical GUI remain separate gates.
-
 ## 2026-11-18 #335 CI memory-size corrective (source-only)
 - **2026-11-18 #335 Codex P2 corrections (PENDING latest-head verification):** Load existing private `.env`/`.env.local` overrides using the same `load_czjllm_env_files_once` project root before a headless startup sweep; move opted-out `Path.exists()` into fixed-code `OSError` exception boundary so inaccessible optional cache does not abort an LLM batch. Synthetic tests cover selected custom-root 72h cleanup and permission-denied opt-out. Prior HEAD `f357e29f...` Hosted Linux/Windows/secret/credential PASS but Codex found two P2; no unearned claims of rereview or physical privacy authorization.
 - **P2 follow-up (Codex latest-head review):** protect the new exact pre-trim contract archive with an explicit `.gitattributes -text` entry and SHA-verified regression (`c9ad2666df327abf3e3a285d1ff5f83bca1e32c8`) so Windows `core.autocrlf=true` cannot silently change historical bytes. **Fresh latest-head Hosted CI/Codex rereview still pending**, no physical Windows/privacy approval or merge.
 - Archived the exact 40,510-byte pre-compaction API contract at `.codex/archive/api_contract.md-20261118-0918.md` and shortened repeated historical language, leaving 39,306 UTF-8 bytes / 200 nonempty lines with key active ES/LLM safety contracts retained. Prior Hosted Linux `offline-e2e` failed `tests/test_codex_memory_archive.py` on the 40,000-byte cap. **New HEAD CI and formal Codex rereview pending**; #335 is unmerged and still requires independent operator privacy/Windows/Linux real-host validation before plaintext default-on activation.
 ## 2026-11-27 WEB-04A / #385
 - #383/#384 and #388 accepted; #385 adds bounded anonymized document progress, shared strict Meter reader, background lifecycle and API contract. Previous exact head `9c73c98` CI 45974464087 and secret scan 45974464110 passed; Codex P1 required project memory/contract. New head verification pending. No physical Linux/GPU/SQL/ES acceptance. API contract compacted with exact previous blob archived at `.codex/archive/api_contract.md-20261127-web04a.md`.
-
 - WEB-04B #386: #385 merged `5588aa7` after CI 45980392916, scan 45980392941 and P1 re-review. #386 reuses Worker sidecars and clocks for current-page anonymous HTTP activity; old exact head `3d5e65d` CI 45934455363/scan 45934455416 and review passed; fresh main-integrated verification pending. API prior blob archived; no physical GPU/remote acceptance.
-
 - WEB-05A #387: #386 merged `96c03ae` after CI 45993004041, scan 45993004027 and clean review. Shared desktop/Web Audit distributions; strict Web bounded snapshot rejects malformed outcome, incomplete CSV or unsafe file. Previous #387 CI 45955087540/scan 45955087542 and exact-head review passed. New main integration pending fresh gates; no physical performance validation.
-
 - WEB-05B2 #390: #387 merged `ee29524` after CI 46114030025, scan 46114030027 and clean exact-head review. #390 reads accepted #388 SSE metadata into shared distributions, prior CI 45974649806/scan 45974649835 and review passed. Selected #390 over overlapping #389 because subsequent incremental/quality stack is based on #390. Fresh gates pending; physical timing unverified.
-
 - WEB-05C1 #391: #390 merged `98641a9` after CI 46120057133, scan 46120057141 and clean review. Incremental exact Audit aggregation with verified cursor, cache and bounded state. Previous CI 45980618463/scan 45980619710 and review passed. Fresh integration gates pending; physical large-run performance unverified.
-
 - #391 merged `97419af` after CI 46124131740, scan 46124131764, clean review. WEB-05D1 #392 grouped comparison prior CI 45993167051/scan 45993166949 and review passed; fresh gates pending. #395 TLS test newline corrected separately. CENTRAL-01 on-demand registry prioritized.
-
 - #392 merged `399274c` after CI 46247523224, scan 46247523200 and exact review. CENTRAL-01 #397 prior CI 46247658736/scan 46247658713 pass; review P1 requested context sync, addressed here; fresh gates pending. #395 default port/CA test fixes submitted.
-
 - #397 merged 0a3afa0 (CI 46374682167, scan 46374682252, exact review). #398 singleton prior CI 46251228596/scan 46251228613 and exact review passed; integrated main, new gates pending.
-
 - #400 CENTRAL-02B1 prior CI 46375161402/scan 46375161457 passed; P1 context sync addressed here, fresh gates pending; #398 integrated main and review requested. Candidate only.
-
 - CENTRAL-02C1 #401 adds strict registration packet codec and authenticated local handler; first-head scan passed, CI pending. #400 P1 context addressed; #398/#399 fresh integration gates pending.
-
 - #398/#400/#401 integrated CI failed archive-index regression. Restored required direct references, archived exact pre-fix contracts, parent d6ca758 integrated; fresh gates pending.
-
 - #402 CENTRAL-02C2 internal local registry service integrates lease, same-UID IPC, serial idle decision and explicit interruption; actual process tests added, fresh gates pending. Operator Dec2 confirms Nov30 GLM manually interrupted at displayed 80 scheduled/71 completed of 20128, 1:24:54; KeyboardInterrupt main/worker HTTP wait. Later 9010 refused consistent with old per-run lifetime; no autonomous timeout or sink claim. #398–401 archive index regressions repaired, fresh gates required.
-
 - CENTRAL-03A1 source: fixed detached real service launcher and caller-driven full snapshot reconnect, real startup/crash/duplicate/unsafe-path tests added to existing hosted gate. CI/review pending; no production invocation or physical acceptance.
-
 - #400/#401/#402 accepted main 9bdf665; #403 contract P2 fixed a8ff1fc, fresh gates pending. CENTRAL-03A2 source adds opt-in actual SQL/Table/ES runtime reporter, background IPC and classified normal terminal observation. Real two-reporter service regression added; CI/physical UAT pending.
 - #403 accepted 84ca214; #404 initial hosted E2E failed old inspect.getsource target in queue-no-clobber gate; actual coordinator ordering assertions retained and public delegation checked. Fresh gates pending.
-
 - CENTRAL-03B source: real SIGINT wrapper rethrows original KeyboardInterrupt; freezes first explicit terminal observation, preserves other Run. Tests include actual service and signal to a subprocess using controlled coordinator fixture, not live GLM/LLM. CI/review pending.
 - #404 second hosted run passed queue safety gate but failed analogous effective-model policy source inspection; retargeted ordering assertion to coordinator and verified public delegation; fresh gates pending.
 - #405 initial real SIGINT subprocess exceeded 20s startup deadline before readiness. Added phase diagnostics and bounded 90s startup window; registration and exit deadlines unchanged. Exact cause not yet proven. Fresh CI required.
@@ -173,14 +143,11 @@
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
 - 05B1/2 strict CA/key policy and pinned leaf renewal/recovery, retains CA and key, single-file atomic replacement. Hosted gates pending.
 - memory.md-20261203-central05c1.md (de113f292e6d040ba9a7657105b7a47cff95be39); prior indexes retained.
-- #423/#424 Linux/Windows/Review passed previous heads; #423 PEM test marker secret gate failed, replaced via real OpenSSL DER serialization, synced 95cc432/26f2936; fresh gates pending. 05C1 separate pinned server CA client trust root candidate, no enrollment/listener yet.
-
-- 2026-12-03 PKI P2 candidate: reject CA bundles/trailing content before verification; hash OpenSSL DER of the same single root, accept CRLF. Disposable OpenSSL predicate 5/5; full hosted regressions/security review pending. No deployment.
-
+- #423/#424 earlier CI/review PASS; secret fixture replaced by real OpenSSL serialization; synced 95cc432/26f2936. 05C1 pinned distinct client root candidate.
+- Dec3 single-root P2: reject bundles/trailing data; same DER SHA-256, CRLF supported; OpenSSL predicate 5/5; no rollout.
 - 05C2 local admin CSR signing and atomic registration candidate; 90-day RSA client leaf, dual pins; no operator key. Hosted/security gates pending; sandbox primitive checks only.
-
-- 05C3A candidate: verified operator status and exact-fingerprint atomic revocation marker; no TLS enforcement or renewal. #426 code/secret PASS, Linux pending at observation. API/known issues archived before trim; fresh CI/review pending.
-
+- 05C3A status/revoke candidate; #426 review/scan PASS at observation; API/known issues archived before trim.
 - #423–427 exact-head CI/secret/code PASS, security pending; 05C3B candidate renewal/history, fresh CI/review pending.
-
 - #428 exact CI/secret/code PASS; 05C3C standalone Registry TLS GET admission candidate, real TLS fixtures submitted; hosted/security/physical acceptance pending.
+- #429 secret PASS, CI/review pending at observation; 05D1 managed Registry HTTPS planned; fresh hosted/security gates required.
+- memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
