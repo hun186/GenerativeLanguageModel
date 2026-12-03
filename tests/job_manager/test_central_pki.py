@@ -2571,3 +2571,53 @@ def test_central_security_fixture_receipt_rejects_incomplete_or_skipped():
     assert not acceptance._complete_report(b"<!DOCTYPE a><a/>")
     assert not acceptance._complete_report(b"x" * (acceptance.MAX_REPORT + 1))
     assert not acceptance.collect("not-a-revision")
+
+def test_central_delivery_evidence_requires_separate_exact_head_security_and_all_jobs():
+    from copy import deepcopy
+    from czjLLM.cli_tools import central_delivery_evidence as gate
+    sha = "a" * 40
+    review = {"commit_sha": sha, "status": "completed",
+              "has_any_findings": False, "has_unresolved_findings": False}
+    fixture = {"schema": 1, "scope": "central05_disposable_security_fixtures",
+               "status": "fixture_pass", "fixture_count": len(gate.TESTS), "revision": sha,
+               "release_approved": False, "independent_security_review_verified": False,
+               "physical_uat_verified": False, "production_deployed": False}
+    data = {"hosted": [{"name": name, "revision": sha, "run_id": 1,
+                        "status": "completed", "conclusion": "success"}
+                       for name in gate.CI_JOBS],
+            "reviews": {"code_review": review.copy(), "security_review": review.copy()},
+            "fixture": fixture}
+    data["hosted"].append({"name": gate.SCAN, "revision": sha, "run_id": 2,
+                           "status": "completed", "conclusion": "success"})
+    result = gate.check(sha, data)
+    assert result["machine_records_complete"]
+    assert result["delivery_status"] == "hold"
+    assert not any(result[key] for key in ("source_authenticity_verified",
+                   "parent_gates_verified", "owner_approval_verified",
+                   "physical_uat_verified", "release_approved", "merge_authorized",
+                   "production_deployed"))
+    missing = deepcopy(data)
+    missing["reviews"]["security_review"] = {"commit_sha": None, "status": None,
+        "has_any_findings": None, "has_unresolved_findings": None}
+    assert gate.check(sha, missing)["gates"]["security_review"] == "missing"
+    for name in gate.CI_JOBS:
+        missing = deepcopy(data)
+        missing["hosted"] = [x for x in missing["hosted"] if x["name"] != name]
+        assert not gate.check(sha, missing)["machine_records_complete"]
+    for key, value in (("revision", "b"*40), ("conclusion", "skipped"), ("run_id", 3)):
+        invalid = deepcopy(data)
+        invalid["hosted"][0][key] = value
+        assert not gate.check(sha, invalid)["machine_records_complete"]
+    for key, value in (("fixture_count", 0), ("release_approved", True), ("revision", "b"*40)):
+        invalid = deepcopy(data)
+        invalid["fixture"][key] = value
+        assert not gate.check(sha, invalid)["machine_records_complete"]
+    invalid = deepcopy(data)
+    invalid["reviews"]["security_review"]["has_any_findings"] = True
+    assert not gate.check(sha, invalid)["machine_records_complete"]
+    with pytest.raises(ValueError):
+        gate.decode(b'{"hosted":[],"hosted":[]}')
+    with pytest.raises(ValueError):
+        gate.decode(b'{"fixture":NaN}')
+    with pytest.raises(ValueError):
+        gate.decode(b"x" * (gate.MAX_INPUT + 1))
