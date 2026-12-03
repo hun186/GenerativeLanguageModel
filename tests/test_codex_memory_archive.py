@@ -503,3 +503,21 @@ def test_dec3_central_archive_index_preserves_exact_snapshots(name, expected):
     assert len(active.splitlines()) <= 200
     attrs = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
     assert f".codex/archive/{stem} -text" in attrs
+
+
+@pytest.mark.parametrize("name,expected", [("memory", "c073251130d7f6ac1c5376bd6e17e3e1e728bcf9"),
+                                            ("backlog", "89d0c21c42e84657c5065899890bfc0c7a328415")])
+def test_dec3_delivery_compaction_keeps_exact_snapshot(name, expected):
+    stem = f"{name}.md-20261203-delivery-compaction.md"
+    snapshot = _ROOT / ".codex" / "archive" / stem
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha(snapshot.read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000
+    # Exact historical open items remain recoverable from the immutable blob.
+    # The active checklist may legitimately close items in future revisions.
+    assert "#266" in active
+    if name == "memory":
+        assert "#457" in active
+    attrs = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert f".codex/archive/{stem} -text" in attrs

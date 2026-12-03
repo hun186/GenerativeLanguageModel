@@ -63,12 +63,7 @@
 - [ ] Audit ES event_ids/date-precision/stage lineage with independently confirmed sink readback; preserve source, repaired and acknowledged distinction.
 - [ ] Evaluate crash-safe checkpoint/identity, bounded reduction disk state, GUI observability and cache only after demonstrated need. Never change sensitive config or unsafe API keys.
 ## Recent Changes (historical progress notes; older Pending labels are superseded)
-- 2026-11-01: PR #270 Codex P1 remediation preserved exact original project, memory, and backlog snapshots; this PR's Hosted CI/Review remain independent pending gates.
-- 2026-11-01: Reconciled exact #269 Squash Merge with Hosted GitHub. Remaining next focus: Issue #266 operator-owned offline NTFS fixtures, then separately gated physical GUI/SMB/live sink evidence. No automatic production queue or data writes.
-- 2026-10-28 to 2026-10-31: #243–#265 concluded in historical archived handoffs; staged Windows native safe-handle probes, queue no-clobber, identity and queue-inspector work. Operator Windows acceptance #266 still pending.
-- 2026-10-31: #268 merged. #269 staged strict restart, three-attempt retry, per-item blocked/incomplete, five 30s cooldown rechecks, persisted operator escalation and metadata-only supervisor CLI.
-- 2026-11-01: #269 GUI management and review-only audit ledger; hard safety veto on marking active blocked/writeback failures as resolved; fixed missing GUI polling callback and duplicate recovered-item adoption. **All still pending final acceptance.**
-- 2026-11-01: **Archive-first compaction**: preserved the complete 205-line prior active backlog verbatim in `.codex/archive/backlog.md-20261101-124200.md` before reducing this active summary to within 200 lines / 40 KB. Retain all old open handoffs and review traces in immutable archive.
+- Earlier #243–#270 chronology, intermediate CI and compaction receipts retained in exact snapshot below; #266 operator-owned offline NTFS, physical GUI/SMB/live sink acceptance remain pending. No production queue/data writes.
 ## Archived History
 - `.codex/archive/backlog.md-20261103-134000.md` — exact pre-#276 acceptance active handoff Git blob `2fd9b9e92b384ed73faf3503f1babec6f266c454`, including original pending stage evidence.
 - `.codex/archive/backlog.md-20261102-152500.md` — exact pre-reconciliation `backlog.md` Git blob `0c6122251db1110a205f38618d5809b14441fe95`, preserved before marking #271–#274 merged; older dated Pending handoffs remain recoverable.
@@ -161,3 +156,4 @@
 - [ ] CENTRAL-05 local fixture evidence CLI candidate; verify actual isolated execution, CI/review/security and physical delivery gates separately.
 - [ ] Dedicated Hosted exact-head fixture runner job; verify real invocation and receipt, retain full CI and independent review gates.
 - [ ] Verify evidence checker; authoritative parent/security/physical gates remain.
+- Exact pre-compaction snapshot .codex/archive/backlog.md-20261203-delivery-compaction.md (Git blob 89d0c21c42e84657c5065899890bfc0c7a328415); all open checklist entries retained.
