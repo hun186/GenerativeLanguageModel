@@ -148,3 +148,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - architecture.md-20261203-central05e1.md (fb6bc78d098b48a6ae4c78efefb51f2bfc7e6cbe); exact prior text.
 - 05E2 opt-in separate worker, verified fresh context atomically swapped, detected failure blocks new handshakes/link; no IPC reset.
 - architecture.md-20261203-central05e2.md (61be2b551550d668403363fd7c08d821a2a8c952); exact prior text.
+
+- 05E3A test-only real service instrumentation delegates OpenSSL/lease/gate unchanged; one/four generations and contended IPC.

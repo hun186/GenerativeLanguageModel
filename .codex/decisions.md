@@ -188,3 +188,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05E1 threshold default30 recommended, max90; one-shot explicit, preserve keys/CA; no automatic recovery or root rotation.
 
 - 05E2 explicit timer only, separate worker, immutable context swap; fail closed on detected error, retain local IPC.
+
+- 05E3A measure first; no positive authorization cache or weaker validation.

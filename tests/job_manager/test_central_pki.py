@@ -1276,3 +1276,153 @@ def test_managed_tls_maintenance_requires_explicit_registry(tmp_path):
         DashboardServer(str(tmp_path), 0, maintenance_days=30)
     with pytest.raises(ValueError):
         run_service(tmp_path/"run", dashboard_port=0, maintenance_days=30)
+
+
+def test_registry_authorization_measured_generations_and_ipc(enrollment_store):
+    """Real service/TLS/PKI baseline; no performance threshold or cache."""
+    import http.client
+    import queue
+    import statistics
+    import tempfile
+    import threading
+    import time
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    from czjLLM.job_manager import central_service as service
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    old = operator
+    def context(cert, key):
+        ctx = ssl.create_default_context(cafile=str(server.ca))
+        ctx.load_cert_chain(str(cert), str(key))
+        return ctx
+    first_ctx = context(old.certificate, work/"device.key")
+    def summary(samples):
+        values = sorted(samples)
+        return {"count": len(values), "min": values[0],
+                "median": statistics.median(values), "max": values[-1]}
+    with tempfile.TemporaryDirectory(prefix="glm-registry-measure-") as private:
+        runtime = Path(private)/"run"
+        cmd = _registry_service_command(runtime, root, server.ca_sha256, ca.ca_sha256)
+        # The fixture driver wraps real operations only; no production switch.
+        cmd = [sys.executable, "-u", "-c",
+               "import runpy,sys; p=sys.argv.pop(1); runpy.run_path(p,run_name='__main__')",
+               str(Path(__file__).with_name("central_registry_measure_driver.py")), *cmd[3:]]
+        child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True)
+        events = queue.Queue()
+        def collect():
+            for line in child.stdout:
+                events.put(line.rstrip())
+        reader = threading.Thread(target=collect, daemon=True)
+        reader.start()
+        def event(prefix):
+            line = events.get(timeout=60)
+            assert line.startswith(prefix)
+            return line[len(prefix):]
+        try:
+            deadline = time.monotonic()+30
+            link = None
+            while time.monotonic()<deadline and child.poll() is None:
+                link = service.query_dashboard_link(runtime)
+                if link:
+                    break
+                time.sleep(0.1)
+            assert link and link.startswith("https://")
+            url = urlsplit(link)
+            rid, generation = "a"*32, "b"*32
+            assert service.publish_service(runtime, rid, generation,
+                                           RunObservation(1, 8, 4, 2), register=True) == "accepted"
+            seq = 1
+            def ipc():
+                nonlocal seq
+                seq += 1
+                started = time.monotonic()
+                assert service.publish_service(runtime, rid, generation,
+                                               RunObservation(seq, 8, 4, 2)) == "accepted"
+                return time.monotonic()-started
+            baseline = [ipc() for _ in range(3)]
+            def request(ctx, expected):
+                start = time.monotonic()
+                conn = http.client.HTTPSConnection(url.hostname, url.port, context=ctx, timeout=60)
+                try:
+                    conn.request("GET", "/api/runs", headers={"Authorization": "Bearer "+url.fragment})
+                    response = conn.getresponse()
+                    body = response.read()
+                    assert response.status == expected
+                    if expected == 200:
+                        assert json.loads(body)["runs"][0]["run_id"] == rid
+                    return time.monotonic()-start
+                finally:
+                    conn.close()
+            def sample(ctx, expected):
+                latency = request(ctx, expected)
+                assert event("GATE_BEGIN") == ""
+                result = json.loads(event("GATE_SAMPLE="))
+                assert result["allowed"] is (expected == 200)
+                assert result["openssl_calls"] > 0
+                assert 0 <= result["lease_wait_seconds"] <= result["authorization_seconds"]
+                result["https_seconds"] = latency
+                return result
+            one = [sample(first_ctx, 200) for _ in range(3)]
+            for index in range(2,5):
+                name = "measure-"+str(index)
+                operator = renew.renew_operator(root, "operator-1", _new_operator_csr(work, name),
+                    server.ca_sha256, ca.ca_sha256, operator.certificate_sha256)
+            current_ctx = context(operator.certificate, work/"measure-4.key")
+            four = [sample(current_ctx, 200) for _ in range(3)]
+            assert min(x["openssl_calls"] for x in four) > max(x["openssl_calls"] for x in one)
+            superseded = sample(first_ctx, 403)
+
+            # Hold the real PKI lease until an HTTP request enters its gate.
+            # The separate local IPC path must still accept producer updates.
+            completed = queue.Queue()
+            def contended_request():
+                try:
+                    completed.put((True, request(current_ctx, 200)))
+                except Exception as exc:
+                    completed.put((False, type(exc).__name__))
+            with pki._acquire(root):
+                worker = threading.Thread(target=contended_request, daemon=True)
+                worker.start()
+                assert event("GATE_BEGIN") == ""
+                during = [ipc() for _ in range(3)]
+                time.sleep(0.25)
+            worker.join(timeout=60)
+            assert not worker.is_alive()
+            ok, elapsed = completed.get(timeout=1)
+            assert ok
+            contended = json.loads(event("GATE_SAMPLE="))
+            assert contended["allowed"] is True
+            assert contended["lease_wait_seconds"] >= 0.2
+            contended["https_seconds"] = elapsed
+            assert manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256,
+                revoke_sha256=operator.certificate_sha256).status == "revoked"
+            denied = sample(current_ctx, 403)
+            assert service.query_service_snapshot(runtime)["runs"][0]["run_id"] == rid
+            # Report only numeric fixture measurements, not secrets or identities.
+            def aggregate(rows):
+                return {key: summary([row[key] for row in rows]) for key in (
+                    "https_seconds", "authorization_seconds", "openssl_calls",
+                    "openssl_seconds", "lease_wait_seconds", "service_cpu_seconds",
+                    "reaped_child_cpu_seconds", "rss_before_kib", "rss_after_kib")}
+            print("CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE="+json.dumps({
+                "schema": 1, "scope": "disposable_linux_loopback_fixture",
+                "one_generation": aggregate(one), "four_generations": aggregate(four),
+                "contended": contended, "superseded": superseded, "revoked": denied,
+                "ipc_baseline_seconds": summary(baseline),
+                "ipc_during_gate_seconds": summary(during)}, sort_keys=True))
+        finally:
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+            reader.join(timeout=2)
+            child.stdout.close()
