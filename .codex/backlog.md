@@ -160,3 +160,4 @@
 - [ ] Published new-store HTTPS fixture: exact-head CI/review/security pending; physical rollout remains separate.
 - [ ] CENTRAL-05 local fixture evidence CLI candidate; verify actual isolated execution, CI/review/security and physical delivery gates separately.
 - [ ] Dedicated Hosted exact-head fixture runner job; verify real invocation and receipt, retain full CI and independent review gates.
+- [ ] Verify evidence checker; authoritative parent/security/physical gates remain.
