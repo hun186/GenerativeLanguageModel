@@ -160,3 +160,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - known_issues.md-20261203-central05e3a.md (557330bb5bad415c87fbf75fdc0f419ec6812b1d); exact prior text.
 - Read-only revoked status not proof of durable ACK; post-rename ambiguity until successful retry.
 - known_issues.md-20261203-registry-hardening.md (8c86b3182ccc05ad5b2316c250ad248d8b704287); exact prior text.
+
+- Bounded close can leave blocked gate until lease release; cancellation remains pending.

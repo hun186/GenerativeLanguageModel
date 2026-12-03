@@ -151,3 +151,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05E3A test-only real service instrumentation delegates OpenSSL/lease/gate unchanged; one/four generations and contended IPC.
 - Registry record parse fails closed; idempotent revocation repeats directory durability barrier.
 - architecture.md-20261203-registry-hardening.md (294e8b5b273aef0557954ff9937343cf38291aa6); exact prior text.
+
+- 05E3 shutdown fixture observes real blocked authorization and closes listener independently.

@@ -1468,3 +1468,69 @@ def test_operator_revocation_retry_resyncs_published_marker(enrollment_store, mo
         assert marker.read_bytes() == saved
     assert manage.manage_operator(*args, revoke_sha256=operator.certificate_sha256).status == "revoked"
     assert marker.read_bytes() == saved
+
+
+def test_registry_dashboard_close_during_real_lease_wait(enrollment_store, monkeypatch):
+    """Exercise a real blocked gate, then release the lock and observe worker exit."""
+    import http.client
+    import queue
+    import threading
+    import time
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    context = ssl.create_default_context(cafile=str(server.ca))
+    context.load_cert_chain(str(operator.certificate), str(work/"device.key"))
+    conflict = threading.Event()
+    original = pki.SingletonLease.try_acquire
+    def observe(cls, directory):
+        result = original(directory)
+        if Path(directory) == root and result is None:
+            conflict.set()
+        return result
+    monkeypatch.setattr(pki.SingletonLease, "try_acquire", classmethod(observe))
+    dashboard = DashboardServer(str(root), 0, operator_registry=gate)
+    result = queue.Queue()
+    def request():
+        conn = http.client.HTTPSConnection("127.0.0.1", dashboard.server_port,
+                                           context=context, timeout=20)
+        try:
+            conn.request("GET", "/")
+            response = conn.getresponse()
+            result.put(response.status)
+        except (OSError, http.client.HTTPException):
+            result.put(None)
+        finally:
+            conn.close()
+    dashboard.start_managed()
+    try:
+        with pki._acquire(root):
+            client = threading.Thread(target=request, daemon=True)
+            client.start()
+            assert conflict.wait(10)
+            start = time.monotonic()
+            dashboard.close_managed()
+            close_elapsed = time.monotonic()-start
+            assert dashboard.available_operator_url is None
+            assert not dashboard.refresh_registry_tls()
+            assert dashboard.socket.fileno() == -1
+            # A bounded join is not proof that a blocked authorization ended.
+            blocked_after_close = dashboard._thread.is_alive()
+            assert blocked_after_close
+        client.join(timeout=20)
+        dashboard._thread.join(timeout=20)
+        assert not client.is_alive() and not dashboard._thread.is_alive()
+        assert result.get(timeout=1) is None
+        assert manage.manage_operator(root, "operator-1", server.ca_sha256,
+                                      ca.ca_sha256).status == "valid"
+        print("CENTRAL_REGISTRY_SHUTDOWN_SAMPLE="+json.dumps({
+            "schema": 1, "close_seconds": close_elapsed,
+            "worker_still_blocked_after_close": blocked_after_close,
+            "worker_exited_after_release": True}, sort_keys=True))
+    finally:
+        dashboard.close_managed()

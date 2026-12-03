@@ -156,3 +156,5 @@
 - [ ] 05E3A fresh gates/sample; 05E3B evidence-driven optimization/shutdown stress; 05E4 backup; 05E5 security/physical.
 - [ ] Registry hardening fresh gates; 05E3B shutdown/measurement; 05E4 backup.
 - backlog.md-20261203-registry-hardening.md (f2fbd421d6001a2a50f2853a36234987dc2f801b); exact prior text.
+
+- [ ] 05E3 shutdown fixture gates; cancellation design pending.
