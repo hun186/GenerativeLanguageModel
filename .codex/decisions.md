@@ -156,3 +156,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - Independent state exact match; paired receipt from archived bytes; no freshness claim.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot decisions.md-20261203-recovery-index.md (970ebb89de7129ef96d100b8a9df5adc9bd26ae4).
 - New-store recovery only; no replace fallback; no activation; require independent latest state pin.
+- Provider-neutral independent review proposal only: separate reviewer/provenance, head/base and scope binding, complete coverage, independent finding retest and owner approval; no change to existing merge gate.
