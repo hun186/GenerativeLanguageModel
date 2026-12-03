@@ -153,15 +153,14 @@
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
 - #434 actual lock sync; PR cap10; gates unchanged.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-- #437–439 backup/verify CI PASS.
 - memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
 - memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact prior text.
-- #271–274/#276 receipts restored; tests unchanged.
 - memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact pre-repair memory.
 - memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7); exact pre-repair memory.
-- #442 CI/scan PASS, review quota blocked; #440/#442 25/52 calls, #442 282/454ms HTTPS, IPC .143/.200ms. #443 combined metadata pending evidence.
+- #442 CI/scan PASS, review retriggered; #443 exact gates PASS, 22/40 calls vs 25/52, HTTPS 291.60/439.65ms. #446 16-gen boundary/denial fixture submitted.
 - memory.md-20261203-measured-baseline.md (754baee7efa692ea64a380c09371d63943cb6422); exact prior text.
-- #444 ENV/v2; gates pending.
+- #444/445 scan PASS, CI/review pending.
 - memory.md-20261203-maint-policy.md (c28f4c5892f939444e19bd47ce9174fdb486f106); exact prior text.
-- #445 recovery/rollout runbook; docs only, no automated live restore.
+- #445 runbook; no live restore.
 - memory.md-20261203-recovery-runbook.md (6a488fd0522b52d6489923ced398d6424f03293d); exact prior text.
+- memory.md-20261203-capacity-16.md (bfdede0641a069edc5306b67cf05bfc5ed029ff2); exact prior text.

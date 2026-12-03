@@ -155,19 +155,19 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 05D2 config digest not live health; IPC restart race.
 - Auto-renew valid leaf only; invalid/missing/expired explicit recovery.
 - 05E2 periodic detection; maintenance writes not cancelled.
-- 16-gen stress/physical/security pending.
+- 16-gen fixture submitted; physical/security pending.
 - known_issues.md-20261203-central05e3a.md (557330bb5bad415c87fbf75fdc0f419ec6812b1d); exact prior text.
 - Read-only revoked status not proof of durable ACK; post-rename ambiguity until successful retry.
 - known_issues.md-20261203-registry-hardening.md (8c86b3182ccc05ad5b2316c250ad248d8b704287); exact prior text.
 - Preflight not restore proof.
 - Plaintext backup encrypted offline custody; post-link ambiguity.
 - Cleanup not erasure; rollback possible.
-- #441/442 CI PASS; maintenance writes unchanged.
 - known_issues.md-20261203-registry-cancel.md (54ae5b61b9ff041fc1112818e41e01610c3d7ca4); exact prior text.
 - Direct child cancel not guaranteed latency.
-- Hosted n=3 not A/B or LAN SLO; physical/security pending.
+- Hosted n=3 not A/B or LAN SLO.
 - known_issues.md-20261203-measured-baseline.md (3570e6f39f69f6b544c53bb8df5071751a14d790); exact prior text.
 - v2 rejects v1; coordinated restart; not live health.
 - known_issues.md-20261203-maint-policy.md (849466cba3e8cfcebe02f75d4d05a2db158ef88f); exact prior text.
-- #445 current revocation reconciliation required before restoration; no live restore.
+- Reconcile current revocations before recovery; no live restore.
 - known_issues.md-20261203-recovery-runbook.md (050309d52c973ea899b1a94d59ad9935a2d7ca44); exact prior text.
+- known_issues.md-20261203-capacity-16.md (fec6e83247bb907302c69859a9642ce98db5a8af); exact prior text.

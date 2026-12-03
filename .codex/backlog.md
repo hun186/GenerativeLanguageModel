@@ -153,13 +153,13 @@
 - [ ] 05D2 CI/code/security; 05E latency/shutdown/renewal/backup/physical acceptance.
 - [ ] 05E1 fresh gates; 05E2 safe TLS context reload/lifecycle, then resource/backup/physical/security.
 - [ ] 05E security/physical; maintenance lifecycle, 16-gen stress and backup/recovery.
-- [ ] Registry hardening fresh gates; 05E3B shutdown/measurement; 05E4 backup.
 - backlog.md-20261203-registry-hardening.md (f2fbd421d6001a2a50f2853a36234987dc2f801b); exact prior text.
 - [ ] #437–439 security; offline recovery pending.
-- [ ] #441/442 security, #442 code review quota; maintenance lifecycle/ENV pending.
-- [ ] 05E3B fresh call-count/latency evidence; review quota/security and physical acceptance.
+- [ ] #441/442 security; #442 review retriggered.
+- [ ] #443 call counts verified; #446 16-gen CI/Review; security/physical pending.
 - backlog.md-20261203-measured-baseline.md (962d52149960ee5036f51c38e190c09189fe8ecb); exact prior text.
 - [ ] #444 fresh gates; controlled upgrade/physical UAT.
 - backlog.md-20261203-maint-policy.md (2c6add44a1df9e64a612c00c459af8fa1d20dbc4); exact prior text.
 - [ ] #445 runbook review; approved actual restore and physical UAT separate.
 - backlog.md-20261203-recovery-runbook.md (914d4f838ecabe05aa53c570714d023c732ead64); exact prior text.
+- backlog.md-20261203-capacity-16.md (7b8f58d67a348a65fba7762d6d956df6cd277c0c); exact prior text.

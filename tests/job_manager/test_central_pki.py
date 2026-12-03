@@ -1278,7 +1278,8 @@ def test_managed_tls_maintenance_requires_explicit_registry(tmp_path):
         run_service(tmp_path/"run", dashboard_port=0, maintenance_days=30)
 
 
-def test_registry_authorization_measured_generations_and_ipc(enrollment_store):
+@pytest.mark.parametrize("generation_limit", [4, 16], ids=["baseline", "capacity"])
+def test_registry_authorization_measured_generations_and_ipc(enrollment_store, generation_limit):
     """Real service/TLS/PKI baseline; no performance threshold or cache."""
     import http.client
     import queue
@@ -1401,6 +1402,41 @@ def test_registry_authorization_measured_generations_and_ipc(enrollment_store):
             assert contended["allowed"] is True
             assert contended["lease_wait_seconds"] >= 0.2
             contended["https_seconds"] = elapsed
+            capacity = None
+            if generation_limit == 16:
+                assert manage.MAX_GENERATIONS == 16
+                for index in range(5, generation_limit+1):
+                    ipc()
+                    name = "measure-"+str(index)
+                    previous_ctx = current_ctx
+                    operator = renew.renew_operator(root, "operator-1", _new_operator_csr(work, name),
+                        server.ca_sha256, ca.ca_sha256, operator.certificate_sha256)
+                    current_ctx = context(operator.certificate, work/(name+".key"))
+                sixteen = [sample(current_ctx, 200) for _ in range(3)]
+                assert min(x["openssl_calls"] for x in sixteen) > max(x["openssl_calls"] for x in four)
+                history = renew.operator_history(root, "operator-1", server.ca_sha256, ca.ca_sha256)
+                assert len(history) == generation_limit
+                assert all(item.status == "superseded" for item in history[:-1])
+                assert history[-1].status == "valid"
+                assert history[-1].certificate_sha256 == operator.certificate_sha256
+                with pytest.raises(pki.PKIUnavailable):
+                    renew.renew_operator(root, "operator-1", _new_operator_csr(work, "measure-overflow"),
+                        server.ca_sha256, ca.ca_sha256, operator.certificate_sha256)
+                assert renew.operator_history(root, "operator-1", server.ca_sha256, ca.ca_sha256) == history
+                assert sample(current_ctx, 200)["allowed"] is True
+                oldest_denied = sample(first_ctx, 403)
+                predecessor_denied = sample(previous_ctx, 403)
+                record = old.directory/"registration.json"
+                original_record = record.read_bytes()
+                try:
+                    record.write_bytes(b"corrupt")
+                    assert sample(current_ctx, 403)["allowed"] is False
+                finally:
+                    record.write_bytes(original_record)
+                assert sample(current_ctx, 200)["allowed"] is True
+                capacity = {"generation_limit": generation_limit, "sixteen": sixteen,
+                            "oldest_denied": oldest_denied, "predecessor_denied": predecessor_denied,
+                            "overflow_denied": True, "corrupt_ancestor_denied": True}
             assert manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256,
                 revoke_sha256=operator.certificate_sha256).status == "revoked"
             denied = sample(current_ctx, 403)
@@ -1411,12 +1447,26 @@ def test_registry_authorization_measured_generations_and_ipc(enrollment_store):
                     "https_seconds", "authorization_seconds", "openssl_calls",
                     "openssl_seconds", "lease_wait_seconds", "service_cpu_seconds",
                     "reaped_child_cpu_seconds", "rss_before_kib", "rss_after_kib")}
-            print("CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE="+json.dumps({
-                "schema": 1, "scope": "disposable_linux_loopback_fixture",
-                "one_generation": aggregate(one), "four_generations": aggregate(four),
-                "contended": contended, "superseded": superseded, "revoked": denied,
-                "ipc_baseline_seconds": summary(baseline),
-                "ipc_during_gate_seconds": summary(during)}, sort_keys=True))
+            if capacity is None:
+                print("CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE="+json.dumps({
+                    "schema": 1, "scope": "disposable_linux_loopback_fixture",
+                    "one_generation": aggregate(one), "four_generations": aggregate(four),
+                    "contended": contended, "superseded": superseded, "revoked": denied,
+                    "ipc_baseline_seconds": summary(baseline),
+                    "ipc_during_gate_seconds": summary(during)}, sort_keys=True))
+            else:
+                print("CENTRAL_REGISTRY_CAPACITY_SAMPLE="+json.dumps({
+                    "schema": 1, "scope": "disposable_linux_loopback_fixture",
+                    "generation_limit": capacity["generation_limit"],
+                    "one_generation": aggregate(one), "four_generations": aggregate(four),
+                    "sixteen_generations": aggregate(capacity["sixteen"]),
+                    "oldest_denied": capacity["oldest_denied"],
+                    "predecessor_denied": capacity["predecessor_denied"],
+                    "overflow_denied": capacity["overflow_denied"],
+                    "corrupt_ancestor_denied": capacity["corrupt_ancestor_denied"],
+                    "revoked": denied, "contended_four_generations": contended,
+                    "ipc_baseline_seconds": summary(baseline),
+                    "ipc_during_gate_seconds": summary(during)}, sort_keys=True))
         finally:
             if child.poll() is None:
                 child.terminate()
