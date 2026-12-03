@@ -129,3 +129,4 @@
 - Exact pre-compaction snapshot .codex/archive/memory.md-20261203-delivery-compaction.md (Git blob c073251130d7f6ac1c5376bd6e17e3e1e728bcf9); only superseded WEB/CENTRAL historical chronology summarized. #457 scan/code PASS, CI pending; independent security remains HOLD.
 - #456/#457 actual Hosted fixture log receipts 10/10 exact SHA (jobs 144356097399/144357448614). #423–458 parent bindings checked; #423 earliest security receipt absent. Authoritative collection procedure documented; HOLD, no release.
 - #454–459 exact-head CI/scan/code PASS; #456–459 fixture logs 40/40. #423 security null despite request. Provider-neutral independent review proposal and #423 work order, not activated; owner policy approval pending.
+- 2026-12-04 owner approves provider-neutral independent security policy V1, retains existing standards, authorizes checker implementation only; reviewer/source verification and merge/deploy HOLD. #460 scan/code PASS, CI pending.
