@@ -70,9 +70,8 @@ python -m czjLLM.job_manager.central_pki "$PKI_DIR" \
 ```
 
 Successful renewal means disk publication, not served TLS context update.
-Never invoke initialization to recover a missing trust root. Whole-store
-reconstruction requires a separate authorized implementation and review.
-Do not overwrite live PKI with an archive or verification stage.
+Never invoke initialization to recover a missing trust root. Whole-store reconstruction may use the new-store recovery candidate after
+approval; never overwrite live PKI with an archive or verification stage.
 
 ## Controlled upgrade and physical acceptance
 
@@ -110,3 +109,5 @@ See [independent operator-state receipt comparison](web_monitor_central_recovery
 For new exports, retain the paired archive_sha256/operator_state_sha256 from
 one successful leased operation; compare with independently retained current
 operator state at recovery time. A paired receipt alone never proves freshness.
+
+See [offline new-store recovery](web_monitor_central_offline_recovery.md). The command never activates the restored Store; require separate approval and physical acceptance.
