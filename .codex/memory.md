@@ -176,3 +176,5 @@
 - memory.md-20261203-central05b1.md (b926cb77ae9d0125bbc4407396e6f2b013c3c077); prior indexes retained.
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
 - #423 P2: explicit server CA constraints/usage and private key consistency checks; real non-CA and corrupted CRT fixtures; fresh gates pending.
+
+- 2026-12-03 PKI P2 candidate: reject CA bundles/trailing content before verification; hash OpenSSL DER of the same single root, accept CRLF. Disposable OpenSSL predicate 5/5; full hosted regressions/security review pending. No deployment.
