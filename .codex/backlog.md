@@ -158,3 +158,4 @@
 - [ ] Verify evidence checker; authoritative parent/security/physical gates remain.
 - Exact pre-compaction snapshot .codex/archive/backlog.md-20261203-delivery-compaction.md (Git blob 89d0c21c42e84657c5065899890bfc0c7a328415); all open checklist entries retained.
 - [ ] Reconcile authoritative GitHub evidence per candidate/parent, independent security and physical gates; no automatic merge.
+- [ ] Owner review provider-neutral security policy proposal; independently authenticate reviewer/report, recheck #423 and parent gates. Existing HOLD unchanged.
