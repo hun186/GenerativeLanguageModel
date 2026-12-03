@@ -1715,3 +1715,32 @@ def test_pki_backup_verify_rejects_unsafe_entry(enrollment_store, tmp_path, name
                              ca.ca_sha256, digest, confirm_private_workspace=True)
     assert not list(workspace.iterdir())
     assert not (tmp_path/"escape").exists()
+
+
+def test_backup_directory_preflight_rejects_zip64_locator_and_count_override():
+    import io
+    import struct
+    import zipfile
+    from czjLLM.job_manager import central_pki_backup_verify as verify
+    fp = io.BytesIO()
+    with zipfile.ZipFile(fp, "w") as archive:
+        for name in ("identity-v1/ca.pem", "identity-v1/server.pem"):
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o100600 << 16
+            archive.writestr(info, b"fixture")
+    raw = fp.getvalue()
+    assert verify._archive_count(io.BytesIO(raw), len(raw)) == 2
+    wrong = bytearray(raw)
+    # Classic EOCD says one record but actually contains two.
+    struct.pack_into("<HH", wrong, len(wrong)-12, 1, 1)
+    with pytest.raises(pki.PKIUnavailable):
+        verify._archive_count(io.BytesIO(wrong), len(wrong))
+    # A ZIP64 locator immediately before EOCD must be rejected independently
+    # of otherwise plausible classic bounds.
+    fields = list(verify.EOCD.unpack(raw[-verify.EOCD.size:]))
+    fields[5] += 20
+    locator = struct.pack("<4sLQL", b"PK\x06\x07", 0, 0, 1)
+    forged = raw[:-verify.EOCD.size] + locator + verify.EOCD.pack(*fields)
+    with pytest.raises(pki.PKIUnavailable):
+        verify._archive_count(io.BytesIO(forged), len(forged))

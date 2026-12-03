@@ -24,6 +24,8 @@ from czjLLM.job_manager.central_singleton import SingletonUnavailable
 
 MAX_FILES = 6 + MAX_OPERATORS * MAX_GENERATIONS * 4
 EOCD = struct.Struct("<4s4H2LH")
+CENTRAL_HEADER = struct.Struct("<4s6H3L5H2L")
+MAX_ENTRY_NAME = 512
 
 
 def _archive_count(fp, size):
@@ -36,6 +38,37 @@ def _archive_count(fp, size):
             or not 0 < directory_size <= MAX_FILES*512
             or offset+directory_size != size-EOCD.size):
         raise PKIUnavailable("invalid bounded archive directory")
+    # ZipFile consults the ZIP64 locator before the classic EOCD. Reject
+    # the exact locator position even when the classic counts look bounded.
+    eocd_offset = size-EOCD.size
+    if eocd_offset >= 20:
+        fp.seek(eocd_offset-20)
+        if fp.read(4) == b"PK\x06\x07":
+            raise PKIUnavailable("ZIP64 is not supported")
+    # Count actual central directory records before ZipFile allocates its
+    # eager ZipInfo list. Do not trust the declared count or ZIP64 extra data.
+    fp.seek(offset)
+    end = offset + directory_size
+    actual = 0
+    while fp.tell() < end:
+        if actual >= count or end-fp.tell() < CENTRAL_HEADER.size:
+            raise PKIUnavailable("invalid archive directory count")
+        fields = CENTRAL_HEADER.unpack(fp.read(CENTRAL_HEADER.size))
+        (sig, _made, needed, flags, method, _time, _date, _crc,
+         compressed, plain, name_len, extra_len, comment_len, start_disk,
+         _internal, _external, local_offset) = fields
+        if (sig != b"PK\x01\x02" or needed >= 45 or flags or method
+                or start_disk or extra_len or comment_len
+                or not 0 < name_len <= MAX_ENTRY_NAME
+                or not 0 < plain <= MAX_FILE_BYTES or compressed != plain
+                or local_offset >= offset or fp.tell()+name_len > end):
+            raise PKIUnavailable("invalid bounded directory entry")
+        raw_name = fp.read(name_len)
+        if len(raw_name) != name_len or not _allowed_name(raw_name.decode("ascii")):
+            raise PKIUnavailable("invalid archive entry name")
+        actual += 1
+    if fp.tell() != end or actual != count:
+        raise PKIUnavailable("invalid archive directory count")
     fp.seek(0)
     return count
 
