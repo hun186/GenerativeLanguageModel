@@ -29,6 +29,7 @@ from czjLLM.job_manager.central_snapshot import (
 from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavailable
 from czjLLM.job_manager.web_monitor_tls import _valid_bind
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+from czjLLM.job_manager.central_managed_config import CONFIG_REQUEST, registry_config_digest
 
 from czjLLM.job_manager import central_audit_comparison as comparison
 from czjLLM.job_manager import central_quality_protocol as quality
@@ -70,6 +71,14 @@ def _exchange(runtime_dir, packet, *, max_reply=512):
 
 def probe_service(runtime_dir):
     return _exchange(runtime_dir, b"ping") == SERVICE_READY
+
+
+def query_registry_config(runtime_dir):
+    """Same-UID read-only discovery of the active managed Registry config."""
+    reply = _exchange(runtime_dir, CONFIG_REQUEST, max_reply=64)
+    if type(reply) is not bytes or not re.fullmatch(rb"[0-9a-f]{64}", reply):
+        return None
+    return reply.decode("ascii")
 
 
 def query_service_snapshot(runtime_dir):
@@ -218,6 +227,7 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
             listener.bind(str(path))
             identity = path.lstat()
             dashboard = None
+            config_digest = None
             try:
                 path.chmod(0o600)
                 listener.listen(16)
@@ -233,6 +243,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                     worker_activity_provider=registry.worker_activity_snapshot,
                                                     operator_registry=operator_registry)
                         dashboard.start_managed()
+                        if operator_registry is not None:
+                            config_digest = registry_config_digest(operator_registry, dashboard_port)
                     except (OSError, ValueError, RuntimeError):
                         if dashboard is not None:
                             dashboard.close_managed()
@@ -246,7 +258,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         continue
                     with conn:
                         handle_registration(conn, registry, allow_readiness=True, allow_snapshot=True,
-                                            dashboard_link=(dashboard.operator_url if dashboard is not None else None))
+                                            dashboard_link=(dashboard.operator_url if dashboard is not None else None),
+                                            registry_config=config_digest)
                 return 0
             finally:
                 if dashboard is not None:

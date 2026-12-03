@@ -182,3 +182,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05C3C explicit mode only; actual peer DER, CN locator only, no positive cache or fallback; assets gated.
 
 - 05D1 explicit service config; retain legacy loopback, separate roots, no fallback.
+
+- 05D2 explicit complete ENV only, exact config identity, preserve legacy and never replace mismatched daemon.

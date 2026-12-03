@@ -136,10 +136,11 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05A standalone mTLS+bearer, bounded handshake, read-only IPC; remote request suppresses managed HTTP.
 - 05B1/2 private persistent PKI/lease, atomic initial CA+leaf, pinned leaf replacement; no listener reload.
 - architecture.md-20261203-central05c1.md (52a2b7cc9ea54a04df09ba96c5eb834e65531f33); prior indexes retained.
-- 05C1 client-ca-v1 independently generated under same persistent lease; server CA pin and distinct client-only root; atomic publish/reuse validation; no TLS binding yet.
-- 05C2 local admin staged CSR signing, per-ID atomic certificate+registration under shared lease; no authorization.
+- 05C1 independent clientAuth root, pinned distinct server CA; private lease, atomic publish/reuse validation.
+- 05C2 local admin CSR signing, atomic per-ID record under same lease.
 - Archive: .codex/archive/architecture.md-20261203-central05c2.md.
 - 05C3A/B shared lease: verified status/revocation, atomic append, full 16-generation chain verify, latest only.
-- 05C3C standalone Registry TLS: actual peer DER/current chain every GET; bearer retained.
-- 05D1 singleton Registry HTTPS with live providers/local IPC, disjoint PKI/runtime roots; explicit failure no fallback.
+- 05C3C/D1 standalone/managed Registry TLS, peer DER + latest chain per GET, bearer retained; live local IPC, disjoint roots; explicit failure no fallback.
 - architecture.md-20261203-central05d1.md (f5c0cf9f08ad3cda060d08da00fe979c2a59c396); exact pre-change text.
+- 05D2 reporter propagates explicit registry config; same-UID digest match, no reconfigure/kill or downgrade.
+- architecture.md-20261203-central05d2.md (5870facc830a1e5f5768dbe100945e17cfc83e94); exact prior text.

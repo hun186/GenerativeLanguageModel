@@ -7,6 +7,8 @@ import threading
 import uuid
 
 from czjLLM.job_manager.central_run_registry import RunObservation
+from czjLLM.job_manager.central_managed_config import registry_from_environment
+from czjLLM.job_manager.central_pki import PKIUnavailable
 from czjLLM.job_manager.central_service_client import publish_reconnecting
 
 
@@ -14,11 +16,12 @@ class CentralRuntimeMonitor:
     """One identity per invocation; report observed console row counters only."""
 
     def __init__(self, runtime_dir, *, interval=5, idle_timeout=7200,
-                 dashboard_port=None):
+                 dashboard_port=None, operator_registry=None):
         self.runtime_dir = runtime_dir
         self.interval = interval
         self.idle_timeout = idle_timeout
         self.dashboard_port = dashboard_port
+        self.operator_registry = operator_registry
         self.run_id = uuid.uuid4().hex
         self.generation = uuid.uuid4().hex
         self._wake = threading.Event()
@@ -44,6 +47,11 @@ class CentralRuntimeMonitor:
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
                     or not info.st_mode & stat.S_ISVTX):
                 return None
+            configured = registry_from_environment(os.environ)
+            if configured is not None:
+                registry, port = configured
+                return cls(root / ("glm-central-" + str(os.geteuid())),
+                           dashboard_port=port, operator_registry=registry)
             port = None
             if (os.environ.get("GLM_WEB_REMOTE", "off") == "off"
                     and os.environ.get("GLM_WEB_HOST", "127.0.0.1") == "127.0.0.1"):
@@ -55,7 +63,7 @@ class CentralRuntimeMonitor:
                     pass
             return cls(root / ("glm-central-" + str(os.geteuid())),
                        dashboard_port=port)
-        except (OSError, ValueError):
+        except (OSError, ValueError, PKIUnavailable):
             return None
 
     def configure_documents(self, meter_path, audit_path):
@@ -122,7 +130,8 @@ class CentralRuntimeMonitor:
                 self.last_observation = obs
                 self.last_status = publish_reconnecting(
                     self.runtime_dir, self.run_id, self.generation, obs,
-                    idle_timeout=self.idle_timeout, dashboard_port=self.dashboard_port)
+                    idle_timeout=self.idle_timeout, dashboard_port=self.dashboard_port,
+                    **({"operator_registry": self.operator_registry} if self.operator_registry is not None else {}))
             except Exception:
                 self.last_status = None
             if state != "running":

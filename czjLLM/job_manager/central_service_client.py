@@ -3,6 +3,7 @@
 Call from a monitoring worker, never the computation thread. This slice is
 not wired into the production GLM entry point.
 """
+import hmac
 import math
 import os
 from pathlib import Path
@@ -12,7 +13,9 @@ import threading
 import time
 
 from czjLLM.job_manager.central_registration_ipc import encode_registration
-from czjLLM.job_manager.central_service import _path, probe_service, publish_service
+from czjLLM.job_manager.central_service import _path, probe_service, publish_service, query_registry_config
+from czjLLM.job_manager.central_managed_config import registry_config_digest
+from czjLLM.job_manager.central_pki import PKIUnavailable
 from czjLLM.job_manager.central_singleton import SingletonUnavailable
 
 
@@ -22,7 +25,7 @@ def _valid_timeout(value, minimum, maximum):
 
 
 def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
-                   dashboard_port=None):
+                   dashboard_port=None, operator_registry=None):
     """Reuse authenticated readiness or launch the real singleton service.
 
     No shell, inherited descriptors, or foreground process group. Contending
@@ -37,13 +40,29 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
         return False
     try:
         directory = _path(runtime_dir).parent
-        if probe_service(directory):
+        expected = (registry_config_digest(operator_registry, dashboard_port)
+                    if operator_registry is not None else None)
+        def ready():
+            if expected is None:
+                return probe_service(directory)
+            actual = query_registry_config(directory)
+            return actual is not None and hmac.compare_digest(actual, expected)
+        if ready():
             return True
+        if expected is not None and probe_service(directory):
+            # An existing mismatched/legacy daemon must not be killed,
+            # reconfigured, or mistaken for the requested HTTPS mode.
+            return False
         deadline = time.monotonic() + startup_timeout
         args = [sys.executable, "-m", "czjLLM.job_manager.central_service",
                 str(directory), "--idle-timeout", str(idle_timeout)]
         if type(dashboard_port) is int and 0 <= dashboard_port <= 65535:
             args.extend(("--dashboard-port", str(dashboard_port)))
+        if operator_registry is not None:
+            args.extend(("--operator-pki-dir", str(operator_registry.directory),
+                         "--operator-host", operator_registry.host,
+                         "--expected-server-ca-sha256", operator_registry.server_pin,
+                         "--expected-client-ca-sha256", operator_registry.client_pin))
         child = subprocess.Popen(
             args,
             cwd=str(Path(__file__).resolve().parents[2]),
@@ -51,16 +70,19 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
             stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)
         threading.Thread(target=child.wait, daemon=True).start()
         while time.monotonic() < deadline:
-            if probe_service(directory):
+            if ready():
                 return True
+            if expected is not None and probe_service(directory):
+                return False
             time.sleep(0.05)
         return False
-    except (OSError, ValueError, SingletonUnavailable):
+    except (OSError, ValueError, SingletonUnavailable, PKIUnavailable):
         return False
 
 
 def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
-                         idle_timeout=7200, startup_timeout=5, dashboard_port=None):
+                         idle_timeout=7200, startup_timeout=5, dashboard_port=None,
+                         operator_registry=None):
     """Return fixed service status or None; never infer a successful ACK.
 
     The caller owns stable run identity, generation and monotonic sequence.
@@ -75,6 +97,10 @@ def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
     if (not _valid_timeout(idle_timeout, 0, 86400)
             or not _valid_timeout(startup_timeout, 0.1, 10)):
         return None
+    if operator_registry is not None and not ensure_service(
+            runtime_dir, idle_timeout=idle_timeout, startup_timeout=startup_timeout,
+            dashboard_port=dashboard_port, operator_registry=operator_registry):
+        return None
     status = publish_service(runtime_dir, run_id, generation, observation)
     if status == "not_registered":
         status = publish_service(runtime_dir, run_id, generation, observation,
@@ -82,7 +108,8 @@ def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
     if status is not None:
         return status
     if not ensure_service(runtime_dir, idle_timeout=idle_timeout,
-                          startup_timeout=startup_timeout, dashboard_port=dashboard_port):
+                          startup_timeout=startup_timeout, dashboard_port=dashboard_port,
+                          operator_registry=operator_registry):
         return None
     return publish_service(runtime_dir, run_id, generation, observation,
                            register=True)

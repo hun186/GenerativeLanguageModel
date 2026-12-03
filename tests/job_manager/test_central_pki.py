@@ -944,3 +944,99 @@ def test_managed_dashboard_link_private_transport_contract():
                    "https://127.0.0.1:0", "https://localhost:9010",
                    "https://127.0.0.1:9010@10.0.0.1", "https://127.0.0.1:9010?x=1"):
         assert _decode_dashboard_link((origin+"/#"+fragment).encode("ascii")) is None
+
+
+def test_managed_registry_env_explicit_and_conflicting(enrollment_store):
+    from czjLLM.job_manager.central_managed_config import registry_from_environment, registry_config_digest
+    root, server, ca, _ = enrollment_store
+    env = {"GLM_WEB_REMOTE": "mtls", "GLM_WEB_HOST": "127.0.0.1", "GLM_WEB_PORT": "9010",
+           "GLM_CENTRAL_OPERATOR_PKI_DIR": str(root),
+           "GLM_CENTRAL_SERVER_CA_SHA256": server.ca_sha256,
+           "GLM_CENTRAL_CLIENT_CA_SHA256": ca.ca_sha256}
+    gate, port = registry_from_environment(env)
+    assert port == 9010
+    assert registry_config_digest(gate, port) != registry_config_digest(gate, 9011)
+    assert registry_from_environment({}) is None
+    assert registry_from_environment({"GLM_WEB_REMOTE": "mtls"}) is None
+    for key in ("GLM_CENTRAL_OPERATOR_PKI_DIR", "GLM_CENTRAL_SERVER_CA_SHA256",
+                "GLM_CENTRAL_CLIENT_CA_SHA256"):
+        incomplete = dict(env)
+        incomplete.pop(key)
+        with pytest.raises(ValueError):
+            registry_from_environment(incomplete)
+    for updates in ({"GLM_WEB_REMOTE": "off"}, {"GLM_WEB_PORT": "0"},
+                    {"GLM_WEB_PORT": "65536"}, {"GLM_WEB_TLS_KEY": "/manual/key"}):
+        with pytest.raises(ValueError):
+            registry_from_environment(dict(env, **updates))
+
+
+def test_managed_registry_existing_daemon_mode_matching(enrollment_store):
+    import tempfile
+    import time
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_managed_config import registry_config_digest
+    from czjLLM.job_manager import central_service as service
+    from czjLLM.job_manager.central_service_client import ensure_service, publish_reconnecting
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    root, server, ca, work = enrollment_store
+    enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                          server.ca_sha256, ca.ca_sha256)
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    wrong = OperatorRegistryTLS(str(root), "127.0.0.1", "0"*64, ca.ca_sha256)
+    with tempfile.TemporaryDirectory(prefix="glm-config-") as private:
+        for mode in ("legacy", "registry"):
+            runtime = Path(private)/mode
+            cmd = (_registry_service_command(runtime, root, server.ca_sha256, ca.ca_sha256)
+                   if mode == "registry" else [sys.executable, "-m",
+                       "czjLLM.job_manager.central_service", str(runtime),
+                       "--idle-timeout", "60", "--dashboard-port", "0"])
+            child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+            try:
+                deadline = time.monotonic()+30
+                while not service.probe_service(runtime) and time.monotonic()<deadline:
+                    time.sleep(0.1)
+                assert service.probe_service(runtime)
+                expected = mode == "registry"
+                assert ensure_service(runtime, dashboard_port=0, operator_registry=gate) is expected
+                assert service.query_registry_config(runtime) == (
+                    registry_config_digest(gate, 0) if expected else None)
+                assert not ensure_service(runtime, dashboard_port=0, operator_registry=wrong)
+                assert not ensure_service(runtime, dashboard_port=9011, operator_registry=gate)
+                assert publish_reconnecting(runtime, "a"*32, "b"*32, RunObservation(1, 8, 4, 2),
+                                            dashboard_port=0, operator_registry=wrong) is None
+                assert not service.query_service_snapshot(runtime)["runs"]
+                assert child.poll() is None
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait(timeout=5)
+
+
+def test_managed_registry_autostart_exact_config(enrollment_store):
+    import tempfile
+    import time
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_service_client import ensure_service
+    from czjLLM.job_manager.central_service import probe_service, query_dashboard_link
+    root, server, ca, work = enrollment_store
+    enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                          server.ca_sha256, ca.ca_sha256)
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    with tempfile.TemporaryDirectory(prefix="glm-auto-config-") as private:
+        runtime = Path(private)/"run"
+        try:
+            assert ensure_service(runtime, idle_timeout=4, startup_timeout=10,
+                                  dashboard_port=0, operator_registry=gate)
+            assert query_dashboard_link(runtime).startswith("https://")
+        finally:
+            deadline = time.monotonic()+20
+            while probe_service(runtime) and time.monotonic()<deadline:
+                time.sleep(0.1)
+            assert not probe_service(runtime)
