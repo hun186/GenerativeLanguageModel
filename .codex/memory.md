@@ -41,7 +41,7 @@
 - **2026-11-15 Draft PR #312 / P0 Issue #293:** Event-first valid date + explicit `Event_Timeline=[]` and private YAML-controlled rerun, HEAD `b70b3a293ec7dda674519bfd1e4025c4e0fe0a24`; Hosted Linux, Windows 3.10/3.11, secret scan, credential regression and formal Code Review clean. Remains DRAFT until actual private effective `.py`/YAML and `news_test` read-only impact, sink evidence and explicit high-risk approval. Unknown dates can be valid. Never blanket-replay tens of thousands of documents.
 - **2026-11-16 accepted main #317** (`1cc24f9b8ff1a5ba14600f8d6a131153ffc19c52`): pure offline opt-in-off Quality repair budget; two Codex P2 fixed, Hosted Linux/Windows/Secret PASS. **No durable ledger**, cross-process CAS or ES dispatch; #312 remains P0 Draft with private configuration/operator acceptance pending.
 - **Operator boundary #266:** Windows physical NTFS/SMB, live H100/Ollama, real GUI/restart and SQL/ES sink ACK remain operator-deferred, NOT VERIFIED. Do not interpret Hosted Windows as physical operator approval. Do not interrupt in-flight workers or delete/replay production data.
-- #271–274 accepted GUI/audit/model-IP/incremental Audit; exact hosted/review merged; physical endpoint/sink ACK unverified.
+- #271 e303a203657933847be4576b97fb9253fb990d7a; #272 4befa0e1c29e46f614adeec8d3444df67ea4b7d1; #273 a6720a7e636e40d1c814bdf52fc529217c829de2; #274 7a7a9ba259e77b90f51737771bcc30058f231eae merged GUI/audit/model-IP/incremental Audit; physical ACK unverified.
 - **2026-11-03 accepted #276:** per-call observed model/IP metadata and GUI `0e4d719577060414f2a938c12aa19dfe6d777dc8`; observed assigned/calling/returned/failed is not authoritative provider receipt or persistence. #266 operator-deferred.
 - **Earlier acceptance:** #239 `46b7c7290417421a6dc09e114f82c1066ce0179d`, hosted Linux `40513712390` SUCCESS; #240, #241, #242 accepted, #242 main `e010a5e07c45016f8f0ab4094c30bcd33825d3b5` and postmerge Linux `40623677955` SUCCESS. #231 merged.
 ## Active Safety and Workflow Constraints
@@ -141,27 +141,28 @@
 - #418/419/420 merged af7160c/1de183f/bae3963; CI+Review passed. #399 conflict reconciliation preserves main and exact archives; operator UAT in docs/usage/web_worker_coverage_uat_20261130.md. Physical central UAT pending.
 - #399/421 merged 7b9f021/9dd1872. CI 256 slots 7.01MiB serialized sample; four fixtures 4.061s, service CPU .03s/RSS +132KiB, test process .09s/+612KiB. 04E1 read-only evidence CLI; physical UAT pending.
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
-- 05B1/2 strict CA/key policy and pinned leaf renewal/recovery, retains CA and key, single-file atomic replacement. Hosted gates pending.
+- 05B1/2 pinned atomic leaf renewal/recovery; preserves CA/key.
 - memory.md-20261203-central05c1.md (de113f292e6d040ba9a7657105b7a47cff95be39); prior indexes retained.
-- #423/424 PEM fixture corrected; earlier CI/review PASS.
-- Dec3 single-root P2: reject bundles/trailing data; same DER SHA-256, CRLF supported; OpenSSL predicate 5/5; no rollout.
-- 05C2 CSR signing/atomic registry, dual pins, 90d RSA; no operator key; security pending.
+- Dec3 single-root P2: reject bundles/trailing bytes; DER pin, CRLF allowed.
+- 05C2 CSR registry, dual pins, 90d RSA; no device key.
 - 05C3A exact-leaf status/revoke; earlier archives retained.
-- #423–427 exact CI/scan/review PASS; independent security pending.
-- #428/429 exact CI/scan/review PASS; 05C3C/05D1 submitted.
+- #423–429 exact CI/scan/review PASS; security pending.
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
-- #430 import P1 fixed; #431 readiness P2 fixed; #432/433 maintenance/reload CI PASS.
+- #430–433 exact gates PASS; P1/P2 fixed.
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
-- #431–433 exact CI/scan/review PASS; #434 measurement CI PASS; no cache.
+- #434 measurement CI PASS; no cache.
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
 - #434 P2 fixed actual failed-flock synchronization; per-round PR cap10, gates unchanged.
-- 05E3 supplementary: bounded JSON recursion normalized, exact revoked retry resync; real PKI tests submitted.
+- #435 deep JSON normalization/revoke retry fsync.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-- #436 real blocked-gate close fixture; follow-up cancellation.
-- 05E4A/B/C pinned inventory/private export/isolated verify candidates, no live restore.
-- #439 ZIP64/count P2 fixed; no live restore.
-- #440 selected numeric CI evidence submitted; #435–439 date contract/ZIP64 fixes pending CI.
+- #436 close fixture; #441 cancellable lock wait.
+- #437–439 inventory/private export/isolated verify; no live restore.
+- #439 ZIP64/count P2 fixed.
+- #440 numeric CI evidence pending.
 - memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
-- 05E3D cancellable read-only gate lease wait submitted; actual lock held through worker exit test. OpenSSL cancellation pending.
+- #441 stop event cancels read-only lock wait; OpenSSL cancellation pending.
 - memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact prior text.
+- Active #271–274/#276 receipts restored; existing regression assertions unchanged.
+- memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact pre-repair memory.
+- memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7); exact pre-repair memory.
