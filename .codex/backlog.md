@@ -162,3 +162,4 @@
 - [ ] V1 policy authorized 2026-12-04; implement report binding and verify designated reviewer/source, exact PR and all original gates before any merge.
 - [ ] Validate V1 checker and obtain independently verified reviewer/report; no merge authorization.
 - [ ] V1 combined evidence checker: verify Hosted tests, authenticate reviewer/channel, independently select actual CI profile; no release.
+- [ ] Verify signature mechanism and separately confirm actual reviewer/key ownership/status, integrate verified provenance; HOLD.
