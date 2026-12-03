@@ -107,3 +107,119 @@ def test_no_self_asserted_merge_authorization():
     data["merge_authorized"] = True
     with pytest.raises(ValueError):
         _check(data)
+
+# Integration fixtures are synthetic; no external reviewer or real release.
+from czjLLM.cli_tools import central_v1_delivery as delivery
+from czjLLM.cli_tools import central_delivery_evidence as machine_gate
+import base64
+
+
+def _machine(profile="fixture_required"):
+    names = list(machine_gate.CI_JOBS)
+    if profile == "pre_fixture":
+        names.remove("central-security-fixture")
+    rows = [dict(name=name, revision=HEAD, run_id=1, status="completed",
+                 conclusion="success") for name in names]
+    rows.append(dict(name=machine_gate.SCAN, revision=HEAD, run_id=2,
+                     status="completed", conclusion="success"))
+    data = {"hosted": rows, "reviews": {"code_review": dict(
+        commit_sha=HEAD, status="completed", has_any_findings=False,
+        has_unresolved_findings=False)}}
+    if profile == "fixture_required":
+        data["fixture"] = dict(schema=1, scope="central05_disposable_security_fixtures",
+                               status="fixture_pass", fixture_count=len(machine_gate.TESTS),
+                               revision=HEAD, release_approved=False,
+                               independent_security_review_verified=False,
+                               physical_uat_verified=False, production_deployed=False)
+    return data
+
+
+def _integrate(data=None, report_data=None, profile="fixture_required", **kwargs):
+    raw = json.dumps(_report() if report_data is None else report_data).encode()
+    bindings = dict(repository="example/project", pr=1, head=HEAD, base=BASE,
+                    reviewer="external-fixture", digest=hashlib.sha256(raw).hexdigest(),
+                    required_findings=["prior-1"])
+    bindings.update(kwargs)
+    return delivery.reconcile(_machine(profile) if data is None else data,
+                              raw, profile=profile, **bindings)
+
+
+@pytest.mark.parametrize("profile", delivery.PROFILES)
+def test_v1_integration_complete_but_all_authority_false(profile):
+    out = _integrate(profile=profile)
+    assert out["supplied_records_complete"]
+    assert out["machine_gates"]["security_review"] == "missing"
+    assert out["delivery_status"] == "hold"
+    assert all(out[key] is False for key in (
+        "profile_verified", "reviewer_identity_verified", "independence_verified",
+        "source_authenticity_verified", "github_state_verified", "parent_gates_verified",
+        "owner_approval_verified", "review_accepted", "physical_uat_verified",
+        "merge_authorized", "release_approved", "production_deployed"))
+
+
+@pytest.mark.parametrize("name", (*machine_gate.CI_JOBS, machine_gate.SCAN))
+def test_v1_integration_every_required_job_remains_required(name):
+    m = _machine()
+    m["hosted"] = [x for x in m["hosted"] if x["name"] != name]
+    assert not _integrate(m)["supplied_records_complete"]
+
+
+@pytest.mark.parametrize("field", ["code_review", "fixture"])
+def test_v1_integration_does_not_replace_ordinary_gates(field):
+    m = _machine()
+    if field == "fixture":
+        del m[field]
+    else:
+        del m["reviews"][field]
+    assert not _integrate(m)["supplied_records_complete"]
+
+
+@pytest.mark.parametrize("native", [
+    dict(commit_sha=HEAD, status="completed", has_any_findings=True, has_unresolved_findings=True),
+    dict(commit_sha=HEAD, status="running", has_any_findings=None, has_unresolved_findings=None),
+    dict(commit_sha=BASE, status="completed", has_any_findings=False, has_unresolved_findings=False),
+    dict(commit_sha=None, status=None, has_any_findings=True, has_unresolved_findings=None),
+    {"status": None},
+])
+def test_v1_integration_cannot_erase_native_security_blocker(native):
+    m = _machine()
+    m["reviews"]["security_review"] = native
+    out = _integrate(m)
+    assert out["alternate_report_records_complete"]
+    assert not out["native_security_compatible"]
+    assert not out["supplied_records_complete"]
+
+
+def test_v1_integration_preserves_clean_native_and_absent_null_record():
+    m = _machine()
+    m["reviews"]["security_review"] = dict.fromkeys(
+        ("commit_sha", "status", "has_any_findings", "has_unresolved_findings"))
+    assert _integrate(m)["supplied_records_complete"]
+    m["reviews"]["security_review"] = dict(commit_sha=HEAD, status="completed",
+        has_any_findings=False, has_unresolved_findings=False)
+    assert _integrate(m)["supplied_records_complete"]
+
+
+def test_v1_integration_profile_cannot_ignore_present_fixture_or_missing_new_fixture():
+    assert not _integrate(_machine(), profile="pre_fixture")["supplied_records_complete"]
+    assert not _integrate(_machine("pre_fixture"))["supplied_records_complete"]
+
+
+def test_v1_integration_digest_revision_and_finding_mismatch():
+    for kw in (dict(digest="0"*64), dict(base="c"*40), dict(required_findings=["missing"])):
+        assert not _integrate(**kw)["supplied_records_complete"]
+
+
+def test_v1_integration_original_report_bytes_and_strict_envelope():
+    raw = json.dumps(_report(), indent=2).encode()
+    envelope = {"machine": _machine(), "report_b64": base64.b64encode(raw).decode()}
+    m, decoded = delivery.decode(json.dumps(envelope).encode())
+    assert decoded == raw and m == envelope["machine"]
+    envelope["report_b64"] += "="
+    with pytest.raises(ValueError):
+        delivery.decode(json.dumps(envelope).encode())
+    with pytest.raises(ValueError):
+        delivery.decode(b'{"machine":{},"machine":{},"report_b64":""}')
+    with pytest.raises(ValueError):
+        delivery.decode(b'{"machine":{},"report_b64":"","merge_authorized":true}')
+
