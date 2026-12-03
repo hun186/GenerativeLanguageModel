@@ -2349,3 +2349,91 @@ def test_recovery_state_cli_reports_no_freshness_or_live_restore(enrollment_stor
     assert report["freshness_proven"] is report["live_restore_performed"] is False
     assert "operator-1" not in json.dumps(report)
     assert str(root) not in json.dumps(report)
+
+
+def test_backup_export_state_receipt_matches_exact_archive_during_real_revocation_wait(enrollment_store, tmp_path, monkeypatch):
+    import queue
+    import threading
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_pki_backup as backup
+    from czjLLM.job_manager import central_pki_recovery_state as state
+    root, server, ca, work = enrollment_store
+    pins = (server.ca_sha256, ca.ca_sha256)
+    op = enroll.enroll_operator(root,"operator-1",(work/"device.csr").read_bytes(),*pins)
+    args = (root,"127.0.0.1",*pins)
+    before = state.capture_operator_state(*args)
+    private = tmp_path/"paired-backup"
+    private.mkdir(mode=0o700)
+    workspace = tmp_path/"paired-verify"
+    workspace.mkdir(mode=0o700)
+    target = private/"backup.zip"
+    conflict = threading.Event()
+    outcome = queue.Queue()
+    original_try = pki.SingletonLease.try_acquire
+    original_link = backup.os.link
+
+    def revoke():
+        try:
+            outcome.put(manage.manage_operator(root,"operator-1",*pins,
+                            revoke_sha256=op.certificate_sha256))
+        except Exception as exc:
+            outcome.put(exc)
+
+    worker = threading.Thread(target=revoke,daemon=True)
+
+    def observe(cls, directory):
+        lease = original_try(directory)
+        if threading.current_thread() is worker and Path(directory) == root and lease is None:
+            conflict.set()
+        return lease
+
+    def publish(source, destination, **kwargs):
+        if Path(destination) == target:
+            worker.start()
+            assert conflict.wait(10)
+            assert outcome.empty()
+        return original_link(source,destination,**kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pki.SingletonLease,"try_acquire",classmethod(observe))
+        patch.setattr(backup.os,"link",publish)
+        try:
+            exported = backup.export_backup(*args,target,confirm_private_backup=True)
+        finally:
+            if worker.ident is not None:
+                worker.join(timeout=30)
+    assert not worker.is_alive()
+    result = outcome.get(timeout=1)
+    assert isinstance(result,manage.OperatorStatus) and result.status == "revoked"
+    assert exported.operator_state_sha256 == before.sha256
+    assert exported.archive_sha256 == hashlib.sha256(target.read_bytes()).hexdigest()
+    assert state.verify_recovery_state(target,workspace,args[1],*pins,exported.archive_sha256,
+                 exported.operator_state_sha256,confirm_private_workspace=True) == before
+    after = state.capture_operator_state(*args)
+    assert after.revoked == 1 and after.sha256 != before.sha256
+    with pytest.raises(pki.PKIUnavailable):
+        state.verify_recovery_state(target,workspace,args[1],*pins,exported.archive_sha256,
+                                    after.sha256,confirm_private_workspace=True)
+    assert not list(workspace.iterdir())
+
+
+def test_backup_cli_returns_paired_receipts(enrollment_store, tmp_path, capsys):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_pki_backup as backup
+    from czjLLM.job_manager import central_pki_recovery_state as state
+    root,server,ca,work = enrollment_store
+    pins = (server.ca_sha256,ca.ca_sha256)
+    enroll.enroll_operator(root,"operator-1",(work/"device.csr").read_bytes(),*pins)
+    private = tmp_path/"paired-cli"
+    private.mkdir(mode=0o700)
+    target = private/"backup.zip"
+    assert backup.main([str(root),"--host","127.0.0.1","--expected-server-ca-sha256",pins[0],
+                        "--expected-client-ca-sha256",pins[1],"--export-file",str(target),
+                        "--confirm-private-backup"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "exported"
+    assert report["archive_sha256"] == hashlib.sha256(target.read_bytes()).hexdigest()
+    assert report["operator_state_sha256"] == state.capture_operator_state(root,"127.0.0.1",*pins).sha256
+    assert report["freshness_proven"] is report["restore_verified"] is False
+    assert "operator-1" not in json.dumps(report)

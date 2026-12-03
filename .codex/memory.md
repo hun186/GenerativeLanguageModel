@@ -146,7 +146,7 @@
 - Single-root canonical PEM/DER; CRLF allowed.
 - 05C2 CSR registry, dual pins, 90d RSA; no device key.
 - 05C3A exact-leaf status/revoke; earlier archives retained.
-- #423–447 CI/scan/review PASS; independent security pending.
+- #423–450 CI/scan/review PASS; security pending.
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80).
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2).
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68).
@@ -159,12 +159,12 @@
 - memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7).
 - #443 22/40 calls; #446 22/40/112, HTTPS 293/440/1032ms; full capacity denial PASS.
 - memory.md-20261203-measured-baseline.md (754baee7efa692ea64a380c09371d63943cb6422).
-- #448/449 scan/review PASS; CI pending.
 - memory.md-20261203-maint-policy.md (c28f4c5892f939444e19bd47ce9174fdb486f106).
-- #450 exact independent operator-state pin; stale enrollment/renew/revoke tests; no live restore.
+- #451 paired archive/state receipts under one lease; concurrent revoke test; CI/review pending.
 - memory.md-20261203-recovery-runbook.md (6a488fd0522b52d6489923ced398d6424f03293d).
 - memory.md-20261203-capacity-16.md (bfdede0641a069edc5306b67cf05bfc5ed029ff2).
 - memory.md-20261203-bound-ipc.md (bcb76fb95915c5a66613f4add4f5d643bf9e00c5).
 - memory.md-20261203-bound-detail.md (0a44328f3a69cff8f6fdbfd98e98d04409e7b4e7).
 - memory.md-20261203-restored-https.md (1c7dffc73bc45dda5ef5c61d7073d6a23d3655da).
 - memory.md-20261203-recovery-state.md (f39f2e6d74ee46de4d0405477786b63ee13abb96).
+- memory.md-20261203-paired-receipt.md (c5e55650504694742fb2894aa138751ec26c165c).
