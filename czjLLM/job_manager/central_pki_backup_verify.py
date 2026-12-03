@@ -1,5 +1,6 @@
 """Verify a pinned backup in a disposable private PKI; no live restore."""
 import argparse
+from contextlib import contextmanager
 from dataclasses import asdict
 import hmac
 import json
@@ -120,10 +121,11 @@ def _unpack_verified(fp, root, count):
     return seen, total
 
 
-def verify_backup(archive_file, workspace, host, expected_server_ca_sha256,
-                  expected_client_ca_sha256, expected_archive_sha256, *,
-                  confirm_private_workspace=False):
-    """Restore only into a disposable private directory; validate all bytes/state."""
+@contextmanager
+def _verified_backup_stage(archive_file, workspace, host, expected_server_ca_sha256,
+                           expected_client_ca_sha256, expected_archive_sha256, *,
+                           confirm_private_workspace=False):
+    """Internal disposable stage, yielded only after full pinned verification."""
     if confirm_private_workspace is not True or any(
             type(pin) is not str or not PIN.fullmatch(pin)
             for pin in (expected_server_ca_sha256, expected_client_ca_sha256, expected_archive_sha256)):
@@ -162,10 +164,21 @@ def verify_backup(archive_file, workspace, host, expected_server_ca_sha256,
                                                 expected_server_ca_sha256, expected_client_ca_sha256)
                     if names != {path.relative_to(root).as_posix() for path in paths} or total != inventory.total_bytes:
                         raise PKIUnavailable("restored inventory mismatch")
-                return inventory
+                yield root, inventory
     except (OSError, ValueError, SingletonUnavailable, zipfile.BadZipFile,
             zipfile.LargeZipFile, EOFError, struct.error, NotImplementedError, OverflowError):
         raise PKIUnavailable("backup verification unavailable") from None
+
+
+def verify_backup(archive_file, workspace, host, expected_server_ca_sha256,
+                  expected_client_ca_sha256, expected_archive_sha256, *,
+                  confirm_private_workspace=False):
+    """Verify only in a disposable private directory; never publish a store."""
+    with _verified_backup_stage(
+            archive_file, workspace, host, expected_server_ca_sha256,
+            expected_client_ca_sha256, expected_archive_sha256,
+            confirm_private_workspace=confirm_private_workspace) as (_, inventory):
+        return inventory
 
 
 def main(argv=None):

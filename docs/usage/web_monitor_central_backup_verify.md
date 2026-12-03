@@ -21,3 +21,12 @@ approved older backup rollback, no proof of off-host durability or live
 deployment. An expired server certificate still requires explicit recovery.
 
 See [operator recovery decisions and deployment gates](web_monitor_central_recovery_runbook.md). Verification is not live recovery.
+
+## Isolated HTTPS acceptance fixture
+The verifier's internal context-managed stage is shared with the real
+loopback HTTPS test. No public API/CLI exposes a retained stage. Test with
+two operators and three real leaf generations; compare server leaf DER,
+current/old/revoked admission, bearer requirement, and a new revocation
+inside the disposable store. Close the listener, remove the entire stage,
+verify original source bytes and archive unchanged. This is a test of
+restored authorization, not a live restore or physical host recovery.
