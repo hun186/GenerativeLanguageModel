@@ -9,8 +9,8 @@ disables creation of the Central runtime reporter; it never starts a weaker
 listener. Without the new settings, legacy local/manual behavior is unchanged.
 
 The monitoring worker passes explicit flags to the owned detached singleton.
-Read-only same-UID IPC registry-config-v1 returns the SHA-256 of the canonical
-configured directory, host, requested port and both pins, only after successful
+Read-only same-UID IPC registry-config-v2 returns the SHA-256 of the canonical
+configured directory, host, requested port, both pins and exact maintenance policy, only after successful
 Registry dashboard startup. Explicit Registry callers require a matching digest,
 not plain ping. Existing legacy or mismatched service is not killed, reconfigured
 or used by that caller; missing/old protocol fails closed. No token or key in the
@@ -19,4 +19,17 @@ A matching digest describes startup configuration, not continuous TLS health or
 physical reachability; per-GET registry checks still apply. Local producer
 publication and discovery are separate IPC exchanges; a service restart between
 them is not atomic and producer ACK is never remote HTTPS readiness evidence.
-No automatic root creation, renewal, migration, rollout or remote health claim.
+No automatic root creation, migration, rollout or remote health claim. Renewal is off by default.
+
+## Explicit maintenance policy
+
+Optional GLM_CENTRAL_MAINTENANCE_DAYS=30 (1–90) and
+GLM_CENTRAL_MAINTENANCE_INTERVAL=3600 (seconds, 1–86400). Interval requires
+explicit days; both require complete Registry HTTPS. Invalid/partial values
+fail closed. The runtime passes both values to the detached service. The v2
+configuration digest includes the exact policy (disabled = null/3600).
+Older v1 managed daemons cannot establish v2 readiness, even with no timer;
+coordinate a deliberate service restart after active jobs. No automatic
+termination, takeover, downgrade or v1 fallback. Legacy local-only IPC
+callers remain unchanged. Policy identity is not proof of live maintenance
+worker health; separate discovery and publication still have a restart race.

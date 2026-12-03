@@ -29,7 +29,9 @@ from czjLLM.job_manager.central_snapshot import (
 from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavailable
 from czjLLM.job_manager.web_monitor_tls import _valid_bind
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
-from czjLLM.job_manager.central_managed_config import CONFIG_REQUEST, registry_config_digest
+from czjLLM.job_manager.central_managed_config import (
+    CONFIG_REQUEST, registry_config_digest, validate_maintenance_policy,
+)
 
 from czjLLM.job_manager import central_audit_comparison as comparison
 from czjLLM.job_manager import central_quality_protocol as quality
@@ -207,6 +209,7 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
     shutdown begins may lose its reply and must retry on a new generation.
     Lost contact never authorizes shutdown. Readiness is not activity.
     """
+    validate_maintenance_policy(maintenance_days, maintenance_interval)
     if maintenance_days is not None and operator_registry is None:
         raise ValueError("maintenance requires explicit Registry HTTPS")
     path = _path(runtime_dir)
@@ -249,7 +252,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                     maintenance_interval=maintenance_interval)
                         dashboard.start_managed()
                         if operator_registry is not None:
-                            config_digest = registry_config_digest(operator_registry, dashboard_port)
+                            config_digest = registry_config_digest(operator_registry, dashboard_port,
+                                maintenance_days=maintenance_days, maintenance_interval=maintenance_interval)
                     except (OSError, ValueError, RuntimeError):
                         if dashboard is not None:
                             dashboard.close_managed()

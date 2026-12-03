@@ -7,7 +7,7 @@ import threading
 import uuid
 
 from czjLLM.job_manager.central_run_registry import RunObservation
-from czjLLM.job_manager.central_managed_config import registry_from_environment
+from czjLLM.job_manager.central_managed_config import registry_from_environment, maintenance_from_environment
 from czjLLM.job_manager.central_pki import PKIUnavailable
 from czjLLM.job_manager.central_service_client import publish_reconnecting
 
@@ -16,12 +16,15 @@ class CentralRuntimeMonitor:
     """One identity per invocation; report observed console row counters only."""
 
     def __init__(self, runtime_dir, *, interval=5, idle_timeout=7200,
-                 dashboard_port=None, operator_registry=None):
+                 dashboard_port=None, operator_registry=None,
+                 maintenance_days=None, maintenance_interval=3600):
         self.runtime_dir = runtime_dir
         self.interval = interval
         self.idle_timeout = idle_timeout
         self.dashboard_port = dashboard_port
         self.operator_registry = operator_registry
+        self.maintenance_days = maintenance_days
+        self.maintenance_interval = maintenance_interval
         self.run_id = uuid.uuid4().hex
         self.generation = uuid.uuid4().hex
         self._wake = threading.Event()
@@ -48,10 +51,13 @@ class CentralRuntimeMonitor:
                     or not info.st_mode & stat.S_ISVTX):
                 return None
             configured = registry_from_environment(os.environ)
+            days, maintenance_interval = maintenance_from_environment(
+                os.environ, registry_configured=configured is not None)
             if configured is not None:
                 registry, port = configured
                 return cls(root / ("glm-central-" + str(os.geteuid())),
-                           dashboard_port=port, operator_registry=registry)
+                           dashboard_port=port, operator_registry=registry,
+                           maintenance_days=days, maintenance_interval=maintenance_interval)
             port = None
             if (os.environ.get("GLM_WEB_REMOTE", "off") == "off"
                     and os.environ.get("GLM_WEB_HOST", "127.0.0.1") == "127.0.0.1"):
@@ -131,7 +137,10 @@ class CentralRuntimeMonitor:
                 self.last_status = publish_reconnecting(
                     self.runtime_dir, self.run_id, self.generation, obs,
                     idle_timeout=self.idle_timeout, dashboard_port=self.dashboard_port,
-                    **({"operator_registry": self.operator_registry} if self.operator_registry is not None else {}))
+                    **({"operator_registry": self.operator_registry} if self.operator_registry is not None else {}),
+                    **({"maintenance_days": self.maintenance_days,
+                        "maintenance_interval": self.maintenance_interval}
+                       if self.maintenance_days is not None else {}))
             except Exception:
                 self.last_status = None
             if state != "running":

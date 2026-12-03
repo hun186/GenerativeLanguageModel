@@ -5,14 +5,40 @@ from pathlib import Path
 
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
 
-CONFIG_REQUEST = b"registry-config-v1"
+CONFIG_REQUEST = b"registry-config-v2"
+MAINTENANCE_DAYS_ENV = "GLM_CENTRAL_MAINTENANCE_DAYS"
+MAINTENANCE_INTERVAL_ENV = "GLM_CENTRAL_MAINTENANCE_INTERVAL"
 
 
-def registry_config_digest(registry, port):
+def validate_maintenance_policy(days, interval):
+    if (type(interval) is not int or not 1 <= interval <= 86400
+            or (days is not None and (type(days) is not int or not 1 <= days <= 90))
+            or (days is None and interval != 3600)):
+        raise ValueError("invalid TLS maintenance policy")
+
+
+def maintenance_from_environment(env, *, registry_configured):
+    days = env.get(MAINTENANCE_DAYS_ENV)
+    interval = env.get(MAINTENANCE_INTERVAL_ENV)
+    if days is None and interval is None:
+        return None, 3600
+    if not registry_configured or days is None:
+        raise ValueError("maintenance requires explicit Registry HTTPS and days")
+    if (not days.isascii() or not days.isdecimal() or len(days) > 2
+            or (interval is not None and (not interval.isascii()
+                or not interval.isdecimal() or len(interval) > 5))):
+        raise ValueError("invalid maintenance environment")
+    result = int(days), int(interval) if interval is not None else 3600
+    validate_maintenance_policy(*result)
+    return result
+
+
+def registry_config_digest(registry, port, *, maintenance_days=None, maintenance_interval=3600):
     if type(registry) is not OperatorRegistryTLS or type(port) is not int or not 0 <= port <= 65535:
         raise ValueError("invalid managed registry configuration")
-    value = [1, str(Path(registry.directory)), registry.host, port,
-             registry.server_pin, registry.client_pin]
+    validate_maintenance_policy(maintenance_days, maintenance_interval)
+    value = [2, str(Path(registry.directory)), registry.host, port,
+             registry.server_pin, registry.client_pin, maintenance_days, maintenance_interval]
     return hashlib.sha256(json.dumps(value, ensure_ascii=True,
                                      separators=(",", ":")).encode("ascii")).hexdigest()
 

@@ -2,9 +2,9 @@
 
 Use the 05D1 managed Registry CLI with optional --maintenance-days 30 and
 --maintenance-interval 3600 (seconds, integer 1–86400). Default: no timer.
-The interval is after each tick, not a real-time guarantee. No ENV propagation
-of the new timer policy yet; the existing config digest describes TLS startup
-configuration, not timer policy or live health.
+The interval is after each tick, not a real-time guarantee. ENV propagation is opt-in via GLM_CENTRAL_MAINTENANCE_DAYS and
+GLM_CENTRAL_MAINTENANCE_INTERVAL. The v2 config digest includes timer policy
+and TLS startup configuration, not live health.
 
 A separate daemon worker waits, runs pinned valid-leaf maintenance, then
 builds a fresh fully verified TLS context and matching leaf hash under the

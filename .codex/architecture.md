@@ -142,7 +142,7 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05C3A/B shared lease: verified status/revocation, atomic append, full 16-generation chain verify, latest only.
 - 05C3C/D1 Registry TLS, exact peer/latest chain per GET, bearer; disjoint roots/local IPC; no fallback.
 - architecture.md-20261203-central05d1.md (f5c0cf9f08ad3cda060d08da00fe979c2a59c396); exact pre-change text.
-- 05D2 explicit config digest IPC, no kill/reconfigure/downgrade.
+- 05D2/v2 exact startup config and maintenance policy, no takeover/fallback.
 - architecture.md-20261203-central05d2.md (5870facc830a1e5f5768dbe100945e17cfc83e94); exact prior text.
 - 05E1 verified threshold + pinned atomic leaf renewal under one lease.
 - architecture.md-20261203-central05e1.md (fb6bc78d098b48a6ae4c78efefb51f2bfc7e6cbe); exact prior text.
@@ -152,9 +152,9 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - Registry record parse fails closed; idempotent revocation repeats directory durability barrier.
 - architecture.md-20261203-registry-hardening.md (294e8b5b273aef0557954ff9937343cf38291aa6); exact prior text.
 - 05E3 shutdown fixture measures blocked-gate close.
-- 05E4A exact bounded inventory under shared lease; no arbitrary traversal.
-- 05E4B exact inventory -> owner-only atomic no-clobber ZIP.
-- 05E4C strict bounded ZIP extraction only into private disposable stage.
+- 05E4A/B/C exact bounded inventory, private no-clobber export, isolated verification.
 - 05E3D/E cancel read-only lease/crypto; reap before release, no mutation cancellation.
 - 05E3B one combined x509 metadata read per generation; all trust/policy/record checks retained.
 - architecture.md-20261203-measured-baseline.md (486bc21548e45a794213172902b78a4f6df1a24a); exact prior text.
+- 05E2 follow-up: ENV timer policy propagated and included in v2 startup identity.
+- architecture.md-20261203-maint-policy.md (b54b108cd0503c6e9cb624d62b2a43a981b34605); exact prior text.

@@ -154,3 +154,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - Cancel only read-only acquisition on shutdown; keep admin mutation atomic.
 - Read-only crypto cancellation uses scoped event; admin/maintenance path unchanged.
 - 05E3B reduce leaf metadata subprocess count only; no positive cache or weaker chain check.
+- Explicit maintenance only; v2 exact policy match, no takeover/downgrade.
