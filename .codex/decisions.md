@@ -146,12 +146,11 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05E3A measure first; no positive authorization cache or weaker validation.
 - No revocation rewrite; repeat fsync for exact idempotent mutation.
 - decisions.md-20261203-registry-hardening.md (22f05a0dd0df72a40f9c2d181b6de09c8fa6af48); exact prior text.
-
 - Measure shutdown state, do not assert cancellation from join.
-
 - 05E4A validate exact inventory before export; no secrets in output.
 - 05E4B explicit private export only; no overwrite or auto sync.
 - 05E4C verify before recovery; no live overwrite or archive-trusted pins.
 - Only selected numeric fixture disables pytest capture; no blanket sensitive log output.
 - Cancel only read-only acquisition on shutdown; keep admin mutation atomic.
 - Read-only crypto cancellation uses scoped event; admin/maintenance path unchanged.
+- 05E3B reduce leaf metadata subprocess count only; no positive cache or weaker chain check.

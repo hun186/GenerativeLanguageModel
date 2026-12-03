@@ -148,15 +148,13 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - architecture.md-20261203-central05e1.md (fb6bc78d098b48a6ae4c78efefb51f2bfc7e6cbe); exact prior text.
 - 05E2 opt-in separate worker, verified fresh context atomically swapped, detected failure blocks new handshakes/link; no IPC reset.
 - architecture.md-20261203-central05e2.md (61be2b551550d668403363fd7c08d821a2a8c952); exact prior text.
-- 05E3A test-only real service instrumentation delegates OpenSSL/lease/gate unchanged; one/four generations and contended IPC.
+- 05E3A real service numeric fixture, 1/4 generations and held lease.
 - Registry record parse fails closed; idempotent revocation repeats directory durability barrier.
 - architecture.md-20261203-registry-hardening.md (294e8b5b273aef0557954ff9937343cf38291aa6); exact prior text.
-
-- 05E3 shutdown fixture observes real blocked authorization and closes listener independently.
-
+- 05E3 shutdown fixture measures blocked-gate close.
 - 05E4A exact bounded inventory under shared lease; no arbitrary traversal.
 - 05E4B exact inventory -> owner-only atomic no-clobber ZIP.
 - 05E4C strict bounded ZIP extraction only into private disposable stage.
-- 05E3A dedicated selected fixture emits numeric evidence in hosted logs.
-- 05E3D stop event cancels read-only gate acquisition; no mutation cancellation.
-- 05E3E read-only status scopes cancel event to direct crypto child; reap before lease release.
+- 05E3D/E cancel read-only lease/crypto; reap before release, no mutation cancellation.
+- 05E3B one combined x509 metadata read per generation; all trust/policy/record checks retained.
+- architecture.md-20261203-measured-baseline.md (486bc21548e45a794213172902b78a4f6df1a24a); exact prior text.

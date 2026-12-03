@@ -151,19 +151,16 @@
 - #430–433 exact gates PASS; P1/P2 fixed.
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
-- #434 measurement CI PASS; no cache.
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
 - #434 P2 fixed actual failed-flock synchronization; per-round PR cap10, gates unchanged.
-- #435 deep JSON normalization/revoke retry fsync.
+- #435 deep JSON/revoke fsync; #439 bounded ZIP64/count.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-- #436 close fixture; #441 cancellable lock wait.
 - #437–439 inventory/private export/isolated verify; no live restore.
-- #439 ZIP64/count P2 fixed.
-- #440 numeric CI evidence pending.
 - memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
-- #441 stop event cancels read-only lock wait; OpenSSL cancellation pending.
+- #441/442 lock/crypto read-only cancellation; mutation unchanged.
 - memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact prior text.
 - Active #271–274/#276 receipts restored; existing regression assertions unchanged.
 - memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact pre-repair memory.
 - memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7); exact pre-repair memory.
-- 05E3E read-only scoped crypto cancellation/kill/reap candidate; controlled child and real PKI regressions submitted.
+- #435–441 exact CI/scan/review PASS; #442 CI/scan PASS, review quota blocked. Baseline #440/#442 25/52 calls, #442 282/454ms HTTPS; IPC .143/.200ms. 05E3B combines four leaf metadata fields; fresh evidence pending.
+- memory.md-20261203-measured-baseline.md (754baee7efa692ea64a380c09371d63943cb6422); exact prior text.

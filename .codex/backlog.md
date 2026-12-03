@@ -156,12 +156,10 @@
 - [ ] 05E3A fresh gates/sample; 05E3B evidence-driven optimization/shutdown stress; 05E4 backup; 05E5 security/physical.
 - [ ] Registry hardening fresh gates; 05E3B shutdown/measurement; 05E4 backup.
 - backlog.md-20261203-registry-hardening.md (f2fbd421d6001a2a50f2853a36234987dc2f801b); exact prior text.
-
 - [ ] 05E3 shutdown fixture gates; cancellation design pending.
-
 - [ ] 05E4A fresh gates; 05E4B private backup export/restore verification.
 - [ ] 05E4B fresh gates; isolated restore verification.
 - [ ] 05E4C gates; offline recovery policy/security/physical acceptance.
-- [ ] 05E3A retrieve hosted numeric sample before optimization.
-- [ ] 05E3D fresh gates; OpenSSL cancellation and maintenance worker lifecycle pending.
-- [ ] 05E3E fresh gates; maintenance policy/physical acceptance pending.
+- [ ] #441/442 security, #442 code review quota; maintenance lifecycle/ENV pending.
+- [ ] 05E3B fresh call-count/latency evidence; review quota/security and physical acceptance.
+- backlog.md-20261203-measured-baseline.md (962d52149960ee5036f51c38e190c09189fe8ecb); exact prior text.
