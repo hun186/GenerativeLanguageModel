@@ -48,13 +48,14 @@ class OperatorRegistryTLS:
         except (OSError, ValueError, SingletonUnavailable):
             raise PKIUnavailable("registry TLS unavailable") from None
 
-    def allows(self, connection):
+    def allows(self, connection, *, cancel_event=None):
         """Check the actual peer on every GET; never trust HTTP identity data.
 
         The decision is at request admission. A request already admitted may
         finish if a later management action revokes the identity.
         """
-        if not isinstance(connection, ssl.SSLSocket):
+        if (not isinstance(connection, ssl.SSLSocket)
+                or (cancel_event is not None and cancel_event.is_set())):
             return False
         try:
             der = connection.getpeercert(binary_form=True)
@@ -69,8 +70,9 @@ class OperatorRegistryTLS:
             name, operator_id = subject[0][0]
             if name != "commonName" or type(operator_id) is not str or not OPERATOR_ID.fullmatch(operator_id):
                 return False
-            status = manage_operator(self.directory, operator_id, self.server_pin, self.client_pin)
-            return status.status == "valid" and hmac.compare_digest(
+            status = manage_operator(self.directory, operator_id, self.server_pin, self.client_pin,
+                                     **({"cancel_event": cancel_event} if cancel_event is not None else {}))
+            return (cancel_event is None or not cancel_event.is_set()) and status.status == "valid" and hmac.compare_digest(
                 status.certificate_sha256, hashlib.sha256(der).hexdigest())
         except (OSError, ValueError, TypeError, AttributeError, PKIUnavailable, SingletonUnavailable):
             return False

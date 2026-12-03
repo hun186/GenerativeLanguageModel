@@ -150,19 +150,18 @@
 - #423–427 exact CI/scan/review PASS; independent security pending.
 - #428/429 exact CI/scan/review PASS; 05C3C/05D1 submitted.
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
-- #430 import P1 fixed; exact gates PASS.
-- #431 ENV/digest P2 recheck after ping; four regressions.
-- #432 one-shot leaf maintenance, short-life/concurrent tests.
+- #430 import P1 fixed; #431 readiness P2 fixed; #432/433 maintenance/reload CI PASS.
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
-- #430/431 exact gates PASS.
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
 - #431–433 exact CI/scan/review PASS; #434 measurement CI PASS; no cache.
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
 - #434 P2 fixed actual failed-flock synchronization; per-round PR cap10, gates unchanged.
 - 05E3 supplementary: bounded JSON recursion normalized, exact revoked retry resync; real PKI tests submitted.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-- 05E3 shutdown real-lock regression submitted; measures close and eventual worker exit; no production change.
+- #436 real blocked-gate close fixture; follow-up cancellation.
 - 05E4A/B/C pinned inventory/private export/isolated verify candidates, no live restore.
-- 05E4C ZIP64/count P2 fix, bounded directory parse before ZipFile; #435–439 ES date contract restored; fresh gates.
-- 05E3A CI PASS, sample hidden by capture; dedicated hosted numeric evidence step submitted. #435–439 fresh gates after date contract fix; #439 ZIP64 P2 corrected.
+- #439 ZIP64/count P2 fixed; no live restore.
+- #440 selected numeric CI evidence submitted; #435–439 date contract/ZIP64 fixes pending CI.
 - memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
+- 05E3D cancellable read-only gate lease wait submitted; actual lock held through worker exit test. OpenSSL cancellation pending.
+- memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact prior text.

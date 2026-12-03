@@ -64,14 +64,14 @@ def main():
                 return int(line.split()[1])
         raise RuntimeError("RSS unavailable")
 
-    def measured_allows(self, conn):
+    def measured_allows(self, conn, **kwargs):
         for key in counts:
             counts[key] = 0 if key == "openssl_calls" else 0.0
         start = time.monotonic()
         before = cpu()
         rss_before = rss()
         print("GATE_BEGIN", flush=True)
-        allowed = original_allows(self, conn)
+        allowed = original_allows(self, conn, **kwargs)
         after = cpu()
         report = {**counts, "allowed": allowed,
                   "authorization_seconds": time.monotonic()-start,

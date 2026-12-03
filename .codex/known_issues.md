@@ -152,18 +152,16 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - known_issues.md-20261203-central05c3a.md (812de661d89cd86bbadd039528e14297f9a16caa); exact prior text.
 - 05C3B max16 generations, privileged rollback/post-rename ambiguity; physical UAT pending.
 - 05C3C per-GET full chain/lease cost, admission race; manual TLS unchanged; physical/security pending.
-- 05D1 long authorization shutdown/latency/physical/security pending.
 - 05D2 startup config digest not live health; separate IPC exchanges can race restart; no rollout, physical UAT/security pending.
 - 05E1 only valid leaf auto-renewal; expired/missing/corrupt explicit recovery; timer/reload/physical acceptance pending.
-- 05E2 periodic detection, in-flight admissions retained; bounded joins not proof of stopped OpenSSL, no ENV timer policy, physical/security pending.
-- 05E3A samples not production SLO/physical evidence; 16-generation/shutdown stress and security pending.
+- 05E2 periodic detection; no ENV timer policy; in-flight operation cancellation incomplete.
+- 05E3A sample not production SLO; 16-generation/physical/security pending.
 - known_issues.md-20261203-central05e3a.md (557330bb5bad415c87fbf75fdc0f419ec6812b1d); exact prior text.
 - Read-only revoked status not proof of durable ACK; post-rename ambiguity until successful retry.
 - known_issues.md-20261203-registry-hardening.md (8c86b3182ccc05ad5b2316c250ad248d8b704287); exact prior text.
-
-- Bounded close can leave blocked gate until lease release; cancellation remains pending.
-
-- Preflight not backup/restore proof; complete existing store required; no rollback defense.
-- Plaintext backup needs encrypted offline custody; post-link ambiguity.
-- 05E4C staging cleanup not secure erasure; old snapshots may roll back.
-- 05E3A initial CI PASS did not expose numbers; dedicated sample pending.
+- Backup preflight not restore proof; complete store required.
+- Plaintext backup encrypted offline custody; post-link ambiguity.
+- 05E4C cleanup not erasure; rollback possible.
+- 05E3A dedicated CI sample pending.
+- Lease wait cancellation candidate; in-flight OpenSSL/maintenance still bounded only by existing operations.
+- known_issues.md-20261203-registry-cancel.md (54ae5b61b9ff041fc1112818e41e01610c3d7ca4); exact prior text.

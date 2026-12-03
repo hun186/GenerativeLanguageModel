@@ -1471,7 +1471,7 @@ def test_operator_revocation_retry_resyncs_published_marker(enrollment_store, mo
 
 
 def test_registry_dashboard_close_during_real_lease_wait(enrollment_store, monkeypatch):
-    """Exercise a real blocked gate, then release the lock and observe worker exit."""
+    """A blocked read-only gate must exit before the held PKI lease is released."""
     import http.client
     import queue
     import threading
@@ -1519,9 +1519,9 @@ def test_registry_dashboard_close_during_real_lease_wait(enrollment_store, monke
             assert dashboard.available_operator_url is None
             assert not dashboard.refresh_registry_tls()
             assert dashboard.socket.fileno() == -1
-            # A bounded join is not proof that a blocked authorization ended.
-            blocked_after_close = dashboard._thread.is_alive()
-            assert blocked_after_close
+            dashboard._thread.join(timeout=3)
+            cancelled_while_held = not dashboard._thread.is_alive()
+            assert cancelled_while_held
         client.join(timeout=20)
         dashboard._thread.join(timeout=20)
         assert not client.is_alive() and not dashboard._thread.is_alive()
@@ -1530,7 +1530,7 @@ def test_registry_dashboard_close_during_real_lease_wait(enrollment_store, monke
                                       ca.ca_sha256).status == "valid"
         print("CENTRAL_REGISTRY_SHUTDOWN_SAMPLE="+json.dumps({
             "schema": 1, "close_seconds": close_elapsed,
-            "worker_still_blocked_after_close": blocked_after_close,
+            "worker_cancelled_while_lease_held": cancelled_while_held,
             "worker_exited_after_release": True}, sort_keys=True))
     finally:
         dashboard.close_managed()
@@ -1744,3 +1744,40 @@ def test_backup_directory_preflight_rejects_zip64_locator_and_count_override():
     forged = raw[:-verify.EOCD.size] + locator + verify.EOCD.pack(*fields)
     with pytest.raises(pki.PKIUnavailable):
         verify._archive_count(io.BytesIO(forged), len(forged))
+
+
+def test_pki_acquire_cancel_after_real_lock_acquisition(tmp_path, monkeypatch):
+    import threading
+    root = tmp_path/"pki"
+    root.mkdir(mode=0o700)
+    stopped = threading.Event()
+    original = pki.SingletonLease.try_acquire
+    def acquire_and_cancel(cls, directory):
+        lease = original(directory)
+        assert lease is not None
+        stopped.set()
+        return lease
+    with monkeypatch.context() as m:
+        m.setattr(pki.SingletonLease, "try_acquire", classmethod(acquire_and_cancel))
+        with pytest.raises(pki.PKIUnavailable):
+            pki._acquire(root, cancel_event=stopped)
+    with pki._acquire(root):
+        pass
+
+
+def test_cancelled_status_does_not_change_revocation(enrollment_store):
+    import threading
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                     server.ca_sha256, ca.ca_sha256)
+    args = (root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    stopped = threading.Event()
+    stopped.set()
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args, cancel_event=stopped)
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args, revoke_sha256=operator.certificate_sha256,
+                               cancel_event=stopped)
+    assert manage.manage_operator(*args).status == "valid"

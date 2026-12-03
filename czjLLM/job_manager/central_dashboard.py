@@ -259,7 +259,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._local_headers():
             return self._send(403, "forbidden")
         registry = self.server._operator_registry
-        if registry is not None and not registry.allows(self.connection):
+        if registry is not None and not registry.allows(self.connection, cancel_event=self.server._stop):
             return self._send(403, "forbidden")
         assets = {"/": (HTML, "text/html; charset=utf-8"),
                   "/dashboard.css": (CSS, "text/css; charset=utf-8"),

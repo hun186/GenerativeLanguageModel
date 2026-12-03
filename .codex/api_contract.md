@@ -197,3 +197,4 @@ Accepted through #239; historical chronology is archived.
 - 05E4C central_pki_backup_verify: triple pins, exit0 verified/3 unavailable; no live restore.
 - api_contract.md-20261203-central05e4c.md (07f511a1d0164cbb97f9635297ad7d890f4a4959); exact prior text.
 - 05E3A hosted selected -s fixture publishes CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE; no API change.
+- 05E3D internal optional cancel_event for status/gate/lease, no external protocol change.
