@@ -1,5 +1,7 @@
 # CENTRAL-05 — provider-neutral independent security review (V1)
 
+**Policy update (2026-12-04):** the owner restored the ordinary CENTRAL-05 Codex Review delivery gate. This document describes the optional additional independent-security evidence workflow, not a mandatory merge dependency. See [restored delivery policy](web_monitor_central_codex_review_delivery_policy.md). All evidence checks and limitations below remain unchanged for optional V1 use.
+
 Status: **OWNER-APPROVED POLICY V1 / IMPLEMENTATION AND REVIEWER VERIFICATION PENDING**.
 On 2026-12-04 the owner authorized adopting this provider-neutral policy,
 retaining all existing security standards, implementing evidence reconciliation,
