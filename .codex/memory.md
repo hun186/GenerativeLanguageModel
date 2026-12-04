@@ -135,3 +135,4 @@
 - V1 detached Ed25519 report signature candidate: independent SPKI/report digest pins, domain-separated exact bytes, real disposable OpenSSL tests; no reviewer identity/key approval, always HOLD.
 - #463–464 CI/scan/code PASS; original logs 41+8 cases 100%. Signed V1 combined candidate binds one report, pinned scoped reviewer state and signature; 24h max status validity, HOLD.
 - Dec4 V1 compaction: exact backlog/API/known-issues snapshots verified by Git blob and readback; open checklist lines unchanged, current contracts/limits retained in concise form. #465 actual 57+8 tests PASS, scan/code PASS, overall CI pending at observation; independent review/physical HOLD.
+- #465 exact-head CI/scan/code PASS, actual 65/65 V1 tests. Owner/reviewer ceremony runbook with real #423 thread IDs; no actual reviewer/key/channel selected, no independent security approval.
