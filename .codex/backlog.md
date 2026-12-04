@@ -149,3 +149,4 @@
 - [ ] Validate signed V1 combined evidence; independently confirm fresh owner reviewer/key state, no release.
 - Exact pre-compaction snapshot .codex/archive/backlog.md-20261204-v1-delivery.md (Git blob 52178c9e7a6c324c552da36b5a9074ec5c1414b6); historical details retained.
 - [ ] Execute Owner ceremony only with verified designated reviewer/channel, approved transfer and real report; #423 first, all gates HOLD.
+- 2026-12-04 scope correction: prior CENTRAL-05 mandatory alternative-review/ceremony backlog is superseded as a merge prerequisite; optional only, preserve historical items. Revalidate #423–467 per restored policy and applicable explicit high-risk authorization; all physical/privacy/production gates retained.
