@@ -158,3 +158,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - New-store recovery only; no replace fallback; no activation; require independent latest state pin.
 - Provider-neutral independent review proposal only: separate reviewer/provenance, head/base and scope binding, complete coverage, independent finding retest and owner approval; no change to existing merge gate.
 - Owner 2026-12-04 approves central-independent-security-v1 alternative policy; individual reviewer/source verification required, existing gates retained, no unverified merge/deploy. Separate evidence checker, no Codex receipt spoof.
+- 2026-12-04 superseding CENTRAL-05 decision: original exact-head CI/scan/Codex Code Review + resolved findings/parent/branch protections and existing owner-risk/UAT gates. Additional independent review optional, V1 tools/tests retained without merge authority; no blanket high-risk approval. See docs/usage/web_monitor_central_codex_review_delivery_policy.md.
