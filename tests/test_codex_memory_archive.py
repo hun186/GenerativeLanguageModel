@@ -521,3 +521,15 @@ def test_dec3_delivery_compaction_keeps_exact_snapshot(name, expected):
         assert "#457" in active
     attrs = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
     assert f".codex/archive/{stem} -text" in attrs
+
+@pytest.mark.parametrize("name,expected", [["backlog","52178c9e7a6c324c552da36b5a9074ec5c1414b6"],["api_contract","eeca769e5759c42b75b8a5335483c02ee8018203"],["known_issues","38a2627c50df71c23e3f879fd18ce89ff8d1ee34"]])
+def test_dec4_v1_delivery_compaction_keeps_exact_snapshot(name, expected):
+    stem = f"{name}.md-20261204-v1-delivery.md"
+    snapshot = _ROOT / ".codex" / "archive" / stem
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha(snapshot.read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000
+    assert len(active.splitlines()) <= 200
+    attrs = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert f".codex/archive/{stem} -text" in attrs
