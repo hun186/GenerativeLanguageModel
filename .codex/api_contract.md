@@ -9,14 +9,14 @@
 - JSON list `require_complete=True` fails closed on missing/skipped/incomplete segments; default tolerant; `PromptResultHandler` opts in.
 - Worker dispatch: `PromptAPIPipeline.__init__(dispatch_item_dir="")` requires item dir (blank disables). `write_worker_dispatch_observation(...)` atomic SHA256 row/slice IDs, scrubbed model/IP, assigned/calling/returned/failed. GUI max 100 rows × 256 calls. Not provider receipt, retry family or sink ACK; Meter/Audit unchanged.
 ### Root reduction configuration
-- Root `reduction` is opt-in and strictly accepts `enabled`, `profile`, `controller`, `options`, `controller_options`, and `runtime`. Explicit reduction is incompatible with `merge_slices=true`; absence or disabled reduction preserves legacy behavior.
+- Opt-in root reduction keys: enabled/profile/controller/options/controller_options/runtime; incompatible with merge_slices=true; absent/disabled legacy.
 - Controllers are `single_pass`, `fixed_rounds`, and `adaptive_hierarchical`. Hierarchical controllers require `profile: concat_text`, strict controller options and nonblank `runtime.round_task`.
 - Canonical reducer profiles are `concat_text`, `concat_json_list`, `legacy_json_deep_merge`, `dedup`, `group`, `entity_union`, `rank`, `top_k`, `composite`, `semantic_llm`, and `structured_relational`. Detailed aliases/examples live in `docs/usage/reduction_engine_v1.md`.
 - `execution_budget_capacity`, when configured, is a positive integer process-local hard ceiling for leaf work. Budget capacity is operational and excluded from semantic identity.
 ### Hierarchical checkpoints and execution identity
-- `reduce_hierarchical_text()` consumes prepared text, deterministic controller policy and a narrow next-round callback. Completed checkpoint JSON is the commit marker; corrupt/incompatible committed chains fail closed.
-- Checkpointed execution requires deterministic semantic identity. Effective task/prompt semantics, tokenizer/input-cut and model-generation semantics intentionally influence the fingerprint hash; plaintext prompts, credentials, raw endpoint URLs, paths, PIDs and other operational values are not persisted as fingerprint metadata.
-- Fixed/adaptive hierarchical production execution uses the prompt-aware tokenizer/render/LLM boundary and never recursively calls business-stage/combine orchestration.
+- reduce_hierarchical_text(): prepared text, deterministic controller, narrow next-round callback; completed checkpoint JSON commits; corrupt/incompatible chains fail closed.
+- Checkpoint fingerprint includes effective task/prompt/tokenizer/input-cut/model-generation semantics; never plaintext prompts, credentials, URLs, paths, PIDs or operational values.
+- Fixed/adaptive production uses prompt-aware tokenizer/render/LLM; never recursively calls business-stage/combine.
 ### ReductionStage and bounded nesting
 - `ReductionStage` defaults to `failure_policy.mode=require_all`. `allow_partial` additionally accepts strict `min_success_count` and `min_success_ratio`; failed members never enter reducers and only `ExecutionError` is recoverable.
 - `ExecutionCancelled` is never a recoverable member failure. Programmer/system faults such as `TypeError`, `AssertionError`, and `MemoryError` remain outside the partial-success channel.
@@ -24,41 +24,41 @@
 - Nested ReductionStage executables reject semantic/composite-semantic child reducers. `TokenizerInputPreparer` and `TokenizerRoundPreparer` use production prompt-aware preflight where available.
 - One checkpointed `ReductionStageExecutable` instance serializes complete child-stage executions conservatively; the lock is operational and excluded from semantic identity.
 ### Collection and aggregate APIs
-- Python collection APIs expose immutable `LogicalWorkUnit`, `CollectionManifest`, SQL/ES collection adapters, manifest persistence, `AggregateOutput`, and idempotent aggregate sinks. There is no general collection YAML surface.
-- Caller-supplied member ordering is authoritative and fingerprinted. Aggregate sinks reject conflicting lineage; existing ES documents require complete matching aggregate lineage before replacement.
+- Immutable LogicalWorkUnit, CollectionManifest, SQL/ES collection adapters, manifest persistence, AggregateOutput and idempotent aggregate sinks; no general YAML.
+- Caller order authoritative/fingerprinted; sinks reject conflicting lineage, ES replaces only complete matching aggregate lineage.
 - Complete `AggregateOutput` mapping preserves lineage for aggregate-of-aggregates use.
 - Reduction lineage: `AggregateOutput.lineage_mapping()`, `extract_aggregate_lineage(...)`, `same_aggregate_lineage(...)` check version, aggregate/collection IDs, manifest fingerprint, output key, deterministic ID; malformed rejected. Match ≠ payload equality/authenticity/freshness; `to_mapping()` and sink authority unchanged.
 ### Persisted reuse and semantic freshness
-- SQL/ES persisted destination results are the v1 cross-run reuse authority; runtime workspaces are not a reusable result cache.
-- Persisted semantic processing identity is opt-in. SQL uses `semantic_freshness.execution_fingerprint` plus a required nonconflicting `processing_identity_column`; ES uses `rerun.execution_fingerprint`.
-- `execution_fingerprint: auto` derives identity from effective Executable semantics. Omitting the option leaves no expected identity bound and legacy completeness/rerun rules continue to govern reuse.
+- SQL/ES persisted results are cross-run reuse authority; runtime workspaces are not reusable result cache.
+- Opt-in identity: SQL semantic_freshness.execution_fingerprint + nonconflicting processing_identity_column; ES rerun.execution_fingerprint.
+- execution_fingerprint: auto derives effective Executable semantics; absent => legacy completeness/rerun.
 - Discovery and pre-dispatch/completion recheck share destination-specific freshness semantics. Recheck diagnostics are bounded and payload-free.
 ### Task-specific final quality/coverage hook
-- `ReductionStage` accepts an optional Python-only `quality_hook`; root YAML and the strict ReductionStage config parser do not expose a generic quality schema.
-- A hook implements `evaluate(payload, context, metrics, provenance) -> QualityAssessment` plus `fingerprint_metadata(context)` and a nonblank `contract_version`.
-- `QualityAssessment` contains only `accepted: bool`, safe lowercase metric keys with finite bool/int/float values, and safe lowercase warning codes. It does not persist source/prompt/output payloads.
-- Accepted assessments are nested under `ReductionStageResult.metrics["quality"]` and summarized payload-free in `audit["quality"]`. Rejected assessments raise `QualityCheckRejectedError`; ordinary hook execution failures raise `QualityCheckError`.
-- Hook semantic metadata enters the stage execution fingerprint only when a hook is configured; no-hook stage fingerprints remain unchanged.
-- The hook runs once against the final stage result after single-pass or hierarchical reduction. It is an application extension point, not a scorer registry or generic evaluation platform.
+- Python-only optional ReductionStage quality_hook; no generic quality schema in root YAML/strict parser.
+- Hook evaluate(payload, context, metrics, provenance) -> QualityAssessment; fingerprint_metadata(context), nonblank contract_version.
+- QualityAssessment: accepted bool, safe lowercase metric keys with finite bool/int/float, safe lowercase warning codes; no source/prompt/output payload.
+- Accepted metrics["quality"] and payload-free audit["quality"]; rejected QualityCheckRejectedError, execution failure QualityCheckError.
+- Hook semantic metadata enters stage fingerprint only if configured; absent unchanged.
+- Once after final single-pass/hierarchical result; extension point, not scorer registry/evaluation platform.
 ### Per-run LLM token/context audit
-- API-reported `input_tokens`, `output_tokens`, `total_tokens` and derived `context_usage_ratio` remain the authoritative runtime usage metrics when `token_usage_source=llm_api_usage`; failed/unreported calls must not be treated as synthetic zero-token usage.
-- Each actual LLM request emits at most one audit row. The row is written only after request post-processing/persistence settles; if a successful API response is followed by a local failure, the single row is `ok=NO` while retaining that response's API usage/latency instead of emitting a success+failure pair.
-- Prompt generation may additionally record `task_text_tokens`, `template_tokens`, `rendered_prompt_tokens`, and `prompt_component_token_source`. These are local tokenizer observability estimates, not billing/runtime usage authority.
-- `rendered_prompt_tokens` is counted after the same runtime user-content finalization used by `CallLLMAPI()` (including model-specific suffixes such as Qwen `/no_think`). `template_tokens` is the non-task-text finalized prompt overhead estimate (`rendered_prompt_tokens - task_text_tokens`, floored at zero). Missing component metadata stays blank rather than being guessed.
-- Prompt-component handoff is numeric-only and stored outside the TODO/RUNNING queue so queue claiming cannot dispatch metadata files as prompts. No source text, rendered prompt, credentials, or model output is copied into the handoff metadata.
-- Windows GUI distribution statistics read the current run's append-only audit CSV. `elapsed_seconds` is exposed as Slice latency only for filesystem-backed rows with a nonblank `prompt_file`; direct repair calls remain in overall audit totals but are excluded from the slice-latency distribution. GUI state does not participate in execution semantics or fingerprints.
+- API input_tokens/output_tokens/total_tokens/context_usage_ratio authoritative with token_usage_source=llm_api_usage; failed/unreported not zero.
+- At most one row per actual request after postprocess/persist; local failure after API success ok=NO retaining usage/latency, not double rows.
+- task_text_tokens/template_tokens/rendered_prompt_tokens/prompt_component_token_source local tokenizer estimates, not billing/runtime authority.
+- rendered_prompt_tokens uses CallLLMAPI() final user content incl Qwen /no_think; template_tokens=max(rendered-task,0); missing blank.
+- Numeric handoff outside TODO/RUNNING; no source/rendered prompt/credentials/output.
+- Current-run append-only audit CSV; Slice latency elapsed_seconds only filesystem rows with prompt_file; direct repair in totals not slice distribution; GUI excluded from semantics/fingerprint.
 ### Cancellation and observability
-- Production cancellation is cooperative. It stops new scheduling and semantic continuation but does not hard-kill an already-running external request; already-running deterministic safe-drain work may complete.
-- Canonical production Reduction events/counters are payload-free. Observer, tags and cancellation state are operational and excluded from semantic fingerprints.
+- Cooperative cancel stops new scheduling/semantic continuation, never hard-kills external request; deterministic safe-drain may finish.
+- Reduction events/counters payload-free; observer/tags/cancel operational, excluded from fingerprint.
 ### Retention
-- Root `reduction_retention` is a separate frozen operational policy and defaults to disabled.
-- Defaults: terminal checkpoint 14 days, incomplete checkpoint 30 days, transient runtime 24 hours, `cleanup_transient_on_success=true`, 100 delete entries, 1 GiB delete bytes and 10,000 scanned entries per sweep.
-- Unknown keys/types and invalid TTL/bounds fail strictly. Incomplete TTL cannot be shorter than terminal TTL. `dry_run=true` performs bounded discovery/validation/classification/planning without mutation.
-- Only L3-owned marked artifacts are eligible. Legacy unmarked artifacts, final outputs, persisted SQL/ES results, manifests, aggregates, stage artifacts and logs are outside GC ownership.
-- After the first deletion entry/byte budget exhaustion, validation/classification/counters continue for later candidates while deletion stays disabled for the rest of that sweep.
-- Successful hierarchical final write with `cleanup_transient_on_success=true` invokes immediate eligible transient cleanup using effective transient TTL zero; set it false to retain successful runtime workspaces for the configured transient TTL.
+- reduction_retention separate frozen operational policy, default disabled.
+- Default terminal14d/incomplete30d/transient24h, cleanup_transient_on_success=true, 100 deletes/1GiB/10k scanned per sweep.
+- Strict keys/types/TTL/bounds; incomplete TTL>=terminal; dry_run=true bounded discovery/validation/classification/planning, no mutation.
+- Only L3-owned marked artifacts eligible; legacy unmarked/final/SQL/ES/manifests/aggregates/stage/logs outside GC.
+- After first deletion budget exhaustion, continue validation/classification/counters, no further deletes that sweep.
+- Successful hierarchical final write + cleanup_transient_on_success=true => eligible transient TTL0; false retains configured TTL.
 ### ES metadata safety
-- Persisted model metadata is allowlisted. Credential-like keys, actual endpoint URLs, API keys/tokens/passwords/private keys and raw model specs must not be written into ES metadata.
+- ES metadata allowlist: no credential-like keys, actual URLs, API keys/tokens/passwords/private keys/raw model specs.
 ## Current Processing Quality contracts
 Accepted through #239; historical chronology is archived.
 ### run-scoped processing-quality JSONL v1 (PR #218)
@@ -194,3 +194,4 @@ Accepted through #239; historical chronology is archived.
 - V1 central_v1_delivery: bounded Base64 original report + machine JSON, external profile/pins, native blockers preserved; 0 consistent/3 incomplete/2 invalid, always HOLD.
 - V1 central_review_signature: Ed25519 SPKI/report digest pins and domain-separated raw bytes, 0 signature verified/3 unavailable or mismatch/2 invalid; always HOLD.
 - central_v1_signed_delivery: exact machine/report/signature/state envelope, independent state SHA-256, scoped active validity, always HOLD.
+- Exact pre-compaction snapshot .codex/archive/api_contract.md-20261204-v1-delivery.md (Git blob eeca769e5759c42b75b8a5335483c02ee8018203); historical details retained.
