@@ -187,11 +187,12 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 04D2 per-run document reader independent of heartbeat; exact producer paths, numeric projection only; selected-ID HTTP diagnostic read, abort stale selection.
 - 04D3/4A optional audit/performance in 2048B diagnostic, same bounded reader, explicit rejection fallback; groups separate.
 - 04D4B separate 32KiB/32 groups, immutable slot tied to accepted complete diagnostic sequence; newer sample clears; same-UID/bearer and browser ID/sequence check.
-- 04D5A archive-aware Quality reader, exact audit-derived path, strict opt-in byte/IO, queue counts; incomplete/unsafe -> null.
-- 04D5B independent per-run quality reader thread and sequence/8s expiry, immutable numeric slot, same-UID IPC and bearer HTTP; no audit or heartbeat dependency.
+- 04D5A bounded archive-aware Quality reader, audit-derived path, strict IO; incomplete -> null.
+- 04D5B separate Quality thread/seq/8s expiry, numeric slot, same UID/bearer.
 - 04D6A/B anonymous worker clocks/detail, immutable slot tied to diagnostic seq/counts; same UID/bearer; no extra scan.
 - WEB-04C1 legacy visible-running partition, same scan; IP != exact endpoint URL; central activity unchanged.
 - 04E1 bounded sequential read-only evidence CLI via IPC; no control.
 - 05A standalone mTLS+bearer, bounded handshake, read-only IPC; remote request suppresses managed HTTP.
-- architecture.md-20261203-central05b1.md (c82b7a522e7405cd1d250aa64d438204ec5d708c); prior indexes retained.
-- 05B1 persistent PKI outside runtime: owner-only directory/lease, stage+fsync+rename, server-only CA/IP SAN keypair; validate before reuse. No listener/client enrollment.
+- 05B1 private persistent PKI, lease, atomic server CA/leaf directory, validate before reuse.
+- architecture.md-20261203-central05b2.md (004333dc205bb8fd7063018c97bd64ea5985687c); prior indexes retained.
+- 05B2 same PKI lease, fingerprint pinned, validate CA/key and new IP leaf, replace one certificate atomically; no key rotation or running-listener reload.

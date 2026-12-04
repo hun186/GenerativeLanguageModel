@@ -170,6 +170,63 @@ def test_pki_rejects_self_trusted_non_ca_and_corrupt_private_components(tmp_path
         key.write_bytes(saved[name+".key"])
     assert _bytes(identity.directory)==saved
 
+def test_explicit_leaf_renewal_preserves_trust_and_key(tmp_path):
+    root=tmp_path/"pki"
+    identity=pki.ensure_server_identity(root,"127.0.0.1")
+    old=_bytes(identity.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.renew_server_identity(root,"192.168.10.10","0"*64)
+    assert _bytes(identity.directory)==old
+    renewed=pki.renew_server_identity(root,"192.168.10.10",identity.ca_sha256)
+    assert renewed==identity
+    new=_bytes(identity.directory)
+    assert new["server.pem"]!=old["server.pem"]
+    for name in ("ca.pem","ca.key","server.key"):
+        assert new[name]==old[name]
+    assert pki.ensure_server_identity(root,"192.168.10.10")==identity
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"127.0.0.1")
+    # Explicit recovery of a missing leaf, not implicit CA replacement.
+    identity.cert.unlink()
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"192.168.10.10")
+    assert pki.renew_server_identity(root,"192.168.10.10",identity.ca_sha256)==identity
+    for name in ("ca.pem","ca.key","server.key"):
+        assert (identity.directory/name).read_bytes()==old[name]
+    assert pki.ensure_server_identity(root,"192.168.10.10")==identity
+    identity.cert.write_bytes(b"")
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"192.168.10.10")
+    assert pki.renew_server_identity(root,"192.168.10.10",identity.ca_sha256)==identity
+    assert pki.ensure_server_identity(root,"192.168.10.10")==identity
+    for name in ("ca.pem","ca.key","server.key"):
+        assert (identity.directory/name).read_bytes()==old[name]
+
+
+def test_leaf_renewal_failure_never_replaces_verified_identity(tmp_path,monkeypatch):
+    root=tmp_path/"pki"
+    identity=pki.ensure_server_identity(root,"127.0.0.1")
+    saved=_bytes(identity.directory)
+    original=pki._sign_leaf
+    def fail(*args):
+        raise pki.PKIUnavailable("injected signing failure")
+    monkeypatch.setattr(pki,"_sign_leaf",fail)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.renew_server_identity(root,"127.0.0.1",identity.ca_sha256)
+    assert _bytes(identity.directory)==saved
+    assert sorted(p.name for p in root.iterdir())==["central-monitor.lock","identity-v1"]
+    monkeypatch.setattr(pki,"_sign_leaf",original)
+    missing=tmp_path/"missing"
+    with pytest.raises(pki.PKIUnavailable):
+        pki.renew_server_identity(missing,"127.0.0.1",identity.ca_sha256)
+    assert not missing.exists()
+    identity.key.unlink()
+    with pytest.raises(pki.PKIUnavailable):
+        pki.renew_server_identity(root,"127.0.0.1",identity.ca_sha256)
+    assert not identity.key.exists()
+    assert identity.ca.read_bytes()==saved["ca.pem"]
+    assert identity.cert.read_bytes()==saved["server.pem"]
+
 
 def test_ca_bundle_cannot_change_trust_anchor(tmp_path):
     a_root, b_root = tmp_path/"a", tmp_path/"b"
@@ -202,3 +259,13 @@ def test_ca_bundle_cannot_change_trust_anchor(tmp_path):
     assert pki.ensure_server_identity(a_root, "127.0.0.1") == a
     a.ca.write_bytes(original["ca.pem"])
     assert _bytes(a.directory) == original
+
+
+def test_renewal_refuses_bundled_server_root(tmp_path):
+    root = tmp_path/"pki"
+    a = pki.ensure_server_identity(root, "127.0.0.1")
+    a.ca.write_bytes(a.ca.read_bytes() * 2)
+    rejected = _bytes(a.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.renew_server_identity(root, "127.0.0.1", a.ca_sha256)
+    assert _bytes(a.directory) == rejected
