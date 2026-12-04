@@ -193,3 +193,4 @@ Accepted through #239; historical chronology is archived.
 - 05E4G central_pki_offline_recovery --destination --confirm-offline-recovery + four pins; exit0 recovered/3 unavailable; no service start/live restore.
 - V1 central_v1_delivery: bounded Base64 original report + machine JSON, external profile/pins, native blockers preserved; 0 consistent/3 incomplete/2 invalid, always HOLD.
 - V1 central_review_signature: Ed25519 SPKI/report digest pins and domain-separated raw bytes, 0 signature verified/3 unavailable or mismatch/2 invalid; always HOLD.
+- central_v1_signed_delivery: exact machine/report/signature/state envelope, independent state SHA-256, scoped active validity, always HOLD.
