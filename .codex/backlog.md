@@ -182,3 +182,5 @@
 - [ ] 05C3A fresh gates; 05C3B renewal/history and live peer enforcement, then daemon/rollout.
 
 - [ ] 05C3B gates; 05C3C peer authorization and revocation enforcement; 05D/05E.
+
+- [ ] 05C3C fresh CI/code/security, latency/physical UAT; 05D daemon TLS integration; 05E rollout.

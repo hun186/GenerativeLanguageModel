@@ -159,8 +159,8 @@ Accepted through #239; historical chronology is archived.
 - WEB-04B documents.workers: <=24 visible calls, counts, aliases, stream flags/chunks/clock_text; no GPU inference.
 - WEB-05A /api/v1/status.audit: strict YES/NO, counts/P50/P95/max, failures/provider/heuristic coverage; unknown null; stale/unsafe/dropped hides; 05C1 supersedes bounds.
 - WEB-05B2 audit.stream_timing: all-Audit coverage; client_monotonic_completed_sse, TTFT/thinking/content/chunks distributions; native phases null.
-- WEB-05C1: 4MiB/read, 512MiB file, 200k rows,4096 template groups supersede 8MiB/20k. catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
-- WEB-05D1 audit.comparison: <=32 anonymous model/endpoint/context/source groups, unidentified/omitted, distributions/cache coverage; no raw labels/GPU inference; heuristics nonadditive.
+- WEB-05C1: 4MiB/read,512MiB/200k rows,4096 groups; catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
+- WEB-05D1 audit.comparison <=32 anonymous model/endpoint/context/source groups, unidentified/omitted, distributions/cache; no raw labels/GPU inference; heuristics nonadditive.
 - RunRegistry.publish: monotonic counters/sequence, 32hex IDs, immutable generation/terminal, duplicate no refresh, lost20s, idle7200s(0 disables), max256/no eviction.
 - SingletonLease: owner-private absolute dir, persistent flock; trusted ancestors. central-service.sock GLM-CENTRAL-SERVICE-1.
 - Same-UID schema1 register/update: run_id,generation,sequence,total,scheduled,completed,state; 2048B/0.5s, reject unknown/duplicate/truncated, None ambiguous; Linux 5s/UUID/frozen terminal/Ctrl+C/2s join; no sink ACK.
@@ -178,10 +178,10 @@ Accepted through #239; historical chronology is archived.
 - #399 exact archives: api_contract.md-20261130-web04c1.md and api_contract.md-20261202-pr399-pre-index-fix.md.
 - 04E1 read-only JSON schema1 <=8 IDs/120 samples; exit0 observed each,3 missing,2 invalid; no certification.
 - 05A --mtls private IPv4/absolute cert/key/client CA, TLS>=1.2+bearer, exact Host/Origin, no fallback.
-- 05B1/2 private dir/IP, identity-v1 CA/leaf; strict verify and pinned leaf-only --renew --expected-ca-sha256; preserve keys.
+- 05B1/2 private dir/IP, identity-v1 CA/leaf; strict verify, pinned leaf-only --renew --expected-ca-sha256, keys preserved.
 - api_contract.md-20261203-central05c1.md (2ad14d5932b7df79ebe1876f214079f248dfc5b8); prior indexes retained.
-- 05C1 pinned server root; client-ca-v1 CA/key, public fingerprint output, no overwrite.
-- 05C2/3A local enrollment/status/revoke CLI: docs/usage/web_monitor_central_operator_{enrollment,management}.md; no HTTP, tls_revocation_enforced=false.
+- 05C1 pinned server root; client-ca-v1 CA/key, public pins, no overwrite.
+- 05C2/3A/B local enrollment/status/revoke/renew/history: docs/usage/web_monitor_central_operator_{enrollment,management,renewal}.md; exact pin, no revoked renewal; no HTTP.
 - api_contract.md-20261203-central05c3a.md (9cb45831aca0ab5ea9874c670506eadfd8e1116e); exact prior text.
-
-- 05C3B explicit renewal/history: docs/usage/web_monitor_central_operator_renewal.md; exact current pin, no revoked renewal.
+- 05C3C registry mTLS: docs/usage/web_monitor_central_operator_gate.md; GET 403, bearer retained.
+- api_contract.md-20261203-central05c3c.md (e0e2301230f5ee5a45e726cd4772b72f74bf64e5); exact pre-change text.
