@@ -148,3 +148,4 @@
 - [ ] Verify signature mechanism and separately confirm actual reviewer/key ownership/status, integrate verified provenance; HOLD.
 - [ ] Validate signed V1 combined evidence; independently confirm fresh owner reviewer/key state, no release.
 - Exact pre-compaction snapshot .codex/archive/backlog.md-20261204-v1-delivery.md (Git blob 52178c9e7a6c324c552da36b5a9074ec5c1414b6); historical details retained.
+- [ ] Execute Owner ceremony only with verified designated reviewer/channel, approved transfer and real report; #423 first, all gates HOLD.
