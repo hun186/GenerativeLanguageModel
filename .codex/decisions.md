@@ -172,3 +172,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05B2 preserve server key during leaf renewal to make publication a single atomic file replace; require pinned CA, no automatic regeneration, no silent key/CA rotation.
 - decisions.md-20261203-central05c1.md (0e8958618c818edf1465b457cbefd8b3ac4bbc43); prior indexes retained.
 - 05C1 require verified pinned server root before independent client CA creation; validate clientAuth-only CA policy, distinct public key and fingerprint, atomic private publication.
+
+- 05C2 narrow RSA/ID, dual pins, fixed clientAuth 90d, no copied CSR subject/extensions; atomically register.
