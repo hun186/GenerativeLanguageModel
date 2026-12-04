@@ -164,3 +164,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - Independent Codex security requests #423–429 have no structured result; workspace entitlement unverified. Alternative independent review proposed, not authorized; use existing gates until explicit owner approval.
 - V1 policy approved; no individual reviewer/key/source approved. Signed state consistency cannot prove live revocation, clock or provenance; HOLD.
 - Exact pre-compaction snapshot .codex/archive/known_issues.md-20261204-v1-delivery.md (Git blob 38a2627c50df71c23e3f879fd18ce89ff8d1ee34); historical details retained.
+- Daybreak read-only eligibility denied; allowance/branch/cost unavailable. 2026-12-04 owner restores ordinary CENTRAL-05 gate; absent independent receipt not PASS but alone no merge blocker. Other known security/physical/privacy gates remain; optional V1 cannot authorize release.
