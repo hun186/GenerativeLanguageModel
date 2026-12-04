@@ -1,5 +1,7 @@
 # CENTRAL-05 V1 owner/reviewer operational ceremony (candidate)
 
+**Policy update (2026-12-04):** the owner restored the ordinary CENTRAL-05 Codex Review delivery gate. This document describes the optional additional independent-security evidence workflow, not a mandatory merge dependency. See [restored delivery policy](web_monitor_central_codex_review_delivery_policy.md). All evidence checks and limitations below remain unchanged for optional V1 use.
+
 This runbook is an operational preparation, not a reviewer appointment,
 authorization record, independent review, acceptance or merge instruction.
 The Owner has approved policy V1, not any individual reviewer, key or channel.
