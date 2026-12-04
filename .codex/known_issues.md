@@ -190,8 +190,8 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04D6B visible-page only, transient unknown, no GPU/process identity.
 - 04D6C local fixtures only; no production performance threshold.
 - 11/30 web UAT nonstream only, not central/browser/sink proof.
-- 04E1 sequential samples not atomic; no physical certification.
+- 04E1 samples not atomic; no physical certification.
 - 05A manual mTLS; existing daemon unchanged; no RBAC/revocation/hot reload. #395/#396 unmerged.
-- 05B1 Linux/OpenSSL, CA constraints/key checks; invalid PKI refused.
-- known_issues.md-20261203-central05b2.md (150b9f71b991fccec07845db21ba73dd80ad88ef); prior indexes retained.
-- 05B2 explicit leaf-only renewal; missing store/key/CA or expired CA refused, old listener not reloaded. Post-rename fsync failure is ambiguous; inspect verified store before retry. Backup/rotation and physical UAT pending.
+- 05B1/2 Linux/OpenSSL; reject missing key/CA or invalid root, no hot reload; post-rename fsync failure ambiguous. Backup/rotation pending.
+- known_issues.md-20261203-central05c1.md (8c8b0d775de9d30d90362249ba01018860e1c80d); prior indexes retained.
+- 05C1 separate client-only CA; no enrollment/revocation/managed listener yet. Invalid roots refused, whole-store loss requires backup. Physical UAT pending.

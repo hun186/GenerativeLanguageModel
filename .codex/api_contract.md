@@ -173,11 +173,11 @@ Accepted through #239; historical chronology is archived.
 - 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups, generation/diag seq/counts; bearer GET /api/runs/{32hex}/comparison,404/503.
 - 04D5A observed-only Quality counts/incidents; 64MiB/50k events/4M chars/64KiB line.
 - 04D5B quality-update-v1:/quality-v1 2048B, generation/seq/8s expiry; bearer GET /api/runs/{32hex}/quality,404/503.
-- 04D6B worker-activity-update-v1:/worker-activity-v1 16KiB/24 calls/12 rows, aliases/clocks, generation/diag seq/coverage; bearer GET /api/runs/{32hex}/worker-activity,404/503.
+- 04D6B worker-activity-v1/update 16KiB/24 calls/12 rows, generation/diag seq/coverage; bearer GET /api/runs/{32hex}/worker-activity,404/503.
 - WEB-04C1 workers.coverage partitions visible_running_rows: rows_with_active_observations, rows_without_item_dir, rows_without_records, rows_with_terminal_records_only.
 - #399 exact archives: api_contract.md-20261130-web04c1.md and api_contract.md-20261202-pr399-pre-index-fix.md.
 - 04E1 read-only JSON schema1 <=8 IDs/120 samples; exit0 observed each,3 missing,2 invalid; no certification.
 - 05A --mtls private IPv4/absolute cert/key/client CA, TLS>=1.2+bearer, exact Host/Origin, no fallback.
-- 05B1 explicit private dir/IP, identity-v1 CA/leaf pairs, verify IP/chain/keys; fingerprint only.
-- api_contract.md-20261203-central05b2.md (89ac117fa32167543d6f38d6f752ab40e8254c4a); prior indexes retained.
-- 05B2 --renew --expected-ca-sha256 requires existing trusted store, exact lowercase CA fingerprint; renew or recover leaf only, retain keys/CA; no listener changes.
+- 05B1/2 private dir/IP, identity-v1 CA/leaf; strict verify and pinned leaf-only --renew --expected-ca-sha256; preserve keys.
+- api_contract.md-20261203-central05c1.md (2ad14d5932b7df79ebe1876f214079f248dfc5b8); prior indexes retained.
+- 05C1 explicit client CA CLI requires existing server CA fingerprint pin; client-ca-v1/ca.pem,key; outputs public fingerprints only, never overwrites existing CA.
