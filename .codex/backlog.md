@@ -163,3 +163,4 @@
 - [ ] Validate V1 checker and obtain independently verified reviewer/report; no merge authorization.
 - [ ] V1 combined evidence checker: verify Hosted tests, authenticate reviewer/channel, independently select actual CI profile; no release.
 - [ ] Verify signature mechanism and separately confirm actual reviewer/key ownership/status, integrate verified provenance; HOLD.
+- [ ] Validate signed V1 combined evidence; independently confirm fresh owner reviewer/key state, no release.

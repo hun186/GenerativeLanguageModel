@@ -133,3 +133,4 @@
 - V1 independent report checker candidate: exact external pins/digest, six boundaries, prior finding retest, bounded strict JSON; always HOLD; no authenticity claim. Hosted tests pending.
 - #460–462 exact-head CI/scan/code PASS; #462 actual 23-case step 100%. V1 integrated supplied evidence candidate recomputes both checks; native blockers retained, explicit historical CI profile, always HOLD.
 - V1 detached Ed25519 report signature candidate: independent SPKI/report digest pins, domain-separated exact bytes, real disposable OpenSSL tests; no reviewer identity/key approval, always HOLD.
+- #463–464 CI/scan/code PASS; original logs 41+8 cases 100%. Signed V1 combined candidate binds one report, pinned scoped reviewer state and signature; 24h max status validity, HOLD.

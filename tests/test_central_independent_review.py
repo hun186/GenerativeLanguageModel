@@ -223,3 +223,112 @@ def test_v1_integration_original_report_bytes_and_strict_envelope():
     with pytest.raises(ValueError):
         delivery.decode(b'{"machine":{},"report_b64":"","merge_authorized":true}')
 
+# Combined real-signature integration, using only disposable generated keys.
+from datetime import datetime, timedelta, timezone
+import os
+import shutil
+import subprocess
+import sys
+
+from czjLLM.cli_tools import central_v1_signed_delivery as signed_delivery
+from czjLLM.cli_tools import central_review_signature as signature_gate
+
+
+@pytest.fixture
+def signed_delivery_data(tmp_path):
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Linux OpenSSL integration")
+    executable = shutil.which("openssl", path=os.defpath)
+    assert executable, "required OpenSSL missing"
+    def run(*args):
+        subprocess.run([executable, *args], cwd=tmp_path, check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=10)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    def stamp(delta):
+        return (now + delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+    data = _report()
+    data.update(started_at=stamp(-timedelta(minutes=20)),
+                completed_at=stamp(-timedelta(minutes=10)))
+    raw = json.dumps(data).encode()
+    (tmp_path/"message").write_bytes(signature_gate.DOMAIN + raw)
+    run("genpkey", "-algorithm", "ED25519", "-out", "fixture.pem")
+    run("pkey", "-in", "fixture.pem", "-pubout", "-outform", "DER", "-out", "fixture.der")
+    run("pkeyutl", "-sign", "-inkey", "fixture.pem", "-rawin", "-in", "message", "-out", "sig")
+    public = (tmp_path/"fixture.der").read_bytes()
+    state = dict(policy=gate.POLICY, repository="example/project", pr=1,
+                 head=HEAD, base=BASE, reviewer_id="external-fixture",
+                 key_digest=hashlib.sha256(public).hexdigest(), status="active",
+                 authorization_ref="fixture authorization",
+                 authorized_from=stamp(-timedelta(hours=1)),
+                 authorized_until=stamp(timedelta(days=2)),
+                 observed_at=stamp(-timedelta(minutes=5)),
+                 valid_until=stamp(timedelta(hours=1)))
+    return raw, public, (tmp_path/"sig").read_bytes(), state
+
+
+def _signed(data, *, state=None, raw=None, sig=None, machine_data=None, **overrides):
+    original, public, signature, initial_state = data
+    raw = original if raw is None else raw
+    state_bytes = json.dumps(initial_state if state is None else state).encode()
+    bindings = dict(expected_state_digest=hashlib.sha256(state_bytes).hexdigest(),
+                    profile="fixture_required", repository="example/project", pr=1,
+                    head=HEAD, base=BASE, reviewer="external-fixture",
+                    digest=hashlib.sha256(raw).hexdigest(), required_findings=["prior-1"])
+    bindings.update(overrides)
+    return signed_delivery.reconcile(_machine() if machine_data is None else machine_data,
+        raw, public, signature if sig is None else sig, state_bytes, **bindings)
+
+
+def test_signed_delivery_complete_but_no_authority(signed_delivery_data):
+    out = _signed(signed_delivery_data)
+    assert out["supplied_records_complete"]
+    assert out["signature_verified_against_pinned_key"]
+    assert out["delivery_status"] == "hold"
+    assert all(out[key] is False for key in (
+        "reviewer_state_source_verified", "current_key_status_verified", "key_ownership_verified",
+        "source_authenticity_verified", "independence_verified", "review_accepted",
+        "reviewer_identity_verified", "owner_approval_verified", "merge_authorized",
+        "release_approved", "production_deployed", "physical_uat_verified"))
+
+
+@pytest.mark.parametrize("field,value", [
+    ("status", "revoked"), ("status", "suspended"), ("head", BASE),
+    ("base", HEAD), ("reviewer_id", "different"), ("pr", 2),
+    ("authorization_ref", "other approval"), ("key_digest", "0"*64),
+    ("observed_at", "2000-01-01T00:00:00Z"),
+    ("valid_until", "2000-01-01T00:00:00Z"),
+    ("authorized_from", "2099-01-01T00:00:00Z"),
+    ("authorized_until", "2000-01-01T00:00:00Z"),
+])
+def test_signed_delivery_rejects_state_binding_and_validity(signed_delivery_data, field, value):
+    state = dict(signed_delivery_data[3], **{field: value})
+    assert not _signed(signed_delivery_data, state=state)["supplied_records_complete"]
+
+
+def test_signed_delivery_cannot_mix_reports_or_state_pins(signed_delivery_data):
+    data = signed_delivery_data
+    assert not _signed(data, raw=data[0]+b" ")["supplied_records_complete"]
+    assert not _signed(data, expected_state_digest="0"*64)["supplied_records_complete"]
+    assert not _signed(data, sig=bytes([data[2][0]^1])+data[2][1:])["supplied_records_complete"]
+
+
+def test_signed_delivery_keeps_original_machine_and_history_blockers(signed_delivery_data):
+    m = _machine()
+    m["reviews"]["security_review"] = dict(commit_sha=HEAD, status="running",
+        has_any_findings=None, has_unresolved_findings=None)
+    assert not _signed(signed_delivery_data, machine_data=m)["supplied_records_complete"]
+    assert not _signed(signed_delivery_data, required_findings=["missing"])["supplied_records_complete"]
+
+
+def test_signed_delivery_exact_envelope(signed_delivery_data):
+    raw, key, sig, state = signed_delivery_data
+    state_raw = json.dumps(state).encode()
+    value = dict(machine=_machine(), **{name: base64.b64encode(v).decode()
+        for name,v in zip(("report_b64", "public_key_b64", "signature_b64", "state_b64"),
+                          (raw,key,sig,state_raw))})
+    assert signed_delivery.decode(json.dumps(value).encode()) == (_machine(),raw,key,sig,state_raw)
+    value["merge_authorized"] = True
+    with pytest.raises(ValueError):
+        signed_delivery.decode(json.dumps(value).encode())
+
