@@ -419,3 +419,8 @@ python -m row_processors.json_flatten_export_cli --help
 - 修改多階段 pipeline 時，注意 `pipeline/pipeline_types.py` 的資料型別與各 `pipeline/steps/` 的輸入輸出契約。
 - 修改 SQL / ES 模式時，不要假設外部服務在本機可用；若無法連線驗證，需提供不依賴外部服務的替代檢查。
 - 若任務涉及 LLM 服務，預設外部模型端點可能不可用；優先驗證 prompt 組裝、設定解析、錯誤處理與純函式邏輯。
+
+## CENTRAL-05 2026-12-04 delivery policy restoration
+
+For CENTRAL-05 #423–#467, follow `docs/usage/web_monitor_central_codex_review_delivery_policy.md`: ordinary exact-head Codex Code Review, applicable CI/scan, resolved findings, parent/branch protection and existing owner/UAT gates. Extra independent Security Review is optional unless specifically required by the owner; null is not PASS but alone does not block ordinary merge. Historical V1 HOLD applies only to its optional evidence workflow. Never waive known security findings, unrelated mandatory privacy/safety gates or deploy without authorization.
+
