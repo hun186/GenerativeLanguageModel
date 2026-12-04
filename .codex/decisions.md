@@ -176,3 +176,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05C2 narrow RSA/ID, dual pins, fixed clientAuth 90d, no copied CSR subject/extensions; atomically register.
 
 - 05C3A exact leaf fingerprint confirmation, immutable revocation marker, same lease, fail-closed corrupt records; no authorization claim.
+
+- 05C3B fresh key, explicit current pin, no revoked renewal, immutable predecessor link; bounded full chain.

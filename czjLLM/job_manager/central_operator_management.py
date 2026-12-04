@@ -20,6 +20,9 @@ from czjLLM.job_manager.central_pki import (
 from czjLLM.job_manager.central_singleton import SingletonUnavailable
 
 REVOKED = "revocation.json"
+SUCCESSOR = "successor-v1"
+PREDECESSOR = "predecessor.json"
+MAX_GENERATIONS = 16
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,55 @@ def _inspect(executable, directory, operator_id, server_pin, client_pin, client)
     return OperatorStatus(operator_id, data["serial"], fingerprint, data["not_after"], status), marker
 
 
+def _chain(executable, initial, operator_id, server_pin, client_pin, client):
+    """Validate every generation and its exact predecessor link; no fallback."""
+    entries = []
+    seen = set()
+    target = initial
+    while True:
+        if len(entries) >= MAX_GENERATIONS:
+            raise PKIUnavailable("operator generation limit exceeded")
+        result, marker = _inspect(executable, target, operator_id, server_pin, client_pin, client)
+        if result.certificate_sha256 in seen or any(
+                old.serial == result.serial for _, old, _ in entries):
+            raise PKIUnavailable("duplicate operator generation")
+        seen.add(result.certificate_sha256)
+        if entries:
+            previous = entries[-1][1]
+            link = {"schema": 1, "previous_serial": previous.serial,
+                    "previous_sha256": previous.certificate_sha256}
+            if _json_bytes(_record(target/PREDECESSOR)) != _json_bytes(link):
+                raise PKIUnavailable("invalid predecessor link")
+            if previous.status == "revoked":
+                raise PKIUnavailable("revoked predecessor cannot have successor")
+        else:
+            try:
+                (target/PREDECESSOR).lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise PKIUnavailable("unexpected initial predecessor")
+        entries.append((target, result, marker))
+        target = target/SUCCESSOR
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            return entries
+
+
+def _management_roots(executable, root, expected_server_ca_sha256, expected_client_ca_sha256):
+    server, client = root/IDENTITY, root/CLIENT_CA
+    server_pin = _validate_ca(executable, server)
+    if not hmac.compare_digest(server_pin, expected_server_ca_sha256):
+        raise PKIUnavailable("server CA fingerprint mismatch")
+    client_pin = _check_distinct(executable, server, client, server_pin)
+    if not hmac.compare_digest(client_pin, expected_client_ca_sha256):
+        raise PKIUnavailable("client CA fingerprint mismatch")
+    registry = root/REGISTRY
+    _private_dir(registry)
+    return server, client, server_pin, client_pin, registry
+
+
 def manage_operator(directory, operator_id, expected_server_ca_sha256,
                     expected_client_ca_sha256, *, revoke_sha256=None):
     """Inspect or mark an exact leaf revoked; never replace the registration."""
@@ -120,17 +172,10 @@ def manage_operator(directory, operator_id, expected_server_ca_sha256,
         _trusted_parent(root)
         _private_dir(root)
         with _acquire(root):
-            server, client = root/IDENTITY, root/CLIENT_CA
-            server_pin = _validate_ca(executable, server)
-            if not hmac.compare_digest(server_pin, expected_server_ca_sha256):
-                raise PKIUnavailable("server CA fingerprint mismatch")
-            client_pin = _check_distinct(executable, server, client, server_pin)
-            if not hmac.compare_digest(client_pin, expected_client_ca_sha256):
-                raise PKIUnavailable("client CA fingerprint mismatch")
-            registry = root/REGISTRY
-            _private_dir(registry)
-            target = registry/operator_id
-            result, marker = _inspect(executable, target, operator_id, server_pin, client_pin, client)
+            server, client, server_pin, client_pin, registry = _management_roots(
+                executable, root, expected_server_ca_sha256, expected_client_ca_sha256)
+            target, result, marker = _chain(
+                executable, registry/operator_id, operator_id, server_pin, client_pin, client)[-1]
             if revoke_sha256 is None:
                 return result
             if not hmac.compare_digest(revoke_sha256, result.certificate_sha256):

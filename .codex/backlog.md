@@ -180,3 +180,5 @@
 - [ ] 05C2 fresh CI/code/security and parent gates; then 05C3 revocation/renewal/authorization, 05D/05E.
 
 - [ ] 05C3A fresh gates; 05C3B renewal/history and live peer enforcement, then daemon/rollout.
+
+- [ ] 05C3B gates; 05C3C peer authorization and revocation enforcement; 05D/05E.

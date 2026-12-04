@@ -89,6 +89,58 @@ def _csr_public(executable, work, csr):
     return public
 
 
+def _issue_record(executable, work, server, client, server_pin, client_pin, operator_id, csr):
+    public = _csr_public(executable, work, csr)
+    for authority in (server, client):
+        ca_public = _openssl(executable, authority, "x509", "-in",
+                             "ca.pem", "-pubkey", "-noout", capture=True)
+        if public == ca_public:
+            raise PKIUnavailable("operator key cannot be a CA key")
+    payload = work/"record"
+    payload.mkdir(mode=0o700)
+    _write(work/"extensions.cnf", EXTENSIONS.encode("ascii"))
+    serial = format(secrets.randbits(127) | (1 << 127), "032x")
+    cert = payload/"certificate.pem"
+    # x509 -req independently verifies the CSR before signing.
+    _openssl(executable, work, "x509", "-req", "-sha256",
+             "-in", "request.csr", "-CA", str(client/"ca.pem"),
+             "-CAkey", str(client/"ca.key"), "-set_serial", "0x"+serial,
+             "-days", str(CLIENT_DAYS), "-subj", "/CN="+operator_id,
+             "-copy_extensions", "none", "-extfile", "extensions.cnf",
+             "-out", str(cert))
+    _private_file(cert)
+    _openssl(executable, payload, "verify", "-x509_strict", "-auth_level", "2",
+             "-purpose", "sslclient", "-trusted", str(client/"ca.pem"),
+             "certificate.pem")
+    def inspect(*args):
+        return _openssl(executable, payload, "x509", "-in",
+                        "certificate.pem", *args, capture=True)
+    if inspect("-pubkey", "-noout") != public:
+        raise PKIUnavailable("issued public key mismatch")
+    if inspect("-subject", "-nameopt", "RFC2253", "-noout").strip() != (
+            "subject=CN="+operator_id).encode("ascii"):
+        raise PKIUnavailable("issued subject mismatch")
+    ext = [line.strip() for line in inspect("-noout", "-ext",
+            "basicConstraints,keyUsage,extendedKeyUsage").decode("ascii").splitlines()]
+    if ext != ["X509v3 Basic Constraints: critical", "CA:FALSE",
+               "X509v3 Key Usage: critical", "Digital Signature",
+               "X509v3 Extended Key Usage:", "TLS Web Client Authentication"]:
+        raise PKIUnavailable("issued extension mismatch")
+    fingerprint = hashlib.sha256(inspect("-outform", "DER")).hexdigest()
+    end = inspect("-enddate", "-noout").decode("ascii").strip()
+    if not end.startswith("notAfter="):
+        raise PKIUnavailable("invalid issued expiry")
+    record = {"schema": 1, "operator_id": operator_id, "serial": serial,
+              "certificate_sha256": fingerprint, "client_ca_sha256": client_pin,
+              "server_ca_sha256": server_pin, "not_after": end[len("notAfter="):]}
+    _write(payload/"registration.json",
+           (json.dumps(record, sort_keys=True)+"\n").encode("ascii"))
+    with cert.open("rb") as fp:
+        os.fsync(fp.fileno())
+    _sync_dir(payload)
+    return payload, serial, fingerprint
+
+
 def enroll_operator(directory, operator_id, csr, expected_server_ca_sha256,
                     expected_client_ca_sha256):
     """Trusted local admin binds ID. Never generate or retain operator keys."""
@@ -121,54 +173,8 @@ def enroll_operator(directory, operator_id, csr, expected_server_ca_sha256,
                 _absent(registry/operator_id)
             with tempfile.TemporaryDirectory(prefix=".operator-stage-", dir=root) as tmp:
                 work = Path(tmp)
-                public = _csr_public(executable, work, csr)
-                for authority in (server, client):
-                    ca_public = _openssl(executable, authority, "x509", "-in",
-                                         "ca.pem", "-pubkey", "-noout", capture=True)
-                    if public == ca_public:
-                        raise PKIUnavailable("operator key cannot be a CA key")
-                payload = work/"record"
-                payload.mkdir(mode=0o700)
-                _write(work/"extensions.cnf", EXTENSIONS.encode("ascii"))
-                serial = format(secrets.randbits(127) | (1 << 127), "032x")
-                cert = payload/"certificate.pem"
-                # x509 -req independently verifies the CSR before signing.
-                _openssl(executable, work, "x509", "-req", "-sha256",
-                         "-in", "request.csr", "-CA", str(client/"ca.pem"),
-                         "-CAkey", str(client/"ca.key"), "-set_serial", "0x"+serial,
-                         "-days", str(CLIENT_DAYS), "-subj", "/CN="+operator_id,
-                         "-copy_extensions", "none", "-extfile", "extensions.cnf",
-                         "-out", str(cert))
-                _private_file(cert)
-                _openssl(executable, payload, "verify", "-x509_strict", "-auth_level", "2",
-                         "-purpose", "sslclient", "-trusted", str(client/"ca.pem"),
-                         "certificate.pem")
-                def inspect(*args):
-                    return _openssl(executable, payload, "x509", "-in",
-                                    "certificate.pem", *args, capture=True)
-                if inspect("-pubkey", "-noout") != public:
-                    raise PKIUnavailable("issued public key mismatch")
-                if inspect("-subject", "-nameopt", "RFC2253", "-noout").strip() != (
-                        "subject=CN="+operator_id).encode("ascii"):
-                    raise PKIUnavailable("issued subject mismatch")
-                ext = [line.strip() for line in inspect("-noout", "-ext",
-                        "basicConstraints,keyUsage,extendedKeyUsage").decode("ascii").splitlines()]
-                if ext != ["X509v3 Basic Constraints: critical", "CA:FALSE",
-                           "X509v3 Key Usage: critical", "Digital Signature",
-                           "X509v3 Extended Key Usage:", "TLS Web Client Authentication"]:
-                    raise PKIUnavailable("issued extension mismatch")
-                fingerprint = hashlib.sha256(inspect("-outform", "DER")).hexdigest()
-                end = inspect("-enddate", "-noout").decode("ascii").strip()
-                if not end.startswith("notAfter="):
-                    raise PKIUnavailable("invalid issued expiry")
-                record = {"schema": 1, "operator_id": operator_id, "serial": serial,
-                          "certificate_sha256": fingerprint, "client_ca_sha256": client_pin,
-                          "server_ca_sha256": server_pin, "not_after": end[len("notAfter="):]}
-                _write(payload/"registration.json",
-                       (json.dumps(record, sort_keys=True)+"\n").encode("ascii"))
-                with cert.open("rb") as fp:
-                    os.fsync(fp.fileno())
-                _sync_dir(payload)
+                payload, serial, fingerprint = _issue_record(
+                    executable, work, server, client, server_pin, client_pin, operator_id, csr)
                 try:
                     registry.mkdir(mode=0o700)
                 except FileExistsError:
