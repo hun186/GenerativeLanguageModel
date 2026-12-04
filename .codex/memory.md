@@ -178,3 +178,5 @@
 - 2026-12-03 PKI P2 candidate: reject CA bundles/trailing content before verification; hash OpenSSL DER of the same single root, accept CRLF. Disposable OpenSSL predicate 5/5; full hosted regressions/security review pending. No deployment.
 
 - 05C2 local admin CSR signing and atomic registration candidate; 90-day RSA client leaf, dual pins; no operator key. Hosted/security gates pending; sandbox primitive checks only.
+
+- 05C3A candidate: verified operator status and exact-fingerprint atomic revocation marker; no TLS enforcement or renewal. #426 code/secret PASS, Linux pending at observation. API/known issues archived before trim; fresh CI/review pending.

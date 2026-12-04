@@ -178,3 +178,5 @@
 - [ ] 05C1 gates; 05C2 operator CSR enrollment and trust policy, 05D daemon HTTPS, 05E renewal/backup/deployment; #395/#396 and 04E2 physical UAT.
 
 - [ ] 05C2 fresh CI/code/security and parent gates; then 05C3 revocation/renewal/authorization, 05D/05E.
+
+- [ ] 05C3A fresh gates; 05C3B renewal/history and live peer enforcement, then daemon/rollout.

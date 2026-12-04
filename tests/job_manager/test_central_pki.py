@@ -501,3 +501,104 @@ def test_operator_enrollment_concurrent_duplicate_and_unsafe_locator(enrollment_
     (work/"link.csr").symlink_to(work/"device.csr")
     with pytest.raises(OSError):
         enroll._read_csr(work/"link.csr")
+
+
+def test_operator_management_revoke_exact_leaf(enrollment_store):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    root, server, ca, work = enrollment_store
+    result = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    args = (root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    saved = {p.name:p.read_bytes() for p in result.directory.iterdir()}
+    assert manage.manage_operator(*args).status == "valid"
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args, revoke_sha256="0"*64)
+    assert not (result.directory/manage.REVOKED).exists()
+    revoked = manage.manage_operator(*args, revoke_sha256=result.certificate_sha256)
+    assert revoked.status == "revoked"
+    marker = result.directory/manage.REVOKED
+    raw = marker.read_bytes()
+    assert manage.manage_operator(*args) == revoked
+    assert manage.manage_operator(*args, revoke_sha256=result.certificate_sha256) == revoked
+    assert marker.read_bytes() == raw and marker.stat().st_mode & 0o077 == 0
+    assert all((result.directory/name).read_bytes() == value for name, value in saved.items())
+    # Registry revocation is not yet enforced by TLS.
+    pki._openssl(shutil.which("openssl"), result.directory, "verify", "-x509_strict",
+                 "-purpose", "sslclient", "-trusted", str(ca.ca), "certificate.pem")
+    marker.write_bytes(b"{}")
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args)
+    assert marker.read_bytes() == b"{}"
+
+
+def test_operator_management_corrupt_records_and_failure(enrollment_store, monkeypatch):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    root, server, ca, work = enrollment_store
+    result = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    args = (root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    metadata = result.directory/"registration.json"
+    saved = metadata.read_bytes()
+    data = json.loads(saved)
+    for field, value in (("serial", "0"*32), ("certificate_sha256", "0"*64),
+                         ("operator_id", "other"), ("not_after", "invalid")):
+        metadata.write_bytes(manage._json_bytes(dict(data, **{field:value})))
+        with pytest.raises(pki.PKIUnavailable):
+            manage.manage_operator(*args)
+    metadata.write_bytes(saved)
+    original = result.certificate.read_bytes()
+    result.certificate.write_bytes(original+original)
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args)
+    result.certificate.write_bytes(original)
+    marker = result.directory/manage.REVOKED
+    marker.symlink_to(metadata)
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(*args)
+    assert marker.is_symlink()
+    marker.unlink()
+    def fail(*args):
+        raise OSError("injected write failure")
+    with monkeypatch.context() as m:
+        m.setattr(manage, "_write", fail)
+        with pytest.raises(pki.PKIUnavailable):
+            manage.manage_operator(*args, revoke_sha256=result.certificate_sha256)
+    assert not marker.exists() and not list(root.glob(".revoke-stage-*"))
+    assert manage.manage_operator(*args).status == "valid"
+    # Only the status clock is varied; the signature and real cert are verified.
+    with monkeypatch.context() as m:
+        m.setattr(manage.time, "time", lambda: ssl.cert_time_to_seconds(data["not_after"])+1)
+        assert manage.manage_operator(*args).status == "expired"
+        m.setattr(manage.time, "time", lambda: 0)
+        assert manage.manage_operator(*args).status == "not_yet_valid"
+
+
+def test_operator_management_concurrent_revocation(enrollment_store):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    root, server, ca, work = enrollment_store
+    result = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    cmd = [sys.executable, "-m", "czjLLM.job_manager.central_operator_management",
+           str(root), "--operator-id", "operator-1",
+           "--expected-server-ca-sha256", server.ca_sha256,
+           "--expected-client-ca-sha256", ca.ca_sha256,
+           "--revoke-sha256", result.certificate_sha256]
+    children = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
+    try:
+        replies = []
+        for child in children:
+            out, err = child.communicate(timeout=90)
+            assert child.returncode == 0, err.decode(errors="replace")
+            replies.append(json.loads(out))
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+    assert replies[0] == replies[1]
+    assert replies[0]["status"] == "revoked"
+    assert replies[0]["tls_revocation_enforced"] is False
+    assert sorted(p.name for p in result.directory.iterdir()) == [
+        "certificate.pem", "registration.json", "revocation.json"]

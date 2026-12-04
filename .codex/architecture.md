@@ -139,3 +139,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05C1 client-ca-v1 independently generated under same persistent lease; server CA pin and distinct client-only root; atomic publish/reuse validation; no TLS binding yet.
 - 05C2 local admin staged CSR signing, per-ID atomic certificate+registration under shared lease; no authorization.
 - Archive: .codex/archive/architecture.md-20261203-central05c2.md.
+
+- 05C3A local verified status + atomic revocation.json under shared lease; no listener consumption.
