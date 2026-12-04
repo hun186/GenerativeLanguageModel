@@ -185,14 +185,13 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-04A-C: bounded same-UID snapshots, loopback bearer HTTP owned by singleton, exact Run detail selection, no lifecycle refresh.
 - 04D1 bounded per-run diagnostic slot shares registry lock; separate sequence/time, no heartbeat/idle refresh, numeric visible-page coverage only.
 - 04D2 per-run document reader independent of heartbeat; exact producer paths, numeric projection only; selected-ID HTTP diagnostic read, abort stale selection.
-- 04D3 diagnostic observation optional audit projection; same per-run reader, bounded incremental scan, legacy coverage fallback on explicit invalid_request; selected Run UI only.
-- 04D4A optional aggregate performance in existing 2048B diagnostic slot; validated fixed metrics/cache/SSE coverage, no extra scan; group comparison separate.
+- 04D3/4A optional audit/performance in 2048B diagnostic, same bounded reader, explicit rejection fallback; groups separate.
 - 04D4B separate 32KiB/32 groups, immutable slot tied to accepted complete diagnostic sequence; newer sample clears; same-UID/bearer and browser ID/sequence check.
 - 04D5A archive-aware Quality reader, exact audit-derived path, strict opt-in byte/IO, queue counts; incomplete/unsafe -> null.
 - 04D5B independent per-run quality reader thread and sequence/8s expiry, immutable numeric slot, same-UID IPC and bearer HTTP; no audit or heartbeat dependency.
 - 04D6A/B anonymous worker clocks/detail, immutable slot tied to diagnostic seq/counts; same UID/bearer; no extra scan.
-- 04D6C fixture/capacity test and separate procfs samples; no production changes.
 - WEB-04C1 legacy visible-running partition, same scan; IP != exact endpoint URL; central activity unchanged.
 - 04E1 bounded sequential read-only evidence CLI via IPC; no control.
-- architecture.md-20261203-central05a.md (49f3b9b402a73360435a38ebefce81481a4c06c8); earlier indexes retained.
-- 05A standalone HTTPS reuses MonitorTLS, mTLS+bearer, bounded handshake, same-UID read-only IPC; managed loopback disabled for explicit remote request.
+- 05A standalone mTLS+bearer, bounded handshake, read-only IPC; remote request suppresses managed HTTP.
+- architecture.md-20261203-central05b1.md (c82b7a522e7405cd1d250aa64d438204ec5d708c); prior indexes retained.
+- 05B1 persistent PKI outside runtime: owner-only directory/lease, stage+fsync+rename, server-only CA/IP SAN keypair; validate before reuse. No listener/client enrollment.

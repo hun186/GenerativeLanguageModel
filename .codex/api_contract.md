@@ -158,7 +158,7 @@ Accepted through #239; historical chronology is archived.
 - GET `/api/v1/status.documents`: status observed/waiting_for_meter/unavailable/stale/delivery_incomplete; rows(alias,stage,done,total,pending,running); observed all/active/errors/matching/omitted, sink_readback_verified=false. First12, refresh2s/expiry8s; unsafe/missing/stale hides; loopback, no raw identities or HTTP path/filter.
 - WEB-04B documents.workers: <=24 visible calls, counts, aliases, stream flags/chunks/clock_text; no GPU inference.
 - WEB-05A `/api/v1/status.audit`: strict YES/NO, numeric counts/P50/P95/max, calls/failures and provider/heuristic coverage; unknown null; stale/unsafe/dropped hides. Original 8 MiB/20k bounds superseded by WEB-05C1.
-- WEB-05B2 audit.stream_timing: all-Audit coverage, client_monotonic_completed_sse, TTFT/first thinking/content/chunks distributions; native phases null.
+- WEB-05B2 audit.stream_timing: all-Audit coverage, client_monotonic_completed_sse; TTFT/first thinking/content/chunks distributions, native phases null.
 - WEB-05C1: 4MiB/read, 512MiB file, 200k rows,4096 template groups supersede 8MiB/20k. catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
 - WEB-05D1 audit.comparison: max32 anonymous model/endpoint/context/source groups, unidentified/omitted, distributions/cache coverage; no raw labels/GPU inference; heuristics nonadditive.
 - RunRegistry.publish: monotonic counters/sequence, 32hex IDs, immutable generation/terminal, duplicate no refresh, lost20s, idle7200s(0 disables), max256/no eviction.
@@ -168,14 +168,15 @@ Accepted through #239; historical chronology is archived.
 - `api_contract.md-20261130-central02c1.md` (`de47ca453a6e5d43517d537a00b538023c52746e`).
 - Required exact archives: api_contract.md-20261110-013200.md (2c14b81b42e23ef0a43e87a29469796a2c12a851); api_contract.md-20261118-0918.md.
 - api_contract.md-20261202-pr401-pre-index-fix.md (660e92d9401017141b0d033ed37fc5f968c5f7aa).
-- 04D3 audit: status/calls/failures/byte progress; complete counts,200k rows/512MiB; explicit rejection fallback.
-- 04D4A observed audit: eight distributions, cache numerator/denominator, effective/SSE coverage, strict fallback.
+- 04D3 audit status/calls/failures/byte progress; complete counts,200k rows/512MiB; rejection fallback.
+- 04D4A observed audit: eight distributions, cache/effective/SSE coverage; strict fallback.
 - 04D4B comparison-update-v1:/comparison-v1 32KiB/32 groups, generation/diag seq/counts; bearer GET /api/runs/{32hex}/comparison,404/503.
-- 04D5A Quality {status,counts,incidents}: observed-only fixed numbers; 64MiB/50k events/4M identity chars/64KiB line.
+- 04D5A observed-only Quality{status,counts,incidents}; 64MiB/50k events/4M identity chars/64KiB line.
 - 04D5B quality-update-v1:/quality-v1 2048B, generation/seq/8s expiry; bearer GET /api/runs/{32hex}/quality,404/503.
 - 04D6B worker-activity-update-v1:/worker-activity-v1 16KiB/24 calls/12 rows,20hex aliases/nullable clocks; generation/diag seq/coverage; bearer GET /api/runs/{32hex}/worker-activity,404/503.
-- WEB-04C1 observed workers.coverage partitions visible_running_rows into rows_with_active_observations, rows_without_item_dir, rows_without_records, rows_with_terminal_records_only.
+- WEB-04C1 workers.coverage partitions visible_running_rows: rows_with_active_observations, rows_without_item_dir, rows_without_records, rows_with_terminal_records_only.
 - #399 exact archives: api_contract.md-20261130-web04c1.md and api_contract.md-20261202-pr399-pre-index-fix.md.
-- 04E1 read-only JSON schema1, <=8 IDs/120 samples, IPC only; exit0 observed each,3 missing,2 invalid; no certification.
-- api_contract.md-20261203-central05a.md (85159f6b3d93a6f8045773fc1a05e0c5c8d56843); earlier indexes retained.
-- 05A standalone --mtls requires GLM_WEB_REMOTE=mtls, private IPv4, absolute cert/key/client CA; TLS>=1.2 and bearer API, exact Host/Origin; no HTTP fallback/managed TLS.
+- 04E1 read-only JSON schema1, <=8 IDs/120 samples; exit0 observed each,3 missing,2 invalid; no certification.
+- 05A --mtls: GLM_WEB_REMOTE=mtls, private IPv4/absolute cert/key/client CA; TLS>=1.2+bearer, exact Host/Origin, no fallback.
+- api_contract.md-20261203-central05b1.md (18cbee08dbf1a88fb4a446fb0ae57c81dd6a82e2); prior indexes retained.
+- 05B1 central_pki ensure: explicit private absolute dir/IPv4, identity-v1 ca.pem/key,server.pem/key; verify IP/chain/keypairs; no overwrite/rotation; public CA SHA256 fingerprint only.

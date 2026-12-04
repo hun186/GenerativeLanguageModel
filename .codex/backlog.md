@@ -170,12 +170,9 @@
 
 - [ ] #398 fresh gates, then detached readiness candidate #400, authenticated registration IPC, producer adapter. Preserve operator config.
 
-- [ ] #400 P1 re-review and fresh CI; integrate after #398 accepted. CENTRAL-02C versioned bounded numeric registration protocol + authenticated Unix transport; then runtime client.
 
-- [ ] #401 packet tests/review, then actual singleton listener with serialized registration vs idle closure; producer adapter/reconnect, HTTP, persistent PKI.
 
-- [ ] #402 process tests/review, upstream integration; next producer auto-start/reconnect and best-effort explicit Ctrl+C terminal reporting, durable history, HTTP/PKI. No changes to operator invocation until acceptance.
 
-- [ ] CENTRAL-03/04 live scheduler/browser UAT; detailed Worker calls, Quality, resource verification, TLS/auth, history, #399 integration. No physical rollout.
-- backlog.md-20261203-central05a.md (83bff0e55b6fdf1d771b7d057983216b497bc992); earlier indexes retained.
-- [ ] 05A gates; 05B persistent PKI/managed HTTPS and auth, #395/#396 reconciliation; 04E2 physical A/B/browser, history/cancel/multi-host.
+- [ ] Physical scheduler/browser/resource/sink/SSE UAT; no rollout.
+- backlog.md-20261203-central05b1.md (9363aeb3f442c54ba02249fba0488de3db629b9c); prior indexes retained.
+- [ ] 05B1 gates; 05B2 renewal preserving CA/recovery; 05C client enrollment, 05D managed TLS,05E ENV/deployment; #395/#396 reconciliation and 04E2 physical UAT.

@@ -1,0 +1,260 @@
+"""Explicit, persistent Linux server identity provisioning (CENTRAL-05B1).
+
+No listener, enrollment, automatic renewal or producer-side filesystem writes.
+Only a complete, verified identity is published. Never silently replace a CA.
+"""
+import argparse
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import ssl
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavailable
+from czjLLM.job_manager.web_monitor_tls import _valid_bind
+
+IDENTITY = "identity-v1"
+FILES = ("ca.pem", "ca.key", "server.pem", "server.key")
+MAX_FILE_BYTES = 64 * 1024
+CA_DAYS = 3650
+SERVER_DAYS = 397
+
+
+class PKIUnavailable(RuntimeError):
+    """No usable, verified server identity. Never fall back to plaintext."""
+
+
+@dataclass(frozen=True)
+class ServerIdentity:
+    directory: Path
+    ca_sha256: str
+
+    @property
+    def ca(self):
+        return self.directory / "ca.pem"
+
+    @property
+    def cert(self):
+        return self.directory / "server.pem"
+
+    @property
+    def key(self):
+        return self.directory / "server.key"
+
+
+def _trusted_parent(path):
+    # An explicitly selected persistent location, not an automatically chosen
+    # directory. Reject symlink ancestors and non-sticky shared writable dirs.
+    for parent in path.parents:
+        info = parent.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.geteuid())
+                or (info.st_mode & 0o022 and not
+                    (info.st_uid == 0 and info.st_mode & stat.S_ISVTX))):
+            raise PKIUnavailable("unsafe PKI ancestor")
+
+
+def _private_dir(path):
+    info = path.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or info.st_mode & 0o077):
+        raise PKIUnavailable("unsafe PKI directory")
+
+
+def _private_file(path):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+            or info.st_nlink != 1 or info.st_mode & 0o077
+            or not 0 < info.st_size <= MAX_FILE_BYTES):
+        raise PKIUnavailable("unsafe PKI file")
+
+
+def _openssl(executable, directory, *args, capture=False):
+    # Operator PATH/executable and same-UID filesystem are trusted. No shell,
+    # passphrase prompt, private output logging or inherited descriptors.
+    try:
+        result = subprocess.run([executable, *args], cwd=directory,
+                                stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, check=True,
+                                timeout=30, close_fds=True, umask=0o077,
+                                env={"PATH":os.defpath, "LANG":"C", "LC_ALL":"C",
+                                     "OPENSSL_CONF":"/dev/null"})
+        if capture:
+            if len(result.stdout) > MAX_FILE_BYTES:
+                raise PKIUnavailable("unexpected OpenSSL output")
+            return result.stdout
+    except (OSError, subprocess.SubprocessError):
+        raise PKIUnavailable("OpenSSL operation failed") from None
+
+
+def _single_ca_der(executable, directory):
+    # OpenSSL's x509 reader selects the first certificate, while verify
+    # accepts a bundle. Require the complete file to represent exactly
+    # the one canonical certificate used for policy, key and trust checks.
+    raw = (directory/"ca.pem").read_bytes()
+    canonical = _openssl(executable, directory, "x509", "-in", "ca.pem",
+                         "-outform", "PEM", capture=True)
+    if raw.replace(b"\r\n", b"\n").strip(b" \t\r\n") != canonical.strip(b" \t\r\n"):
+        raise PKIUnavailable("CA must be a single canonical PEM certificate")
+    return _openssl(executable, directory, "x509", "-in", "ca.pem",
+                    "-outform", "DER", capture=True)
+
+
+def _validate(executable, directory, host):
+    _private_dir(directory)
+    for name in FILES:
+        _private_file(directory / name)
+    der = _single_ca_der(executable, directory)
+    # Explicitly trusted non-CA leaf certificates can pass verify against
+    # themselves. Require the generated dedicated root CA extension policy.
+    extensions = _openssl(executable, directory, "x509", "-in", "ca.pem",
+                          "-noout", "-ext", "basicConstraints,keyUsage,extendedKeyUsage",
+                          capture=True)
+    lines = [line.strip() for line in extensions.decode("ascii").splitlines()]
+    if lines != ["X509v3 Basic Constraints: critical", "CA:TRUE, pathlen:0",
+                 "X509v3 Key Usage: critical", "Certificate Sign, CRL Sign",
+                 "X509v3 Extended Key Usage:", "TLS Web Server Authentication"]:
+        raise PKIUnavailable("invalid server CA constraints or usage")
+    # Dedicated server CA; never automatically use it as the client CA.
+    _openssl(executable, directory, "verify", "-x509_strict", "-check_ss_sig",
+             "-trusted", "ca.pem", "ca.pem")
+    _openssl(executable, directory, "verify", "-x509_strict", "-check_ss_sig",
+             "-purpose", "sslserver", "-verify_ip", host,
+             "-trusted", "ca.pem", "server.pem")
+    for name in ("ca", "server"):
+        _openssl(executable, directory, "pkey", "-in", name+".key",
+                 "-passin", "pass:", "-check", "-noout")
+        cert_public = _openssl(executable, directory, "x509", "-in", name+".pem",
+                               "-pubkey", "-noout", capture=True)
+        key_public = _openssl(executable, directory, "pkey", "-in", name+".key",
+                              "-passin", "pass:", "-pubout", capture=True)
+        if not cert_public or cert_public != key_public:
+            raise PKIUnavailable("certificate and key mismatch")
+    # Also ensure Python's actual TLS library can load the pair.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(str(directory/"server.pem"), str(directory/"server.key"),
+                            password=lambda: b"")
+    return ServerIdentity(directory, hashlib.sha256(der).hexdigest())
+
+
+def _sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _generate(executable, root, target, host):
+    # All generated files start private (child umask); temporary work remains
+    # in an owner-only directory. Only the lease holder publishes a complete
+    # identity. Crash before rename leaves no published partial identity.
+    with tempfile.TemporaryDirectory(prefix=".pki-stage-", dir=root) as tmp:
+        work = Path(tmp)
+        payload = work / IDENTITY
+        payload.mkdir(mode=0o700)
+        config = work / "openssl.cnf"
+        config.write_text(
+            "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=GLM Central\n"
+            "[ca]\nbasicConstraints=critical,CA:TRUE,pathlen:0\n"
+            "keyUsage=critical,keyCertSign,cRLSign\nextendedKeyUsage=serverAuth\n"
+            "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
+            "[server]\nbasicConstraints=critical,CA:FALSE\n"
+            "keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
+            "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
+            "subjectAltName=IP:"+host+"\n", encoding="ascii")
+        config.chmod(0o600)
+        _openssl(executable, payload, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-sha256", "-days", str(CA_DAYS), "-config", str(config),
+                 "-extensions", "ca", "-subj", "/CN=GLM Central Server CA",
+                 "-keyout", "ca.key", "-out", "ca.pem")
+        csr = work/"server.csr"
+        _openssl(executable, payload, "req", "-new", "-newkey", "rsa:2048", "-nodes",
+                 "-sha256", "-config", str(config), "-subj", "/CN=GLM Central Server",
+                 "-keyout", "server.key", "-out", str(csr))
+        _openssl(executable, payload, "x509", "-req", "-sha256", "-in", str(csr),
+                 "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial",
+                 "0x"+secrets.token_hex(16), "-days", str(SERVER_DAYS),
+                 "-extfile", str(config), "-extensions", "server", "-out", "server.pem")
+        for name in FILES:
+            _private_file(payload/name)
+            with (payload/name).open("rb") as fp:
+                os.fsync(fp.fileno())
+        candidate = _validate(executable, payload, host)
+        _sync_dir(payload)
+        # Existing name (including an empty or symlink directory) is never
+        # replaced. Concurrent same-UID hostile edits are outside scope.
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise PKIUnavailable("identity already exists")
+        payload.rename(target)
+        _sync_dir(root)
+        return ServerIdentity(target, candidate.ca_sha256)
+
+
+def ensure_server_identity(directory, host):
+    """Provision once, or verify existing identity without mutating key bytes.
+
+    The operator must choose a durable location outside the transient runtime
+    directory. A missing entire store cannot be distinguished from first use.
+    Never delete or recreate an existing store to repair it.
+    """
+    if sys.platform != "linux" or not _valid_bind(host):
+        raise PKIUnavailable("Linux private IPv4 required")
+    root = Path(directory)
+    if not root.is_absolute() or root == root.parent or ".." in root.parts:
+        raise PKIUnavailable("absolute PKI directory required")
+    executable = shutil.which("openssl")
+    if executable is None:
+        raise PKIUnavailable("OpenSSL unavailable")
+    executable = str(Path(executable).resolve())
+    try:
+        _trusted_parent(root)
+        deadline = time.monotonic() + 20
+        while True:
+            lease = SingletonLease.try_acquire(root)
+            if lease is not None:
+                break
+            if time.monotonic() >= deadline:
+                raise PKIUnavailable("PKI provisioning busy")
+            time.sleep(0.05)
+        with lease:
+            _private_dir(root)
+            target = root/IDENTITY
+            try:
+                target.lstat()
+            except FileNotFoundError:
+                return _generate(executable, root, target, host)
+            return _validate(executable, target, host)
+    except (OSError, ValueError, SingletonUnavailable):
+        raise PKIUnavailable("persistent PKI unavailable or invalid") from None
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory")
+    parser.add_argument("--host",default="127.0.0.1")
+    args=parser.parse_args(argv)
+    try:
+        identity=ensure_server_identity(args.directory,args.host)
+    except PKIUnavailable:
+        print(json.dumps({"schema":1,"status":"unavailable"}))
+        return 3
+    print(json.dumps({"schema":1,"status":"verified","ca_sha256":identity.ca_sha256}))
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

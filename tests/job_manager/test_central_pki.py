@@ -1,0 +1,204 @@
+"""Real disposable persistent PKI; no production certificates or network."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import ssl
+import subprocess
+import sys
+
+import pytest
+
+from czjLLM.job_manager import central_pki as pki
+
+pytestmark=pytest.mark.skipif(sys.platform!="linux" or shutil.which("openssl") is None,
+                              reason="Linux OpenSSL provisioning required")
+
+
+def _bytes(directory):
+    return {name:(directory/name).read_bytes() for name in pki.FILES}
+
+
+def test_persistent_identity_concurrent_initialization_and_reuse(tmp_path):
+    root=tmp_path/"pki"
+    cmd=[sys.executable,"-m","czjLLM.job_manager.central_pki",str(root),"--host","127.0.0.1"]
+    children=[subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE) for _ in range(2)]
+    try:
+        results=[]
+        for child in children:
+            out,err=child.communicate(timeout=90)
+            assert child.returncode==0,err.decode(errors="replace")
+            results.append(json.loads(out))
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+    assert results[0]==results[1]
+    identity=pki.ensure_server_identity(root,"127.0.0.1")
+    saved=_bytes(identity.directory)
+    assert results[0]["ca_sha256"]==identity.ca_sha256
+    der=ssl.PEM_cert_to_DER_cert(saved["ca.pem"].decode("ascii"))
+    assert identity.ca_sha256==hashlib.sha256(der).hexdigest()
+    assert pki.ensure_server_identity(root,"127.0.0.1")==identity
+    assert _bytes(identity.directory)==saved
+    assert (root.stat().st_mode & 0o077)==0
+    assert all((identity.directory/name).stat().st_mode & 0o077==0 for name in pki.FILES)
+    assert sorted(x.name for x in root.iterdir())==["central-monitor.lock","identity-v1"]
+    # Changed requested bind must not silently replace the server or CA.
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"192.168.10.10")
+    assert _bytes(identity.directory)==saved
+    # Missing/corrupt files, permissive key and symlink are refused in place.
+    key=identity.key
+    key.chmod(0o644)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"127.0.0.1")
+    key.chmod(0o600)
+    key.unlink()
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"127.0.0.1")
+    assert not key.exists()
+    assert identity.ca.read_bytes()==saved["ca.pem"]
+    key.symlink_to(identity.directory/"ca.key")
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"127.0.0.1")
+    assert key.is_symlink()
+    key.unlink()
+    key.write_bytes(saved["ca.key"])
+    key.chmod(0o600)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"127.0.0.1")
+    assert key.read_bytes()==saved["ca.key"]
+
+
+def test_provision_failure_not_published_and_retry(tmp_path,monkeypatch):
+    root=tmp_path/"pki"
+    original=pki._openssl
+    def fail(executable,directory,*args,**kw):
+        if args[:2]==("x509","-req"):
+            raise pki.PKIUnavailable("injected signing failure")
+        return original(executable,directory,*args,**kw)
+    monkeypatch.setattr(pki,"_openssl",fail)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"127.0.0.1")
+    assert not (root/pki.IDENTITY).exists()
+    assert [x.name for x in root.iterdir()]==["central-monitor.lock"]
+    monkeypatch.setattr(pki,"_openssl",original)
+    assert pki.ensure_server_identity(root,"127.0.0.1").cert.is_file()
+
+
+def test_refuse_unsafe_ancestors_or_partial_identity(tmp_path):
+    unsafe=tmp_path/"shared"
+    unsafe.mkdir(mode=0o777)
+    unsafe.chmod(0o777)
+    for path in (unsafe/"pki",Path("relative"),tmp_path/"missing"/"pki"):
+        with pytest.raises(pki.PKIUnavailable):
+            pki.ensure_server_identity(path,"127.0.0.1")
+    assert not (unsafe/"pki").exists()
+    root=tmp_path/"existing"
+    root.mkdir(mode=0o700)
+    (root/pki.IDENTITY).mkdir(mode=0o700)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(root,"127.0.0.1")
+    assert not list((root/pki.IDENTITY).iterdir())
+    link=tmp_path/"link"
+    link.symlink_to(root,target_is_directory=True)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(link/"pki","127.0.0.1")
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(tmp_path/"public","0.0.0.0")
+    assert not (tmp_path/"public").exists()
+
+def test_pki_rejects_self_trusted_non_ca_and_corrupt_private_components(tmp_path):
+    identity=pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")
+    saved=_bytes(identity.directory)
+    # A genuine self-signed non-CA leaf, not a leaf signed by another CA.
+    # This is trusted explicitly by the old verification calls.
+    fixture=tmp_path/"non-ca"
+    fixture.mkdir(mode=0o700)
+    pki._openssl(shutil.which("openssl"),fixture,"req","-x509","-newkey","rsa:2048",
+                 "-nodes","-sha256","-days","2","-subj","/CN=Self Signed Leaf",
+                 "-keyout","leaf.key","-out","leaf.pem",
+                 "-addext","basicConstraints=critical,CA:FALSE",
+                 "-addext","keyUsage=critical,digitalSignature,keyEncipherment",
+                 "-addext","extendedKeyUsage=serverAuth",
+                 "-addext","subjectAltName=IP:127.0.0.1")
+    for name in ("ca","server"):
+        for suffix in ("pem","key"):
+            (identity.directory/(name+"."+suffix)).write_bytes((fixture/("leaf."+suffix)).read_bytes())
+    rejected=_bytes(identity.directory)
+    # Demonstrate the pre-fix trust-anchor verification alone accepts it.
+    pki._openssl(shutil.which("openssl"),identity.directory,"verify","-x509_strict",
+                 "-check_ss_sig","-trusted","ca.pem","ca.pem")
+    pki._openssl(shutil.which("openssl"),identity.directory,"verify","-x509_strict",
+                 "-check_ss_sig","-purpose","sslserver","-verify_ip","127.0.0.1",
+                 "-trusted","ca.pem","server.pem")
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")
+    assert _bytes(identity.directory)==rejected
+    for name,content in saved.items():
+        (identity.directory/name).write_bytes(content)
+    assert pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")==identity
+    executable=shutil.which("openssl")
+    for name in ("ca","server"):
+        key=identity.directory/(name+".key")
+        raw=subprocess.check_output([executable,"rsa","-in",str(key),"-traditional",
+                                     "-outform","DER"],stderr=subprocess.DEVNULL,timeout=30)
+        # Last PKCS#1 INTEGER is the CRT coefficient, not the public modulus.
+        damaged=raw[:-1]+bytes([raw[-1]^1])
+        # Let OpenSSL serialize the disposable corrupt DER fixture. No PEM
+        # credential marker or key material is embedded in repository text.
+        damaged_der=tmp_path/"damaged.der"
+        damaged_der.write_bytes(damaged)
+        damaged_der.chmod(0o600)
+        subprocess.run([executable,"rsa","-inform","DER","-in",str(damaged_der),
+                        "-traditional","-out",str(key)],check=True,
+                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+        pem=key.read_bytes()
+        damaged_der.unlink()
+        def public():
+            return subprocess.check_output([executable,"pkey","-in",str(key),"-pubout"],
+                                           stderr=subprocess.DEVNULL,timeout=30)
+        original_public=subprocess.check_output([executable,"x509","-in",
+                         str(identity.directory/(name+".pem")),"-pubkey","-noout"],timeout=30)
+        assert public()==original_public
+        with pytest.raises(pki.PKIUnavailable):
+            pki.ensure_server_identity(tmp_path/"pki","127.0.0.1")
+        assert key.read_bytes()==pem
+        key.write_bytes(saved[name+".key"])
+    assert _bytes(identity.directory)==saved
+
+
+def test_ca_bundle_cannot_change_trust_anchor(tmp_path):
+    a_root, b_root = tmp_path/"a", tmp_path/"b"
+    a = pki.ensure_server_identity(a_root, "127.0.0.1")
+    b = pki.ensure_server_identity(b_root, "127.0.0.1")
+    original = _bytes(a.directory)
+    other = _bytes(b.directory)
+    assert a.ca_sha256 != b.ca_sha256
+    executable = shutil.which("openssl")
+    a.ca.write_bytes(original["ca.pem"] + other["ca.pem"])
+    a.cert.write_bytes(other["server.pem"])
+    a.key.write_bytes(other["server.key"])
+    # Reproduce the old split trust check with two real independent roots.
+    pki._openssl(executable, a.directory, "verify", "-x509_strict",
+                 "-check_ss_sig", "-purpose", "sslserver", "-verify_ip",
+                 "127.0.0.1", "-trusted", "ca.pem", "server.pem")
+    rejected = _bytes(a.directory)
+    with pytest.raises(pki.PKIUnavailable):
+        pki.ensure_server_identity(a_root, "127.0.0.1")
+    assert _bytes(a.directory) == rejected
+    for name, value in original.items():
+        (a.directory/name).write_bytes(value)
+    for extra in (original["ca.pem"], b"unexpected trailing content"):
+        a.ca.write_bytes(original["ca.pem"] + extra)
+        rejected = _bytes(a.directory)
+        with pytest.raises(pki.PKIUnavailable):
+            pki.ensure_server_identity(a_root, "127.0.0.1")
+        assert _bytes(a.directory) == rejected
+    a.ca.write_bytes(original["ca.pem"].replace(b"\n", b"\r\n"))
+    assert pki.ensure_server_identity(a_root, "127.0.0.1") == a
+    a.ca.write_bytes(original["ca.pem"])
+    assert _bytes(a.directory) == original
