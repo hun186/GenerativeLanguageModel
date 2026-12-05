@@ -143,7 +143,7 @@
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
 - 05B1/2 pinned atomic leaf renewal/recovery; preserves CA/key.
 - memory.md-20261203-central05c1.md (de113f292e6d040ba9a7657105b7a47cff95be39); prior indexes retained.
-- Dec3 single-root P2: reject bundles/trailing bytes; DER pin, CRLF allowed.
+- Single-root canonical PEM/DER; CRLF allowed.
 - 05C2 CSR registry, dual pins, 90d RSA; no device key.
 - 05C3A exact-leaf status/revoke; earlier archives retained.
 - #423–441 CI/scan/review PASS; independent security pending.
@@ -151,15 +151,17 @@
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
-- #434 P2 fixed actual failed-flock synchronization; per-round PR cap10, gates unchanged.
+- #434 actual lock sync; PR cap10; gates unchanged.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-- #437–439 inventory/private export/isolated verify; no live restore.
+- #437–439 backup/verify CI PASS.
 - memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
 - memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact prior text.
-- Active #271–274/#276 receipts restored; existing regression assertions unchanged.
+- #271–274/#276 receipts restored; tests unchanged.
 - memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact pre-repair memory.
 - memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7); exact pre-repair memory.
 - #442 CI/scan PASS, review quota blocked; #440/#442 25/52 calls, #442 282/454ms HTTPS, IPC .143/.200ms. #443 combined metadata pending evidence.
 - memory.md-20261203-measured-baseline.md (754baee7efa692ea64a380c09371d63943cb6422); exact prior text.
-- #444 maintenance ENV/v2 policy candidate; no v1 fallback; tests submitted; review quota/security pending.
+- #444 ENV/v2; gates pending.
 - memory.md-20261203-maint-policy.md (c28f4c5892f939444e19bd47ce9174fdb486f106); exact prior text.
+- #445 recovery/rollout runbook; docs only, no automated live restore.
+- memory.md-20261203-recovery-runbook.md (6a488fd0522b52d6489923ced398d6424f03293d); exact prior text.

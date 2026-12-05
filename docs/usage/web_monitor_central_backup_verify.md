@@ -19,3 +19,5 @@ restore_verified=true, live_restore_performed=false. Exit3 unavailable.
 A verified snapshot may be stale; no protection against independently
 approved older backup rollback, no proof of off-host durability or live
 deployment. An expired server certificate still requires explicit recovery.
+
+See [operator recovery decisions and deployment gates](web_monitor_central_recovery_runbook.md). Verification is not live recovery.

@@ -172,3 +172,7 @@
 .codex/archive/api_contract.md-20261203-maint-policy.md -text
 .codex/archive/known_issues.md-20261203-maint-policy.md -text
 .codex/archive/backlog.md-20261203-maint-policy.md -text
+
+.codex/archive/memory.md-20261203-recovery-runbook.md -text
+.codex/archive/known_issues.md-20261203-recovery-runbook.md -text
+.codex/archive/backlog.md-20261203-recovery-runbook.md -text
