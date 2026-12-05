@@ -4,6 +4,8 @@ No listener, enrollment, automatic renewal or producer-side filesystem writes.
 Only a complete, verified identity is published. Never silently replace a CA.
 """
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import hashlib
 import hmac
@@ -29,6 +31,7 @@ FILES = ("ca.pem", "ca.key", "server.pem", "server.key")
 MAX_FILE_BYTES = 64 * 1024
 CA_DAYS = 3650
 SERVER_DAYS = 397
+_READ_ONLY_CANCEL = ContextVar("pki_read_only_cancel", default=None)
 
 
 class PKIUnavailable(RuntimeError):
@@ -79,21 +82,65 @@ def _private_file(path):
         raise PKIUnavailable("unsafe PKI file")
 
 
+@contextmanager
+def _openssl_read_only_scope(cancel_event):
+    """Scope cancellation to read-only status verification in this thread."""
+    token = _READ_ONLY_CANCEL.set(cancel_event)
+    try:
+        yield
+    finally:
+        _READ_ONLY_CANCEL.reset(token)
+
+
+def _run_cancellable(command, options, stopped):
+    # A trusted OpenSSL executable is a direct child. Always reap it before
+    # releasing the caller's PKI lease. Do not signal a process group.
+    if stopped.is_set():
+        raise PKIUnavailable("OpenSSL operation cancelled")
+    deadline = time.monotonic() + 30
+    with subprocess.Popen(command, **options) as child:
+        try:
+            while True:
+                if stopped.is_set():
+                    raise PKIUnavailable("OpenSSL operation cancelled")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise PKIUnavailable("OpenSSL operation failed")
+                try:
+                    stdout, _ = child.communicate(timeout=min(0.1, remaining))
+                except subprocess.TimeoutExpired:
+                    continue
+                if stopped.is_set():
+                    raise PKIUnavailable("OpenSSL operation cancelled")
+                if child.returncode != 0:
+                    raise PKIUnavailable("OpenSSL operation failed")
+                return stdout
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+
 def _openssl(executable, directory, *args, capture=False):
     # Operator PATH/executable and same-UID filesystem are trusted. No shell,
     # passphrase prompt, private output logging or inherited descriptors.
+    command = [executable, *args]
+    options = dict(cwd=directory, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, close_fds=True, umask=0o077,
+                   env={"PATH":os.defpath, "LANG":"C", "LC_ALL":"C",
+                        "OPENSSL_CONF":"/dev/null"})
     try:
-        result = subprocess.run([executable, *args], cwd=directory,
-                                stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, check=True,
-                                timeout=30, close_fds=True, umask=0o077,
-                                env={"PATH":os.defpath, "LANG":"C", "LC_ALL":"C",
-                                     "OPENSSL_CONF":"/dev/null"})
+        stopped = _READ_ONLY_CANCEL.get()
+        if stopped is None:
+            # Administrative mutations and maintenance keep existing behavior.
+            stdout = subprocess.run(command, **options, check=True, timeout=30).stdout
+        else:
+            stdout = _run_cancellable(command, options, stopped)
         if capture:
-            if len(result.stdout) > MAX_FILE_BYTES:
+            if len(stdout) > MAX_FILE_BYTES:
                 raise PKIUnavailable("unexpected OpenSSL output")
-            return result.stdout
+            return stdout
     except (OSError, subprocess.SubprocessError):
         raise PKIUnavailable("OpenSSL operation failed") from None
 

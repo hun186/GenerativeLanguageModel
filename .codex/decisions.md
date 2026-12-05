@@ -154,3 +154,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05E4C verify before recovery; no live overwrite or archive-trusted pins.
 - Only selected numeric fixture disables pytest capture; no blanket sensitive log output.
 - Cancel only read-only acquisition on shutdown; keep admin mutation atomic.
+- Read-only crypto cancellation uses scoped event; admin/maintenance path unchanged.

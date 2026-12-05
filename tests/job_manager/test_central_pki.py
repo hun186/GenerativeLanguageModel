@@ -1781,3 +1781,73 @@ def test_cancelled_status_does_not_change_revocation(enrollment_store):
         manage.manage_operator(*args, revoke_sha256=operator.certificate_sha256,
                                cancel_event=stopped)
     assert manage.manage_operator(*args).status == "valid"
+
+
+@pytest.mark.parametrize("capture", [False, True])
+def test_read_only_crypto_child_cancelled_and_reaped(tmp_path, monkeypatch, capture):
+    """Real controlled child exercises the OpenSSL runner cancellation path."""
+    import threading
+    stopped = threading.Event()
+    children = []
+    original = subprocess.Popen
+    def spawn(*args, **kwargs):
+        child = original(*args, **kwargs)
+        children.append(child)
+        stopped.set()
+        return child
+    with monkeypatch.context() as patch:
+        patch.setattr(pki.subprocess, "Popen", spawn)
+        with pki._openssl_read_only_scope(stopped):
+            with pytest.raises(pki.PKIUnavailable):
+                pki._openssl(sys.executable, tmp_path, "-c", "import time; time.sleep(60)",
+                             capture=capture)
+    assert len(children) == 1 and children[0].returncode is not None
+    assert pki._READ_ONLY_CANCEL.get() is None
+    assert pki._openssl(shutil.which("openssl"), tmp_path, "version", capture=True).startswith(b"OpenSSL")
+
+
+def test_read_only_crypto_scope_pre_cancel_and_normal_success(tmp_path, monkeypatch):
+    import threading
+    stopped = threading.Event()
+    stopped.set()
+    def unexpected(*args, **kwargs):
+        pytest.fail("pre-cancelled operation spawned a child")
+    with monkeypatch.context() as patch:
+        patch.setattr(pki.subprocess, "Popen", unexpected)
+        with pki._openssl_read_only_scope(stopped):
+            with pytest.raises(pki.PKIUnavailable):
+                pki._openssl(shutil.which("openssl"), tmp_path, "version", capture=True)
+    stopped.clear()
+    with pki._openssl_read_only_scope(stopped):
+        assert pki._openssl(shutil.which("openssl"), tmp_path, "version", capture=True).startswith(b"OpenSSL")
+    assert pki._READ_ONLY_CANCEL.get() is None
+
+
+def test_registry_read_only_crypto_cancellation_releases_lease(enrollment_store, monkeypatch):
+    """Cancel a real child in the status scope; then verify real PKI unchanged."""
+    import threading
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                     server.ca_sha256, ca.ca_sha256)
+    args = (root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    before = _bytes(server.directory)
+    stopped = threading.Event()
+    children = []
+    original = subprocess.Popen
+    def slow_child(command, **kwargs):
+        assert pki._READ_ONLY_CANCEL.get() is stopped
+        child = original([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+        children.append(child)
+        stopped.set()
+        return child
+    with monkeypatch.context() as patch:
+        patch.setattr(pki.subprocess, "Popen", slow_child)
+        with pytest.raises(pki.PKIUnavailable):
+            manage.manage_operator(*args, cancel_event=stopped)
+    assert len(children) == 1 and children[0].returncode is not None
+    assert pki._READ_ONLY_CANCEL.get() is None
+    assert _bytes(server.directory) == before
+    assert manage.manage_operator(*args).status == "valid"
+    assert manage.manage_operator(*args, revoke_sha256=operator.certificate_sha256).status == "revoked"

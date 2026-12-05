@@ -166,3 +166,4 @@
 - Active #271–274/#276 receipts restored; existing regression assertions unchanged.
 - memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact pre-repair memory.
 - memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7); exact pre-repair memory.
+- 05E3E read-only scoped crypto cancellation/kill/reap candidate; controlled child and real PKI regressions submitted.

@@ -159,3 +159,4 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05E4C strict bounded ZIP extraction only into private disposable stage.
 - 05E3A dedicated selected fixture emits numeric evidence in hosted logs.
 - 05E3D stop event cancels read-only gate acquisition; no mutation cancellation.
+- 05E3E read-only status scopes cancel event to direct crypto child; reap before lease release.

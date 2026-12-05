@@ -164,3 +164,4 @@
 - [ ] 05E4C gates; offline recovery policy/security/physical acceptance.
 - [ ] 05E3A retrieve hosted numeric sample before optimization.
 - [ ] 05E3D fresh gates; OpenSSL cancellation and maintenance worker lifecycle pending.
+- [ ] 05E3E fresh gates; maintenance policy/physical acceptance pending.
