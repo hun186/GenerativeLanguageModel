@@ -184,10 +184,10 @@ Accepted through #239; historical chronology is archived.
 - 05C2/3A/B local enrollment/status/revoke/renew/history, exact pin, no revoked renewal or HTTP; docs/usage/web_monitor_central_operator_{enrollment,management,renewal}.md.
 - api_contract.md-20261203-central05c3a.md (9cb45831aca0ab5ea9874c670506eadfd8e1116e).
 - 05C3C registry mTLS: docs/usage/web_monitor_central_operator_gate.md; GET 403, bearer retained.
-- api_contract.md-20261203-central05c3c.md (e0e2301230f5ee5a45e726cd4772b72f74bf64e5); exact pre-change text.
+- api_contract.md-20261203-central05c3c.md (e0e2301230f5ee5a45e726cd4772b72f74bf64e5).
 - 05D1 explicit service CLI/private HTTPS discovery: docs/usage/web_monitor_central_managed_https.md; failure exit3; 05D2 ENV/mode matching separate.
-- api_contract.md-20261203-central05d1.md (56a7ba48d10157ea7de31aecbd00a168ac019a9f); exact pre-change text.
-- 05D2 v2 digest incl timer; registry-publish-v1 binds base register/update; configuration_mismatch no mutation.
+- api_contract.md-20261203-central05d1.md (56a7ba48d10157ea7de31aecbd00a168ac019a9f).
+- 05D2 v2 digest incl timer; registry-publish-v1 base, registry-detail-v1 four detail writes; configuration_mismatch no mutation.
 - 05E1/E2 --maintain-days/--maintenance-days 1–90, --maintenance-interval 1–86400s; default off; GLM_CENTRAL_MAINTENANCE_DAYS/INTERVAL; one-shot unchanged/renewed, leaf pin/expiry, listener_reloaded=false.
 - 05E3 samples CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE / CENTRAL_REGISTRY_SHUTDOWN_SAMPLE; read-only gate/lease/crypto cancel_event.
 - Registry corrupt JSON -> unavailable/403; revoke retry requires fsync; docs/usage/web_monitor_central_registry_record_hardening.md.
@@ -197,4 +197,4 @@ Accepted through #239; historical chronology is archived.
 - 05E4C central_pki_backup_verify: triple pins, exit0 verified/3 unavailable; no live restore.
 - api_contract.md-20261203-central05e4c.md (07f511a1d0164cbb97f9635297ad7d890f4a4959).
 - api_contract.md-20261203-measured-baseline.md (038449e5efd37c7b6b725f89ca84d9970df00543).
-- api_contract.md-20261203-maint-policy.md (28fbaf4f9f8ffb22b793eff3f0efa8e7918eab4a).; api_contract.md-20261203-bound-ipc.md (b24a249e16d1f6fcd250624a732bf8bf877a7558).
+- api_contract.md-20261203-maint-policy.md (28fbaf4f9f8ffb22b793eff3f0efa8e7918eab4a).; api_contract.md-20261203-bound-ipc.md (b24a249e16d1f6fcd250624a732bf8bf877a7558).; api_contract.md-20261203-bound-detail.md (1b1e1def001ba66bc0ebeaaa003e5d3ff1296f68).

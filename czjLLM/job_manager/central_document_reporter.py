@@ -52,7 +52,7 @@ class CentralDocumentReporter:
     """One reader/sequence per run; no file reads on coordinator or heartbeat."""
 
     def __init__(self, runtime_dir, run_id, generation, meter_path, audit_path, *,
-                 interval=REFRESH_SECONDS):
+                 interval=REFRESH_SECONDS, expected_config=None):
         self._runtime_dir = runtime_dir
         self._run_id = run_id
         self._generation = generation
@@ -60,6 +60,7 @@ class CentralDocumentReporter:
         self._monitor.set_path(str(meter_path) if meter_path else "")
         self._monitor.set_audit_path(str(audit_path) if audit_path else "")
         self._interval = interval
+        self._binding = ({"expected_config": expected_config} if expected_config is not None else {})
         self._stop = threading.Event()
         self._thread = None
 
@@ -98,24 +99,24 @@ class CentralDocumentReporter:
             try:
                 # No daemon launch, and no dependency on acknowledgement.
                 # Next full sample naturally repairs a not-yet-registered run.
-                status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs)
+                status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs, **self._binding)
                 if status == "invalid_request" and obs.performance is not None and not self._stop.is_set():
                     obs = replace(obs, performance=None)
-                    status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs)
+                    status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs, **self._binding)
                 if status == "invalid_request" and obs.audit is not None and not self._stop.is_set():
                     # Old daemon accepts the strict legacy coverage shape.
                     # Only explicit rejection permits fallback; ambiguous replies
                     # must not overwrite a potentially accepted observation.
                     obs = replace(obs, audit=None)
-                    status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs)
+                    status = publish_diagnostic(self._runtime_dir, self._run_id, self._generation, obs, **self._binding)
                 if status in ("accepted", "duplicate") and not self._stop.is_set():
                     if workers is not None:
                         try:
-                            publish_worker_activity(self._runtime_dir,self._run_id,self._generation,obs.sequence,workers)
+                            publish_worker_activity(self._runtime_dir,self._run_id,self._generation,obs.sequence,workers, **self._binding)
                         except Exception:
                             pass
                     if obs.audit is not None and groups is not None and not self._stop.is_set():
-                        publish_comparison(self._runtime_dir,self._run_id,self._generation,obs.sequence,groups)
+                        publish_comparison(self._runtime_dir,self._run_id,self._generation,obs.sequence,groups, **self._binding)
             except Exception:
                 pass
             self._stop.wait(self._interval)
