@@ -157,3 +157,4 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05E4A exact bounded inventory under shared lease; no arbitrary traversal.
 - 05E4B exact inventory -> owner-only atomic no-clobber ZIP.
 - 05E4C strict bounded ZIP extraction only into private disposable stage.
+- 05E3A dedicated selected fixture emits numeric evidence in hosted logs.

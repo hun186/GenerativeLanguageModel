@@ -141,29 +141,25 @@
 - #418/419/420 merged af7160c/1de183f/bae3963; CI+Review passed. #399 conflict reconciliation preserves main and exact archives; operator UAT in docs/usage/web_worker_coverage_uat_20261130.md. Physical central UAT pending.
 - #399/421 merged 7b9f021/9dd1872. CI 256 slots 7.01MiB serialized sample; four fixtures 4.061s, service CPU .03s/RSS +132KiB, test process .09s/+612KiB. 04E1 read-only evidence CLI; physical UAT pending.
 - #422 merged 94132cc, applicable CI and exact review clean. 05B1 persistent server-only PKI: owner-only lease, atomic identity directory, strict OpenSSL reuse validation, no silent rotation; concurrent/failure tests pending CI.
-- 05B1/2 strict CA/key policy and pinned leaf renewal/recovery, retains CA and key, single-file atomic replacement. Hosted gates pending.
+- 05B1/2 pinned atomic leaf renewal/recovery; preserves CA/key.
 - memory.md-20261203-central05c1.md (de113f292e6d040ba9a7657105b7a47cff95be39); prior indexes retained.
-- #423/424 PEM fixture corrected; earlier CI/review PASS.
-- Dec3 single-root P2: reject bundles/trailing data; same DER SHA-256, CRLF supported; OpenSSL predicate 5/5; no rollout.
-- 05C2 CSR signing/atomic registry, dual pins, 90d RSA; no operator key; security pending.
+- Dec3 single-root P2: reject bundles/trailing bytes; DER pin, CRLF allowed.
+- 05C2 CSR registry, dual pins, 90d RSA; no device key.
 - 05C3A exact-leaf status/revoke; earlier archives retained.
-- #423–427 exact CI/scan/review PASS; independent security pending.
-- #428/429 exact CI/scan/review PASS; 05C3C/05D1 submitted.
+- #423–429 exact CI/scan/review PASS; security pending.
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
-- #430 import P1 fixed; exact gates PASS.
-- #431 ENV/digest P2 recheck after ping; four regressions.
-- #432 one-shot leaf maintenance, short-life/concurrent tests.
+- #430–433 exact gates PASS; P1/P2 fixed.
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
-- #430/431 exact gates PASS.
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
-- #431/432 exact gates PASS; #433 CI pending; #434 measurement no cache; P2 fixed.
+- #434 measurement CI PASS; no cache.
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
-- #434 P2 fixed: synchronize IPC samples on actual failed flock attempt; fresh gates pending. User raises per-round PR cap to 10; gates unchanged.
-- 05E3 supplementary: bounded JSON recursion normalized, exact revoked retry resync; real PKI tests submitted.
+- #434 P2 fixed actual failed-flock synchronization; per-round PR cap10, gates unchanged.
+- #435 deep JSON normalization/revoke retry fsync.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-
 - 05E3 shutdown real-lock regression submitted; measures close and eventual worker exit; no production change.
-
-- 05E4A complete pinned PKI inventory preflight, no export/restore; tests submitted.
-- 05E4B explicit private ZIP export candidate; no restore, fresh gates.
+- #437–439 inventory/private export/isolated verify; no live restore.
 - 05E4C ZIP64/count P2 fix, bounded directory parse before ZipFile; #435–439 ES date contract restored; fresh gates.
+- #440 numeric CI evidence pending; #435–439 ES/ZIP64 fixes.
+- memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
+- Active #271–274/#276 receipts restored; existing regression assertions unchanged.
+- memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact pre-repair memory.

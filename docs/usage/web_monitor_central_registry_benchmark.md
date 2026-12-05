@@ -23,3 +23,8 @@ or physical LAN/browser performance. Startup, enrollment and renewal are
 excluded from GET samples. No changes to live authorization or positive
 cache; use observed results before deciding on 05E3B. Shutdown during long
 OpenSSL operations and 16-generation stress remain separate acceptance.
+
+The hosted offline-e2e gate also runs this exact selected fixture with capture
+ disabled so the numeric sample is recoverable in CI logs. Ordinary full-suite
+ pytest PASS does not establish that the sample was published. Never run the
+ entire PKI suite with capture disabled just to retrieve these numbers.
