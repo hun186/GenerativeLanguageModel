@@ -1851,3 +1851,39 @@ def test_registry_read_only_crypto_cancellation_releases_lease(enrollment_store,
     assert _bytes(server.directory) == before
     assert manage.manage_operator(*args).status == "valid"
     assert manage.manage_operator(*args, revoke_sha256=operator.certificate_sha256).status == "revoked"
+
+
+def test_registry_metadata_combined_query_preserves_verified_fields(enrollment_store, monkeypatch):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                     server.ca_sha256, ca.ca_sha256)
+    original = manage._openssl
+    calls = []
+    def observe(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if "-serial" in args and "certificate.pem" in args:
+            calls.append(args)
+            assert "-subject" in args and "-startdate" in args and "-enddate" in args
+        return result
+    with monkeypatch.context() as patch:
+        patch.setattr(manage, "_openssl", observe)
+        status = manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    assert len(calls) == 1
+    assert status.status == "valid"
+    assert status.serial == operator.serial
+    assert status.certificate_sha256 == operator.certificate_sha256
+
+    # Unexpected combined output is unavailable, never an allow result.
+    def malformed(*args, **kwargs):
+        output = original(*args, **kwargs)
+        if "-serial" in args and "certificate.pem" in args:
+            return output + b"unexpected\n"
+        return output
+    with monkeypatch.context() as patch:
+        patch.setattr(manage, "_openssl", malformed)
+        with pytest.raises(pki.PKIUnavailable):
+            manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    assert manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256,
+                                  revoke_sha256=operator.certificate_sha256).status == "revoked"

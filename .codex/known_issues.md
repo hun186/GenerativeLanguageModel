@@ -162,7 +162,8 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - Backup preflight not restore proof; complete store required.
 - Plaintext backup encrypted offline custody; post-link ambiguity.
 - 05E4C cleanup not erasure; rollback possible.
-- 05E3A dedicated CI sample pending.
-- Lease wait cancellation candidate; in-flight OpenSSL/maintenance still bounded only by existing operations.
+- #441/442 read-only cancellation CI PASS; maintenance writes unchanged.
 - known_issues.md-20261203-registry-cancel.md (54ae5b61b9ff041fc1112818e41e01610c3d7ca4); exact prior text.
-- 05E3E direct-child cancellation not a hard shutdown guarantee; maintenance writes unchanged.
+- Direct-child cancellation not hard shutdown guarantee.
+- 05E3B baseline real hosted n=3; separate runners not A/B; production/physical/security pending.
+- known_issues.md-20261203-measured-baseline.md (3570e6f39f69f6b544c53bb8df5071751a14d790); exact prior text.

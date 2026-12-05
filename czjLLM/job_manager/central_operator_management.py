@@ -73,10 +73,17 @@ def _inspect(executable, directory, operator_id, server_pin, client_pin, client)
     fingerprint = hashlib.sha256(inspect("-outform", "DER")).hexdigest()
     if not hmac.compare_digest(fingerprint, data["certificate_sha256"]):
         raise PKIUnavailable("certificate fingerprint mismatch")
-    if inspect("-serial", "-noout").strip().lower() != ("serial="+data["serial"]).encode("ascii"):
+    # One x509 invocation for the four fixed metadata fields. OpenSSL
+    # preserves option order for these print flags. Reject any unexpected
+    # shape rather than interpreting ambiguous output.
+    metadata = inspect("-serial", "-subject", "-nameopt", "RFC2253",
+                       "-startdate", "-enddate", "-noout").decode("ascii").splitlines()
+    if len(metadata) != 4:
+        raise PKIUnavailable("invalid certificate metadata")
+    serial, subject, start, end = metadata
+    if serial.lower() != "serial="+data["serial"]:
         raise PKIUnavailable("certificate serial mismatch")
-    if inspect("-subject", "-nameopt", "RFC2253", "-noout").strip() != (
-            "subject=CN="+operator_id).encode("ascii"):
+    if subject != "subject=CN="+operator_id:
         raise PKIUnavailable("certificate subject mismatch")
     ext = [line.strip() for line in inspect("-noout", "-ext",
             "basicConstraints,keyUsage,extendedKeyUsage").decode("ascii").splitlines()]
@@ -87,8 +94,6 @@ def _inspect(executable, directory, operator_id, server_pin, client_pin, client)
     verify = ("verify", "-x509_strict", "-auth_level", "2")
     trust = ("-purpose", "sslclient", "-trusted", str(client/"ca.pem"), "certificate.pem")
     _openssl(executable, directory, *verify, "-no_check_time", *trust)
-    start = inspect("-startdate", "-noout").decode("ascii").strip()
-    end = inspect("-enddate", "-noout").decode("ascii").strip()
     if not start.startswith("notBefore=") or end != "notAfter="+data["not_after"]:
         raise PKIUnavailable("certificate validity metadata mismatch")
     begins = ssl.cert_time_to_seconds(start[len("notBefore="):])

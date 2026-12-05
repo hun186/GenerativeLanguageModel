@@ -28,3 +28,26 @@ The hosted offline-e2e gate also runs this exact selected fixture with capture
  disabled so the numeric sample is recoverable in CI logs. Ordinary full-suite
  pytest PASS does not establish that the sample was published. Never run the
  entire PKI suite with capture disabled just to retrieve these numbers.
+
+
+## Hosted baseline, 2026-12-03
+
+Exact HEAD #440 39e8d370b293a42eb12a8f47bd605a00b30133ba, run
+47058187275 / job 144086885378: 1/4 generations median HTTPS
+296.34/471.54 ms, 25/52 OpenSSL calls. Contended HTTPS 730.63 ms.
+Exact HEAD #442 7ab6f73539710450faa820a8509b6629fba58478, run
+47058618519 / job 144088180740: median HTTPS 282.41/454.18 ms,
+25/52 calls, gate 278.95/450.73 ms, OpenSSL 277.90/448.77 ms.
+Held lease: 701.25 ms HTTPS, 251.55 ms lease acquisition. Producer IPC
+median baseline/contended 0.143/0.200 ms, max contended 0.381 ms.
+RSS ~28.3 MiB. Superseded/revoked denied. Distinct runners and n=3;
+not an A/B speedup claim or production LAN SLO.
+
+## 05E3B combined leaf metadata candidate
+
+Combine only serial, subject, startdate and enddate into one x509 invocation.
+Check exact output shape and all previously checked fields. Canonical PEM,
+DER digest, extensions, strict trust/purpose/current-time validation and
+every history/revocation record remain independent and unchanged.
+Expected 3 fewer invocations per generation (22/40 for 1/4 generations);
+measure on fresh hosted CI, no latency threshold. No positive cache.
