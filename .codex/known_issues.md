@@ -154,3 +154,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 05C3B max16 generations, no privileged rollback defense/live peer gate; post-rename ambiguity; physical UAT pending.
 
 - 05C3C per-GET full OpenSSL chain/lease cost and admission-time race; manual TLS unchanged; no daemon, physical UAT or security approval.
+
+- 05D1 explicit service only; long authorization shutdown, latency, independent security and physical UAT pending.

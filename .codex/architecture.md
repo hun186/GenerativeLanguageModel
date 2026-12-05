@@ -116,7 +116,7 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - WEB-05A: audit_distribution.py shared numeric aggregation; desktop permissive legacy reader retained, Web background DocumentMonitor publishes separate bounded Audit snapshot from trusted IPC locator. Strict reader validates CSV width/outcomes; only allowlisted numeric metrics, no raw identities. Audit can be observed without a document Meter.
 - WEB-05B2: shared Audit distributions validate completed SSE timing source and tuple consistency, track observed/unreported/invalid/no-text separately; desktop summary and Web numeric table use same percentile logic. Historical rows remain compatible; no provider native phase inference.
 - WEB-05C1: shared AuditAccumulator; incremental reader retains numeric samples and hashed template groups, consumes complete CSV records, verifies file generation/checkpoint and suppresses incomplete results. Background reader caches complete snapshots. Desktop full snapshot behavior retained.
-- WEB-05D1 per-generation HMAC model/endpoint aliases, context/source, max32 groups with unidentified/omitted counts. Upcoming on-demand Central Monitor isolates projections per run and listener lifetime.
+- WEB-05D1 HMAC model/endpoint aliases per generation, context/source, max32 groups, unidentified/omitted; Central per-run/listener isolation.
 - CENTRAL-01: pure in-memory locked RunRegistry; full per-run snapshots keyed by run ID and generation, monotonic sequence/counters, explicit terminal state, lost-contact hold. On-demand independent daemon planned; no IPC or runtime integration yet.
 - CENTRAL-02A owner-private Linux flock lease, persistent lock inode, no PID authority.
 - CENTRAL-02B1 detached candidate: own session, singleton, same-UID readiness; parent exit independent. Superseded by real service.
@@ -139,9 +139,7 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05C1 client-ca-v1 independently generated under same persistent lease; server CA pin and distinct client-only root; atomic publish/reuse validation; no TLS binding yet.
 - 05C2 local admin staged CSR signing, per-ID atomic certificate+registration under shared lease; no authorization.
 - Archive: .codex/archive/architecture.md-20261203-central05c2.md.
-
-- 05C3A local verified status + atomic revocation.json under shared lease; no listener consumption.
-
-- 05C3B bounded 16-generation successor chain; atomic append, full chain verify, latest only; no listener integration.
-
-- 05C3C explicit registry-backed standalone Dashboard TLS, actual socket DER + current chain each GET; bearer retained; no daemon.
+- 05C3A/B shared lease: verified status/revocation, atomic append, full 16-generation chain verify, latest only.
+- 05C3C standalone Registry TLS: actual peer DER/current chain every GET; bearer retained.
+- 05D1 singleton Registry HTTPS with live providers/local IPC, disjoint PKI/runtime roots; explicit failure no fallback.
+- architecture.md-20261203-central05d1.md (f5c0cf9f08ad3cda060d08da00fe979c2a59c396); exact pre-change text.

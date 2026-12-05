@@ -180,3 +180,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05C3B fresh key, explicit current pin, no revoked renewal, immutable predecessor link; bounded full chain.
 
 - 05C3C explicit mode only; actual peer DER, CN locator only, no positive cache or fallback; assets gated.
+
+- 05D1 explicit service config; retain legacy loopback, separate roots, no fallback.

@@ -822,3 +822,125 @@ def test_operator_registry_dashboard_fails_closed(enrollment_store):
                 metadata.write_bytes(saved)
         finally:
             dash.close_managed()
+
+
+def _registry_service_command(runtime, root, server_pin, client_pin, port=0):
+    return [sys.executable, "-m", "czjLLM.job_manager.central_service", str(runtime),
+            "--idle-timeout", "60", "--dashboard-port", str(port),
+            "--operator-pki-dir", str(root), "--operator-host", "127.0.0.1",
+            "--expected-server-ca-sha256", server_pin,
+            "--expected-client-ca-sha256", client_pin]
+
+
+def test_managed_registry_https_real_service(enrollment_store):
+    import http.client
+    import tempfile
+    import time
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_service as service
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    ctx = ssl.create_default_context(cafile=str(server.ca))
+    ctx.load_cert_chain(str(operator.certificate), str(work/"device.key"))
+    with tempfile.TemporaryDirectory(prefix="glm-registry-daemon-") as private:
+        runtime = Path(private)/"run"
+        child = subprocess.Popen(_registry_service_command(runtime, root, server.ca_sha256, ca.ca_sha256),
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic()+30
+            link = None
+            while time.monotonic() < deadline and child.poll() is None:
+                link = service.query_dashboard_link(runtime)
+                if link:
+                    break
+                time.sleep(0.1)
+            assert link is not None and service.probe_service(runtime)
+            url = urlsplit(link)
+            assert url.scheme == "https" and url.hostname == "127.0.0.1"
+            run_id, generation = "a"*32, "b"*32
+            assert service.publish_service(runtime, run_id, generation,
+                RunObservation(1, 8, 4, 2), register=True) == "accepted"
+            def get(path, token=True):
+                conn = http.client.HTTPSConnection(url.hostname, url.port, context=ctx, timeout=60)
+                try:
+                    headers = {"Authorization": "Bearer "+url.fragment} if token else {}
+                    conn.request("GET", path, headers=headers)
+                    response = conn.getresponse()
+                    return response.status, response.read()
+                finally:
+                    conn.close()
+            assert get("/api/runs", False)[0] == 401
+            status, body = get("/api/runs")
+            assert status == 200 and json.loads(body)["runs"][0]["run_id"] == run_id
+            assert get("/dashboard.js", False)[0] == 200
+            plain = http.client.HTTPConnection(url.hostname, url.port, timeout=3)
+            try:
+                with pytest.raises((OSError, http.client.HTTPException)):
+                    plain.request("GET", "/")
+                    plain.getresponse()
+            finally:
+                plain.close()
+            assert manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256,
+                revoke_sha256=operator.certificate_sha256).status == "revoked"
+            assert get("/api/runs")[0] == 403
+            assert get("/", False)[0] == 403
+            assert service.publish_service(runtime, run_id, generation,
+                RunObservation(2, 8, 5, 3)) == "accepted"
+            assert service.query_service_snapshot(runtime)["runs"][0]["run_id"] == run_id
+        finally:
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+
+
+def test_managed_registry_https_startup_refuses_failure(enrollment_store):
+    import socket
+    import tempfile
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_service as service
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    root, server, ca, work = enrollment_store
+    enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                          server.ca_sha256, ca.ca_sha256)
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    with pytest.raises(ValueError):
+        service.run_service(root, dashboard_port=0, operator_registry=gate)
+    with tempfile.TemporaryDirectory(prefix="glm-registry-failure-") as private:
+        runtime = Path(private)/"run"
+        def check(cmd):
+            result = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, timeout=60)
+            assert result.returncode == 3
+            assert not service.probe_service(runtime)
+            assert service.query_dashboard_link(runtime) is None
+            assert not (runtime/service.SOCKET_NAME).exists()
+        check(_registry_service_command(runtime, root, "0"*64, ca.ca_sha256))
+        with socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen(1)
+            check(_registry_service_command(runtime, root, server.ca_sha256, ca.ca_sha256,
+                                            occupied.getsockname()[1]))
+
+
+def test_managed_dashboard_link_private_transport_contract():
+    import secrets
+    from czjLLM.job_manager.central_service import _decode_dashboard_link
+    fragment = secrets.token_urlsafe(32)
+    for origin in ("http://127.0.0.1:9010", "https://127.0.0.1:9010",
+                   "https://10.1.2.3", "https://192.168.1.2:65535"):
+        value = origin+"/#"+fragment
+        assert _decode_dashboard_link(value.encode("ascii")) == value
+    for origin in ("http://192.168.1.2:9010", "https://8.8.8.8:9010",
+                   "https://0.0.0.0:9010", "https://127.0.0.1:65536",
+                   "https://127.0.0.1:0", "https://localhost:9010",
+                   "https://127.0.0.1:9010@10.0.0.1", "https://127.0.0.1:9010?x=1"):
+        assert _decode_dashboard_link((origin+"/#"+fragment).encode("ascii")) is None
