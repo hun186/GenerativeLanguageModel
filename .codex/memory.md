@@ -161,3 +161,5 @@
 - #434 P2 fixed: synchronize IPC samples on actual failed flock attempt; fresh gates pending. User raises per-round PR cap to 10; gates unchanged.
 - 05E3 supplementary: bounded JSON recursion normalized, exact revoked retry resync; real PKI tests submitted.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
+
+- 05E3 shutdown real-lock regression submitted; measures close and eventual worker exit; no production change.
