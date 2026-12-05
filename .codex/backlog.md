@@ -190,3 +190,5 @@
 - [ ] 05D2 CI/code/security; 05E latency/shutdown/renewal/backup/physical acceptance.
 
 - [ ] 05E1 fresh gates; 05E2 safe TLS context reload/lifecycle, then resource/backup/physical/security.
+
+- [ ] 05E2 fresh gates; 05E3 latency/shutdown stress; 05E4 backup; 05E5 independent security/physical rollout.

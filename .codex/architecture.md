@@ -113,9 +113,9 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 ## WEB-04A document monitor
 - Producer-owned Meter locator travels via bounded trusted IPC to the separate local Web subprocess. One background reader uses the desktop strict Meter reader and current-page projection; generation change invalidates the prior result, per-run HMAC aliases replace row identities. HTTP reads cached snapshots; browser disconnect cannot stop GLM. No raw paths/labels, model/IP or sink confirmation; no remote binding.
 - WEB-04B: DocumentMonitor reads trusted audit locator via IPC and joins current-page running rows to validated dispatch sidecars in its background refresh. Per-run HMAC row/endpoint aliases; no raw model/IP/call ID/path; HTTP renders cached clock text without extrapolating terminal stream state.
-- WEB-05A: audit_distribution.py shared numeric aggregation; desktop permissive legacy reader retained, Web background DocumentMonitor publishes separate bounded Audit snapshot from trusted IPC locator. Strict reader validates CSV width/outcomes; only allowlisted numeric metrics, no raw identities. Audit can be observed without a document Meter.
+- WEB-05A audit_distribution.py numeric aggregate; desktop permissive reader, strict Web CSV width/outcomes, bounded background trusted IPC locator; Audit independent of Meter.
 - WEB-05B2 shared strict completed SSE timing tuples, observed/unreported/invalid/no-text, desktop/Web same percentiles; historical compatible, no provider native phase inference.
-- WEB-05C1: shared AuditAccumulator; incremental reader retains numeric samples and hashed template groups, consumes complete CSV records, verifies file generation/checkpoint and suppresses incomplete results. Background reader caches complete snapshots. Desktop full snapshot behavior retained.
+- WEB-05C1 AuditAccumulator numeric samples/hashed groups, complete CSV and generation/checkpoint; suppress incomplete; cached complete, desktop unchanged.
 - WEB-05D1 HMAC model/endpoint aliases per generation, context/source, max32 groups, unidentified/omitted; Central per-run/listener isolation.
 - CENTRAL-01: pure in-memory locked RunRegistry; full per-run snapshots keyed by run ID and generation, monotonic sequence/counters, explicit terminal state, lost-contact hold. On-demand independent daemon planned; no IPC or runtime integration yet.
 - CENTRAL-02A owner-private Linux flock lease, persistent lock inode, no PID authority.
@@ -133,16 +133,18 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 04D6A/B anonymous worker clocks/detail, immutable slot tied to diagnostic seq/counts; same UID/bearer; no extra scan.
 - WEB-04C1 legacy visible-running partition, same scan; IP != exact endpoint URL; central activity unchanged.
 - 04E1 bounded read-only IPC evidence; no control.
-- 05A standalone mTLS+bearer, bounded handshake, read-only IPC; remote request suppresses managed HTTP.
-- 05B1/2 private persistent PKI/lease, atomic identity and pinned leaf replacement; no listener reload.
+- 05A explicit mTLS+bearer, bounded handshake, readonly IPC.
+- 05B1/2 private leased PKI, atomic pinned leaf replacement.
 - architecture.md-20261203-central05c1.md (52a2b7cc9ea54a04df09ba96c5eb834e65531f33); prior indexes retained.
-- 05C1 independent clientAuth root, pinned distinct server CA; private lease, atomic publish/reuse validation.
+- 05C1 independent clientAuth CA, pinned distinct server CA; atomic lease.
 - 05C2 local admin CSR signing, atomic per-ID record under same lease.
 - Archive: .codex/archive/architecture.md-20261203-central05c2.md.
 - 05C3A/B shared lease: verified status/revocation, atomic append, full 16-generation chain verify, latest only.
-- 05C3C/D1 Registry TLS standalone/managed; peer DER+latest chain per GET, bearer, local IPC separate, disjoint roots, no fallback.
+- 05C3C/D1 Registry TLS, exact peer/latest chain per GET, bearer; disjoint roots/local IPC; no fallback.
 - architecture.md-20261203-central05d1.md (f5c0cf9f08ad3cda060d08da00fe979c2a59c396); exact pre-change text.
 - 05D2 explicit config digest IPC, no kill/reconfigure/downgrade.
 - architecture.md-20261203-central05d2.md (5870facc830a1e5f5768dbe100945e17cfc83e94); exact prior text.
-- 05E1 one lease for verified leaf threshold + pinned atomic renewal; no listener reload/timer.
+- 05E1 verified threshold + pinned atomic leaf renewal under one lease.
 - architecture.md-20261203-central05e1.md (fb6bc78d098b48a6ae4c78efefb51f2bfc7e6cbe); exact prior text.
+- 05E2 opt-in separate worker, verified fresh context atomically swapped, detected failure blocks new handshakes/link; no IPC reset.
+- architecture.md-20261203-central05e2.md (61be2b551550d668403363fd7c08d821a2a8c952); exact prior text.

@@ -14,7 +14,7 @@ import time
 from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
 from czjLLM.job_manager.web_monitor_tls import MonitorTLS, tls_from_environ
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
-from czjLLM.job_manager.central_pki import PKIUnavailable
+from czjLLM.job_manager.central_pki import PKIUnavailable, maintain_server_identity
 
 
 class DashboardServer(HTTPServer):
@@ -23,16 +23,31 @@ class DashboardServer(HTTPServer):
 
     def __init__(self, runtime_dir, port, *, snapshot_provider=None, diagnostic_provider=None,
                  comparison_provider=None, quality_provider=None, worker_activity_provider=None,
-                 tls=None, operator_registry=None):
+                 tls=None, operator_registry=None, maintenance_days=None, maintenance_interval=3600):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux dashboard only")
         if tls is not None and type(tls) is not MonitorTLS:
             raise ValueError("invalid TLS configuration")
         if operator_registry is not None and (type(operator_registry) is not OperatorRegistryTLS or tls is not None):
             raise ValueError("registry TLS and manual TLS are mutually exclusive")
+        if (type(maintenance_interval) is not int or not 1 <= maintenance_interval <= 86400
+                or (maintenance_days is not None and (
+                    operator_registry is None or type(maintenance_days) is not int
+                    or not 1 <= maintenance_days <= 90))):
+            raise ValueError("invalid explicit TLS maintenance policy")
         self._operator_registry = operator_registry
+        self._maintenance_days = maintenance_days
+        self._maintenance_interval = maintenance_interval
+        self._maintenance_thread = None
+        self._refresh_lock = threading.Lock()
+        self._tls_ready = True
+        self._leaf_pin = None
+        self._leaf_expiry = None
         transport = operator_registry if operator_registry is not None else tls
-        self._tls_context = transport.context() if transport is not None else None
+        if operator_registry is not None:
+            self._tls_context, self._leaf_pin, self._leaf_expiry = operator_registry.context_state()
+        else:
+            self._tls_context = transport.context() if transport is not None else None
         self._bind_host = transport.host if transport is not None else "127.0.0.1"
         self.runtime_dir = runtime_dir
         self.snapshot_provider = snapshot_provider
@@ -66,19 +81,61 @@ class DashboardServer(HTTPServer):
     def operator_url(self):
         return self.origin + "/#" + self.access
 
+    def _tls_available_locked(self):
+        return (not self._stop.is_set() and self._tls_ready
+                and (self._leaf_expiry is None or time.time() < self._leaf_expiry))
+
+    @property
+    def available_operator_url(self):
+        """Discovery is unavailable when new TLS admissions are blocked."""
+        with self._active_lock:
+            return self.operator_url if self._tls_available_locked() else None
+
+    def refresh_registry_tls(self):
+        """Revalidate and publish a new context; never mutate an active context."""
+        if self._operator_registry is None or self._stop.is_set():
+            return False
+        with self._refresh_lock:
+            if self._stop.is_set():
+                return False
+            try:
+                registry = self._operator_registry
+                if self._maintenance_days is not None:
+                    maintain_server_identity(registry.directory, registry.host,
+                                             registry.server_pin, renewal_days=self._maintenance_days)
+                context, pin, expiry = registry.context_state()
+            except (PKIUnavailable, OSError, ValueError):
+                with self._active_lock:
+                    self._tls_ready = False
+                return False
+            with self._active_lock:
+                if self._stop.is_set():
+                    return False
+                if pin != self._leaf_pin or not self._tls_ready:
+                    self._tls_context = context
+                    self._leaf_pin = pin
+                    self._leaf_expiry = expiry
+                self._tls_ready = True
+                return True
+
+    def _maintain_managed(self):
+        while not self._stop.wait(self._maintenance_interval):
+            self.refresh_registry_tls()
+
     def get_request(self):
         conn, addr = super().get_request()
         conn.settimeout(1)
         # Track the actual TLS socket before bounded handshake.
         try:
             with self._active_lock:
-                if self._stop.is_set():
-                    raise OSError("dashboard stopping")
-                if self._tls_context is not None:
-                    conn = self._tls_context.wrap_socket(conn, server_side=True,
-                                                        do_handshake_on_connect=False)
+                if not self._tls_available_locked():
+                    raise OSError("dashboard admission unavailable")
+                context = self._tls_context
+                if context is not None:
+                    conn = context.wrap_socket(conn, server_side=True,
+                                               do_handshake_on_connect=False)
                 self._active = conn
-            if self._tls_context is not None:
+            if context is not None:
                 conn.do_handshake()
             return conn, addr
         except (OSError, ValueError):
@@ -107,6 +164,10 @@ class DashboardServer(HTTPServer):
         self._thread = threading.Thread(target=self._serve_managed,
                                         name="glm-central-http", daemon=True)
         self._thread.start()
+        if self._maintenance_days is not None:
+            self._maintenance_thread = threading.Thread(target=self._maintain_managed,
+                name="glm-central-tls-maintenance", daemon=True)
+            self._maintenance_thread.start()
 
     def _serve_managed(self):
         while not self._stop.is_set():
@@ -122,6 +183,8 @@ class DashboardServer(HTTPServer):
                     pass
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2)
+        if self._maintenance_thread is not None and self._maintenance_thread.is_alive():
+            self._maintenance_thread.join(timeout=2)
         self.server_close()
 
     def diagnostic(self, run_id):
