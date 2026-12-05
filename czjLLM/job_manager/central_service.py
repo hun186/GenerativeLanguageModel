@@ -113,13 +113,14 @@ def query_dashboard_link(runtime_dir):
     return _decode_dashboard_link(_exchange(runtime_dir, DASHBOARD_LINK_REQUEST))
 
 
-def publish_service(runtime_dir, run_id, generation, observation, *, register=False):
+def publish_service(runtime_dir, run_id, generation, observation, *, register=False, expected_config=None):
     """Return a fixed registry status, or None for ambiguous/absent reply.
 
     Never treat a lost response as evidence of rejection or success. A
     producer must reconcile/retry the same full snapshot using its identity.
     """
-    packet = encode_registration(run_id, generation, observation, register=register)
+    packet = encode_registration(run_id, generation, observation, register=register,
+                                 expected_config=expected_config)
     return _status_reply(_exchange(runtime_dir, packet))
 
 

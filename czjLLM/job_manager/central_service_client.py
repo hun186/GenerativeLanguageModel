@@ -114,14 +114,21 @@ def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
         return None
     policy = ({"maintenance_days": maintenance_days, "maintenance_interval": maintenance_interval}
               if maintenance_days is not None else {})
+    bound = {}
+    if operator_registry is not None:
+        try:
+            bound["expected_config"] = registry_config_digest(
+                operator_registry, dashboard_port, **policy)
+        except ValueError:
+            return None
     if operator_registry is not None and not ensure_service(
             runtime_dir, idle_timeout=idle_timeout, startup_timeout=startup_timeout,
             dashboard_port=dashboard_port, operator_registry=operator_registry, **policy):
         return None
-    status = publish_service(runtime_dir, run_id, generation, observation)
+    status = publish_service(runtime_dir, run_id, generation, observation, **bound)
     if status == "not_registered":
         status = publish_service(runtime_dir, run_id, generation, observation,
-                                 register=True)
+                                 register=True, **bound)
     if status is not None:
         return status
     if not ensure_service(runtime_dir, idle_timeout=idle_timeout,
@@ -129,4 +136,4 @@ def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
                           operator_registry=operator_registry, **policy):
         return None
     return publish_service(runtime_dir, run_id, generation, observation,
-                           register=True)
+                           register=True, **bound)

@@ -180,3 +180,9 @@
 .codex/archive/memory.md-20261203-capacity-16.md -text
 .codex/archive/known_issues.md-20261203-capacity-16.md -text
 .codex/archive/backlog.md-20261203-capacity-16.md -text
+
+.codex/archive/memory.md-20261203-bound-ipc.md -text
+.codex/archive/api_contract.md-20261203-bound-ipc.md -text
+.codex/archive/known_issues.md-20261203-bound-ipc.md -text
+.codex/archive/architecture.md-20261203-bound-ipc.md -text
+.codex/archive/backlog.md-20261203-bound-ipc.md -text
