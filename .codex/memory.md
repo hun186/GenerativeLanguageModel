@@ -153,3 +153,7 @@
 - memory.md-20261203-central05d1.md (59f7a4c435ab1bf083fbf862d0180cbdf3248d80); exact pre-change text.
 
 - #430 P1: move registry TLS and link validator imports outside try/except per AGENTS; prior CI/scan PASS, fresh gates pending. #429 CI/review PASS; security pending.
+
+- 05D2 explicit ENV/autostart + exact config digest IPC; tests submitted, fresh gates pending. #430 P1 corrected.
+
+- #431 P2: recheck config digest after ping succeeds (initial/startup); four deterministic probe-order tests; fresh gates pending.

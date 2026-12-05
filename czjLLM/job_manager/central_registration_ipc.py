@@ -10,6 +10,7 @@ import struct
 import sys
 
 from czjLLM.job_manager.central_run_registry import RunObservation, _identifier
+from czjLLM.job_manager.central_managed_config import CONFIG_REQUEST
 from czjLLM.job_manager.central_snapshot import SNAPSHOT_REQUEST, encode_snapshot
 from czjLLM.job_manager.central_diagnostics import (
     READ_PREFIX, WRITE_PREFIX, decode_read, decode_update, encode_reply,
@@ -82,7 +83,7 @@ def apply_packet(registry, packet):
     return registry.publish(run_id, generation, obs, register=register)
 
 
-def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None):
+def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None, registry_config=None):
     """One bounded request on a connected same-UID Linux Unix seqpacket.
 
     Return True only if a complete allowed reply was sent. Unauthorized peers receive
@@ -142,6 +143,9 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
                 status = "invalid_request"
         elif allow_readiness and packet == b"ping":
             return conn.send(SERVICE_READY) == len(SERVICE_READY)
+        elif packet == CONFIG_REQUEST and registry_config is not None:
+            reply = registry_config.encode("ascii")
+            return conn.send(reply) == len(reply)
         elif packet == DASHBOARD_LINK_REQUEST and dashboard_link is not None:
             reply = dashboard_link.encode("ascii")
             return conn.send(reply) == len(reply)

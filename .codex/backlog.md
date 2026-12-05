@@ -186,3 +186,5 @@
 - [ ] 05C3C fresh CI/code/security, latency/physical UAT; 05D daemon TLS integration; 05E rollout.
 
 - [ ] 05D1 fresh CI/code/security; 05D2 ENV/autostart and existing-daemon matching; 05E performance/security/rollout.
+
+- [ ] 05D2 CI/code/security; 05E latency/shutdown/renewal/backup/physical acceptance.
