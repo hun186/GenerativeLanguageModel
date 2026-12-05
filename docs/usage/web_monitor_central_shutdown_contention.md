@@ -1,15 +1,17 @@
-# CENTRAL-05E3 shutdown contention evidence
+# CENTRAL-05E3D: cancellation during authorization lease wait
 
-Run disposable real Linux TLS/PKI fixture:
-    python -m pytest -s tests/job_manager/test_central_pki.py -k registry_dashboard_close_during_real_lease_wait
+The original #436 fixture established the bounded-close limitation. This
+follow-up passes the Dashboard stop event to read-only Registry authorization
+and the shared PKI acquisition loop. Cancellation before lock acquisition
+returns unavailable; a lock acquired concurrently with cancellation is closed.
+No cancellation option is accepted for revocation mutations. No change to
+normal lease ownership, certificate verification, current-generation or
+revocation checks, or the 20s acquisition bound.
 
-Hold a real PKI lease, synchronize on a failed real flock, close the managed
-listener, and observe socket closure, no new link/context publication, failed
-client request, and eventual HTTP worker exit once the lease is released.
-Record close time and worker state, not a production time guarantee.
-
-This regression intentionally documents the current limitation: bounded
-join can return while authorization still waits. Do not interpret closed
-listener as cancelled OpenSSL work. No change to production shutdown policy.
-A cancellable lease wait and operation-level subprocess cancellation remain
-separate hardening decisions. No physical UAT or deployment.
+The real TLS contention fixture now requires the HTTP worker to exit while
+the other process/thread still owns the lease. It emits numeric close timing
+and cancellation outcome; no hard production time guarantee. Other tests
+cover cancellation concurrent with successful acquisition and read-only status.
+In-flight OpenSSL operations after successful lock acquisition, maintenance
+worker operations, and administrator writes are not interrupted by this change.
+No live rollout; independent security review and physical stress UAT pending.

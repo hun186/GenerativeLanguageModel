@@ -156,10 +156,13 @@
 - #434 P2 fixed actual failed-flock synchronization; per-round PR cap10, gates unchanged.
 - #435 deep JSON normalization/revoke retry fsync.
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
-- 05E3 shutdown real-lock regression submitted; measures close and eventual worker exit; no production change.
+- #436 close fixture; #441 cancellable lock wait.
 - #437–439 inventory/private export/isolated verify; no live restore.
-- 05E4C ZIP64/count P2 fix, bounded directory parse before ZipFile; #435–439 ES date contract restored; fresh gates.
-- #440 numeric CI evidence pending; #435–439 ES/ZIP64 fixes.
+- #439 ZIP64/count P2 fixed.
+- #440 numeric CI evidence pending.
 - memory.md-20261203-registry-evidence-ci.md (057767e55110558123abf0769c04fd932c969c4d); exact prior text.
+- #441 stop event cancels read-only lock wait; OpenSSL cancellation pending.
+- memory.md-20261203-registry-cancel.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact prior text.
 - Active #271–274/#276 receipts restored; existing regression assertions unchanged.
 - memory.md-20261203-pr440-receipt-repair.md (f7fb6d16d2a59fec508ebf3bac486edcfccb6975); exact pre-repair memory.
+- memory.md-20261203-pr441-receipt-repair.md (d82df43381c3dd47103c68eba2ca2fc0aef1b4e7); exact pre-repair memory.

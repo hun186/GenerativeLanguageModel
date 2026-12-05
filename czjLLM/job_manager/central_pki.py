@@ -239,16 +239,26 @@ def _settings(directory, host):
     return root, executable
 
 
-def _acquire(root):
+def _acquire(root, *, cancel_event=None):
+    """Wait for the existing lease; optional cancellation before acquisition."""
     deadline = time.monotonic() + 20
     while True:
+        if cancel_event is not None and cancel_event.is_set():
+            raise PKIUnavailable("PKI acquisition cancelled")
         lease = SingletonLease.try_acquire(root)
         if lease is not None:
-            break
-        if time.monotonic() >= deadline:
+            if cancel_event is not None and cancel_event.is_set():
+                lease.close()
+                raise PKIUnavailable("PKI acquisition cancelled")
+            return lease
+        remaining = deadline-time.monotonic()
+        if remaining <= 0:
             raise PKIUnavailable("PKI provisioning busy")
-        time.sleep(0.05)
-    return lease
+        delay = min(0.05, remaining)
+        if cancel_event is None:
+            time.sleep(delay)
+        else:
+            cancel_event.wait(delay)
 
 
 def ensure_server_identity(directory, host):

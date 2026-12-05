@@ -162,7 +162,7 @@ def _management_roots(executable, root, expected_server_ca_sha256, expected_clie
 
 
 def manage_operator(directory, operator_id, expected_server_ca_sha256,
-                    expected_client_ca_sha256, *, revoke_sha256=None):
+                    expected_client_ca_sha256, *, revoke_sha256=None, cancel_event=None):
     """Inspect or mark an exact leaf revoked; never replace the registration."""
     if (type(operator_id) is not str or not OPERATOR_ID.fullmatch(operator_id)
             or any(type(pin) is not str or not PIN.fullmatch(pin)
@@ -170,11 +170,13 @@ def manage_operator(directory, operator_id, expected_server_ca_sha256,
             or (revoke_sha256 is not None and
                 (type(revoke_sha256) is not str or not PIN.fullmatch(revoke_sha256)))):
         raise PKIUnavailable("invalid management request")
+    if cancel_event is not None and revoke_sha256 is not None:
+        raise PKIUnavailable("cancellation only supported for read-only status")
     root, executable = _settings(directory, "127.0.0.1")
     try:
         _trusted_parent(root)
         _private_dir(root)
-        with _acquire(root):
+        with _acquire(root, **({"cancel_event": cancel_event} if cancel_event is not None else {})):
             server, client, server_pin, client_pin, registry = _management_roots(
                 executable, root, expected_server_ca_sha256, expected_client_ca_sha256)
             target, result, marker = _chain(
