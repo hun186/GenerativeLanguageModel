@@ -158,3 +158,5 @@
 - backlog.md-20261203-registry-hardening.md (f2fbd421d6001a2a50f2853a36234987dc2f801b); exact prior text.
 
 - [ ] 05E3 shutdown fixture gates; cancellation design pending.
+
+- [ ] 05E4A fresh gates; 05E4B private backup export/restore verification.

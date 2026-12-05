@@ -148,3 +148,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - decisions.md-20261203-registry-hardening.md (22f05a0dd0df72a40f9c2d181b6de09c8fa6af48); exact prior text.
 
 - Measure shutdown state, do not assert cancellation from join.
+
+- 05E4A validate exact inventory before export; no secrets in output.

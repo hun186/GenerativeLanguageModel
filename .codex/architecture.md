@@ -153,3 +153,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - architecture.md-20261203-registry-hardening.md (294e8b5b273aef0557954ff9937343cf38291aa6); exact prior text.
 
 - 05E3 shutdown fixture observes real blocked authorization and closes listener independently.
+
+- 05E4A exact bounded inventory under shared lease; no arbitrary traversal.

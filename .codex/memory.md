@@ -163,3 +163,5 @@
 - memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.
 
 - 05E3 shutdown real-lock regression submitted; measures close and eventual worker exit; no production change.
+
+- 05E4A complete pinned PKI inventory preflight, no export/restore; tests submitted.

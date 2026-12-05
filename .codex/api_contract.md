@@ -195,3 +195,5 @@ Accepted through #239; historical chronology is archived.
 - api_contract.md-20261203-registry-hardening.md (6e4384d586ccc299576a11397518cd5576bf853a); exact prior text.
 
 - 05E3 shutdown sample CENTRAL_REGISTRY_SHUTDOWN_SAMPLE; no API change.
+
+- 05E4A central_pki_backup preflight aggregate-only, exit0 eligible/3 unavailable; docs/usage/web_monitor_central_backup_preflight.md.

@@ -1534,3 +1534,65 @@ def test_registry_dashboard_close_during_real_lease_wait(enrollment_store, monke
             "worker_exited_after_release": True}, sort_keys=True))
     finally:
         dashboard.close_managed()
+
+
+def test_pki_backup_preflight_complete_revoked_chain(enrollment_store):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    from czjLLM.job_manager import central_pki_backup as backup
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    operator = renew.renew_operator(root, "operator-1", _new_operator_csr(work, "backup-next"),
+                server.ca_sha256, ca.ca_sha256, operator.certificate_sha256)
+    manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256,
+                           revoke_sha256=operator.certificate_sha256)
+    args = (root, "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    before = {str(p.relative_to(root)): p.read_bytes()
+              for p in root.rglob("*") if p.is_file()}
+    result = backup.inspect_backup_source(*args)
+    assert (result.operators, result.generations, result.revoked, result.files) == (1, 2, 1, 12)
+    assert result.total_bytes == sum(len(v) for k,v in before.items()
+                                     if k != "central-monitor.lock")
+    assert before == {str(p.relative_to(root)): p.read_bytes()
+                      for p in root.rglob("*") if p.is_file()}
+    with pytest.raises(pki.PKIUnavailable):
+        backup.inspect_backup_source(root, "127.0.0.1", "0"*64, ca.ca_sha256)
+
+
+def test_pki_backup_preflight_rejects_unknown_and_unsafe_files(enrollment_store, monkeypatch):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_pki_backup as backup
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    args = (root, "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    extra = operator.directory/"unexpected"
+    extra.write_bytes(b"fixture")
+    with pytest.raises(pki.PKIUnavailable):
+        backup.inspect_backup_source(*args)
+    extra.unlink()
+    stage = root/".pki-stage-fixture"
+    stage.mkdir(mode=0o700)
+    with pytest.raises(pki.PKIUnavailable):
+        backup.inspect_backup_source(*args)
+    stage.rmdir()
+    cert = operator.certificate
+    raw = cert.read_bytes()
+    cert.unlink()
+    cert.symlink_to(server.cert)
+    with pytest.raises(pki.PKIUnavailable):
+        backup.inspect_backup_source(*args)
+    cert.unlink()
+    cert.write_bytes(raw)
+    cert.chmod(0o600)
+    with monkeypatch.context() as m:
+        m.setattr(backup, "MAX_BACKUP_BYTES", 1)
+        with pytest.raises(pki.PKIUnavailable):
+            backup.inspect_backup_source(*args)
+    with monkeypatch.context() as m:
+        m.setattr(backup, "MAX_OPERATORS", 0)
+        with pytest.raises(pki.PKIUnavailable):
+            backup.inspect_backup_source(*args)
+    assert backup.inspect_backup_source(*args).operators == 1

@@ -162,3 +162,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - known_issues.md-20261203-registry-hardening.md (8c86b3182ccc05ad5b2316c250ad248d8b704287); exact prior text.
 
 - Bounded close can leave blocked gate until lease release; cancellation remains pending.
+
+- Preflight not backup/restore proof; complete existing store required; no rollback defense.
