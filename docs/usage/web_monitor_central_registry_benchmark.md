@@ -51,3 +51,20 @@ DER digest, extensions, strict trust/purpose/current-time validation and
 every history/revocation record remain independent and unchanged.
 Expected 3 fewer invocations per generation (22/40 for 1/4 generations);
 measure on fresh hosted CI, no latency threshold. No positive cache.
+
+## #443 verified optimization
+Exact HEAD 957c6637fa977590bb4d05c5609a88f408437220; run 47063228261 / job 144103646023.
+One/four generations: 22/40 calls (formerly 25/52), median HTTPS 291.60/439.65 ms.
+IPC baseline/contended median 0.229/0.226 ms. Old and revoked leaves denied.
+Call-count reduction proven; different runners and n=3 do not prove latency speedup.
+
+## 05E3 capacity follow-up
+The selected fixture has baseline and capacity parameters. Baseline retains its
+original sample schema. Capacity builds all 16 actual generations with fresh
+RSA keys and the real renewal API. It verifies HTTPS access at the boundary,
+rejects a 17th CSR without modifying history, rejects first and 15th leaves,
+rejects a corrupt oldest record without fallback, restores the fixture record
+and confirms latest revocation denies access. Producer IPC remains available.
+Separate CENTRAL_REGISTRY_CAPACITY_SAMPLE includes 1/4/16 generation timings,
+call counts and denial evidence; 4-generation lock contention is identified.
+No time-based performance assertion; no deployment or production credentials.
