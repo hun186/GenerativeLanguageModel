@@ -1427,3 +1427,44 @@ def test_registry_authorization_measured_generations_and_ipc(enrollment_store):
                 child.wait(timeout=5)
             reader.join(timeout=2)
             child.stdout.close()
+
+
+def test_operator_deep_json_record_fails_closed(enrollment_store):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    path = operator.directory/"registration.json"
+    original = path.read_bytes()
+    path.write_bytes(b'{"x":'+b"["*10000+b"0"+b"]"*10000+b"}")
+    with pytest.raises(pki.PKIUnavailable):
+        manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    path.write_bytes(original)
+    assert manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256).status == "valid"
+
+
+def test_operator_revocation_retry_resyncs_published_marker(enrollment_store, monkeypatch):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    root, server, ca, work = enrollment_store
+    operator = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                    server.ca_sha256, ca.ca_sha256)
+    args = (root, "operator-1", server.ca_sha256, ca.ca_sha256)
+    original_sync = manage._sync_dir
+    def failing_sync(path):
+        if path == operator.directory:
+            raise OSError("fixture durability barrier")
+        return original_sync(path)
+    with monkeypatch.context() as m:
+        m.setattr(manage, "_sync_dir", failing_sync)
+        with pytest.raises(pki.PKIUnavailable):
+            manage.manage_operator(*args, revoke_sha256=operator.certificate_sha256)
+        marker = operator.directory/manage.REVOKED
+        saved = marker.read_bytes()
+        assert manage.manage_operator(*args).status == "revoked"
+        with pytest.raises(pki.PKIUnavailable):
+            manage.manage_operator(*args, revoke_sha256=operator.certificate_sha256)
+        assert marker.read_bytes() == saved
+    assert manage.manage_operator(*args, revoke_sha256=operator.certificate_sha256).status == "revoked"
+    assert marker.read_bytes() == saved

@@ -41,7 +41,7 @@
 - **2026-11-15 Draft PR #312 / P0 Issue #293:** Event-first valid date + explicit `Event_Timeline=[]` and private YAML-controlled rerun, HEAD `b70b3a293ec7dda674519bfd1e4025c4e0fe0a24`; Hosted Linux, Windows 3.10/3.11, secret scan, credential regression and formal Code Review clean. Remains DRAFT until actual private effective `.py`/YAML and `news_test` read-only impact, sink evidence and explicit high-risk approval. Unknown dates can be valid. Never blanket-replay tens of thousands of documents.
 - **2026-11-16 accepted main #317** (`1cc24f9b8ff1a5ba14600f8d6a131153ffc19c52`): pure offline opt-in-off Quality repair budget; two Codex P2 fixed, Hosted Linux/Windows/Secret PASS. **No durable ledger**, cross-process CAS or ES dispatch; #312 remains P0 Draft with private configuration/operator acceptance pending.
 - **Operator boundary #266:** Windows physical NTFS/SMB, live H100/Ollama, real GUI/restart and SQL/ES sink ACK remain operator-deferred, NOT VERIFIED. Do not interpret Hosted Windows as physical operator approval. Do not interrupt in-flight workers or delete/replay production data.
-- **2026-11-02 accepted #271–#274:** GUI #271 `e303a203657933847be4576b97fb9253fb990d7a`; audit evidence #272 `4befa0e1c29e46f614adeec8d3444df67ea4b7d1`; recorded model/IP #273 `a6720a7e636e40d1c814bdf52fc529217c829de2`; incremental GUI Audit #274 `7a7a9ba259e77b90f51737771bcc30058f231eae`, all exact-head hosted/review merged. This does not verify operator endpoints or SQL/ES durable ACK.
+- #271 e303a203657933847be4576b97fb9253fb990d7a; #272 4befa0e1c29e46f614adeec8d3444df67ea4b7d1; #273 a6720a7e636e40d1c814bdf52fc529217c829de2; #274 7a7a9ba259e77b90f51737771bcc30058f231eae merged GUI/audit/model-IP/incremental Audit; physical ACK unverified.
 - **2026-11-03 accepted #276:** per-call observed model/IP metadata and GUI `0e4d719577060414f2a938c12aa19dfe6d777dc8`; observed assigned/calling/returned/failed is not authoritative provider receipt or persistence. #266 operator-deferred.
 - **Earlier acceptance:** #239 `46b7c7290417421a6dc09e114f82c1066ce0179d`, hosted Linux `40513712390` SUCCESS; #240, #241, #242 accepted, #242 main `e010a5e07c45016f8f0ab4094c30bcd33825d3b5` and postmerge Linux `40623677955` SUCCESS. #231 merged.
 ## Active Safety and Workflow Constraints
@@ -59,7 +59,7 @@
 - 2026-11-17 PR #324 source under review: MultiDim **read-only** profile/sample audit identifies Event vs Timeline dates split across distinct article blocks; one-block co-occurrence never proves `event_ids` correspondence. Synthetic tests added; no Output Profile, rerun, Mapping, SQL/ES, LLM or launch change. Hosted CI and exact-HEAD Codex review remain pending; no live acceptance.
 - 2026-11-17 accepted #323 source merge: valid mixed Event/no-Event block outputs now have a dedicated aggregate classification. Latest HEAD Hosted Linux E2E, Windows 3.10/3.11, Secret Scan and clean Codex Review PASS; self-hosted Windows queued. No production ES/LLM activity.
 - 2026-11-17 PR #323 pending review: pure read-only MultiDim Profile audit distinguishes all-empty Event outputs from valid mixed Event/no-Event article blocks. Added category, CLI text and offline regression coverage; no runtime Rerun change, no ES/LLM/secret access. Hosted CI, exact-head review and physical acceptance NOT YET VERIFIED at commit time; do not claim deployment or effective pending count.
-- 2026-11-16 GLM MultiDim #319/#320/#321 source merged (code-only): strict task YAML opt-in for Output Profile-valid no-Event results; versioned Mapping/search-consumer contract; HTTPS CA-verified GET-only live Mapping diagnostic. Hosted Linux E2E/Windows 3.10/3.11/secret scans and latest Codex reviews passed for each; self-hosted Windows jobs were queued, not passed. No production ES, LLM or Rerun.
+- #319–321 code-only merged: opt-in no-Event profile, versioned mapping/search contract, verified HTTPS GET mapping diagnostic; Hosted CI/review passed, self-hosted queued; no live ES/LLM/rerun.
 - 2026-11-16 PR #322 in review: new opt-in GET-only nested-candidate ES sampling, exact all-document vs nested-eligible denominators, Output Profile vs date-category aggregates, strict no-event guard comparison. Synthetic offline test suite and Hosted CI job added but final *current-head* CI outcome not yet verified; live `news_test` run **NOT PERFORMED**. Initial Codex P2 detected HTTP 200 partial-shard/timeout acceptance; amended to fail closed with regression tests. Initial Codex P1 requested this memory entry. Never estimate full-index pending counts from sample or assume source fidelity. This PR does not deploy, access ES or restart jobs.
 - 2026-11-15: #316 Quality diagnostic and #315 split-run-root diagnostic merged and Issue #302 remains operator-gated.
 - 2026-11-15: #314 offline stored Profile audit merged; #310/#312 remain Draft despite latest exact-head Hosted gate.
@@ -154,9 +154,10 @@
 - #431 ENV/digest P2 recheck after ping; four regressions.
 - #432 one-shot leaf maintenance, short-life/concurrent tests.
 - memory.md-20261203-central05e1.md (f4d30b7eafb15d555a9df0baa5eb5191b3a01aa2); exact prior text.
-- #430/431 exact gates PASS; #432/433 scan/review PASS, CI pending.
+- #430/431 exact gates PASS.
 - memory.md-20261203-central05e2.md (d1b6482e8ad44c9059914d877c031152cd34ac68); exact prior text.
-- #431 exact CI/scan/review PASS; #432/433 CI pending, scan/review PASS. 05E3A real authorization/IPC measurement fixture submitted, no cache; sample pending.
+- #431/432 exact gates PASS; #433 CI pending; #434 measurement no cache; P2 fixed.
 - memory.md-20261203-central05e3a.md (189991a16c73c5324797d590ec3f762268e28db9); exact prior text.
-
 - #434 P2 fixed: synchronize IPC samples on actual failed flock attempt; fresh gates pending. User raises per-round PR cap to 10; gates unchanged.
+- 05E3 supplementary: bounded JSON recursion normalized, exact revoked retry resync; real PKI tests submitted.
+- memory.md-20261203-registry-hardening.md (4033e7c52fb834f842e91dcc414673a15db48dbc); exact prior text.

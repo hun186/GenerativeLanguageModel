@@ -41,9 +41,12 @@ def _json_bytes(value):
 def _record(path):
     _private_file(path)
     raw = path.read_bytes()
-    data = json.loads(raw.decode("ascii"))
-    if type(data) is not dict or raw != _json_bytes(data):
-        raise PKIUnavailable("invalid canonical record")
+    try:
+        data = json.loads(raw.decode("ascii"))
+        if type(data) is not dict or raw != _json_bytes(data):
+            raise PKIUnavailable("invalid canonical record")
+    except (ValueError, RecursionError):
+        raise PKIUnavailable("invalid canonical record") from None
     return data
 
 
@@ -181,6 +184,9 @@ def manage_operator(directory, operator_id, expected_server_ca_sha256,
             if not hmac.compare_digest(revoke_sha256, result.certificate_sha256):
                 raise PKIUnavailable("revocation target mismatch")
             if result.status == "revoked":
+                # A previous publication may have succeeded before directory
+                # fsync failed. Retry the durability barrier before ACK.
+                _sync_dir(target)
                 return result
             with tempfile.TemporaryDirectory(prefix=".revoke-stage-", dir=root) as tmp:
                 work = Path(tmp)
