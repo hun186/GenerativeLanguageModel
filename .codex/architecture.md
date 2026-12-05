@@ -155,3 +155,4 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05E3 shutdown fixture observes real blocked authorization and closes listener independently.
 
 - 05E4A exact bounded inventory under shared lease; no arbitrary traversal.
+- 05E4B exact inventory -> owner-only atomic no-clobber ZIP.
