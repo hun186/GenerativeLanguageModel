@@ -147,18 +147,14 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 05A manual mTLS; existing daemon unchanged; no RBAC/revocation/hot reload. #395/#396 unmerged.
 - 05B1/2 Linux/OpenSSL; reject missing key/CA or invalid root, no hot reload; post-rename fsync failure ambiguous. Backup/rotation pending.
 - known_issues.md-20261203-central05c1.md (8c8b0d775de9d30d90362249ba01018860e1c80d); prior indexes retained.
-- 05C1 separate client-only CA; no enrollment/revocation/managed listener yet. Invalid roots refused, whole-store loss requires backup. Physical UAT pending.
-- 05C2/3A trusted admin/same UID/clock, OpenSSL 3, no rollback defense; revocation not TLS enforcement, renewal/physical UAT pending.
+- 05C1 client-only CA, reject invalid roots, whole-store loss needs backup; physical UAT pending.
+- 05C2/3A trusted admin/same UID/clock, OpenSSL 3, no rollback defense; physical UAT pending.
 - known_issues.md-20261203-central05c3a.md (812de661d89cd86bbadd039528e14297f9a16caa); exact prior text.
-
-- 05C3B max16 generations, no privileged rollback defense/live peer gate; post-rename ambiguity; physical UAT pending.
-
-- 05C3C per-GET full OpenSSL chain/lease cost and admission-time race; manual TLS unchanged; no daemon, physical UAT or security approval.
-
-- 05D1 explicit service only; long authorization shutdown, latency, independent security and physical UAT pending.
-
+- 05C3B max16 generations, privileged rollback/post-rename ambiguity; physical UAT pending.
+- 05C3C per-GET full chain/lease cost, admission race; manual TLS unchanged; physical/security pending.
+- 05D1 long authorization shutdown/latency/physical/security pending.
 - 05D2 startup config digest not live health; separate IPC exchanges can race restart; no rollout, physical UAT/security pending.
-
 - 05E1 only valid leaf auto-renewal; expired/missing/corrupt explicit recovery; timer/reload/physical acceptance pending.
-
 - 05E2 periodic detection, in-flight admissions retained; bounded joins not proof of stopped OpenSSL, no ENV timer policy, physical/security pending.
+- 05E3A samples not production SLO/physical evidence; 16-generation/shutdown stress and security pending.
+- known_issues.md-20261203-central05e3a.md (557330bb5bad415c87fbf75fdc0f419ec6812b1d); exact prior text.

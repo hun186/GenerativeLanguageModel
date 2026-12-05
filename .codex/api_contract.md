@@ -193,3 +193,5 @@ Accepted through #239; historical chronology is archived.
 - 05E1 --maintain-days 1–90 + expected CA pin, status unchanged/renewed, leaf pin/expiry, listener_reloaded=false; docs/usage/web_monitor_central_server_maintenance.md.
 
 - 05E2 service --maintenance-days 1–90/--maintenance-interval 1–86400s; default off; docs/usage/web_monitor_central_tls_maintenance.md.
+
+- 05E3A numeric fixture sample CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE; docs/usage/web_monitor_central_registry_benchmark.md; no API change.

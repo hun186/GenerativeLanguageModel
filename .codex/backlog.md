@@ -192,3 +192,5 @@
 - [ ] 05E1 fresh gates; 05E2 safe TLS context reload/lifecycle, then resource/backup/physical/security.
 
 - [ ] 05E2 fresh gates; 05E3 latency/shutdown stress; 05E4 backup; 05E5 independent security/physical rollout.
+
+- [ ] 05E3A fresh gates/sample; 05E3B evidence-driven optimization/shutdown stress; 05E4 backup; 05E5 security/physical.
