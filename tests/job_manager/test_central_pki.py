@@ -1657,3 +1657,90 @@ def test_pki_backup_export_failed_publication(enrollment_store, tmp_path, monkey
             backup.export_backup(*args, destination, confirm_private_backup=True)
     assert not destination.exists()
     assert not list(private.iterdir())
+
+
+def test_pki_backup_verify_restores_revoked_history_only_in_private_stage(enrollment_store, tmp_path):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    from czjLLM.job_manager import central_pki_backup as backup
+    from czjLLM.job_manager import central_pki_backup_verify as verify
+    root, server, ca, work = enrollment_store
+    op = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                                server.ca_sha256, ca.ca_sha256)
+    op = renew.renew_operator(root, "operator-1", _new_operator_csr(work, "verify-next"),
+                              server.ca_sha256, ca.ca_sha256, op.certificate_sha256)
+    manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256,
+                           revoke_sha256=op.certificate_sha256)
+    private = tmp_path/"offline"
+    private.mkdir(mode=0o700)
+    workspace = tmp_path/"verify"
+    workspace.mkdir(mode=0o700)
+    archive = private/"backup.zip"
+    result = backup.export_backup(root, "127.0.0.1", server.ca_sha256, ca.ca_sha256,
+                                  archive, confirm_private_backup=True)
+    args = (archive, workspace, "127.0.0.1", server.ca_sha256, ca.ca_sha256, result.archive_sha256)
+    original = archive.read_bytes()
+    assert verify.verify_backup(*args, confirm_private_workspace=True) == result.inventory
+    assert not list(workspace.iterdir())
+    assert archive.read_bytes() == original
+    assert manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256).status == "revoked"
+    with pytest.raises(pki.PKIUnavailable):
+        verify.verify_backup(*args[:-1], "0"*64, confirm_private_workspace=True)
+    with pytest.raises(pki.PKIUnavailable):
+        verify.verify_backup(archive, root, *args[2:], confirm_private_workspace=True)
+    assert not list(workspace.iterdir())
+
+
+@pytest.mark.parametrize("name", ["../escape", "/absolute", "operators-v1/../registration.json",
+                                "identity-v1/unknown", "operators-v1/bad/other/certificate.pem"])
+def test_pki_backup_verify_rejects_unsafe_entry(enrollment_store, tmp_path, name):
+    import zipfile
+    from czjLLM.job_manager import central_pki_backup_verify as verify
+    root, server, ca, _ = enrollment_store
+    private = tmp_path/"offline"
+    private.mkdir(mode=0o700)
+    workspace = tmp_path/"verify"
+    workspace.mkdir(mode=0o700)
+    archive = private/"bad.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        info = zipfile.ZipInfo(name)
+        info.create_system = 3
+        info.external_attr = 0o100600 << 16
+        z.writestr(info, b"fixture")
+    archive.chmod(0o600)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    with pytest.raises(pki.PKIUnavailable):
+        verify.verify_backup(archive, workspace, "127.0.0.1", server.ca_sha256,
+                             ca.ca_sha256, digest, confirm_private_workspace=True)
+    assert not list(workspace.iterdir())
+    assert not (tmp_path/"escape").exists()
+
+
+def test_backup_directory_preflight_rejects_zip64_locator_and_count_override():
+    import io
+    import struct
+    import zipfile
+    from czjLLM.job_manager import central_pki_backup_verify as verify
+    fp = io.BytesIO()
+    with zipfile.ZipFile(fp, "w") as archive:
+        for name in ("identity-v1/ca.pem", "identity-v1/server.pem"):
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o100600 << 16
+            archive.writestr(info, b"fixture")
+    raw = fp.getvalue()
+    assert verify._archive_count(io.BytesIO(raw), len(raw)) == 2
+    wrong = bytearray(raw)
+    # Classic EOCD says one record but actually contains two.
+    struct.pack_into("<HH", wrong, len(wrong)-14, 1, 1)
+    with pytest.raises(pki.PKIUnavailable):
+        verify._archive_count(io.BytesIO(wrong), len(wrong))
+    # A ZIP64 locator immediately before EOCD must be rejected independently
+    # of otherwise plausible classic bounds.
+    fields = list(verify.EOCD.unpack(raw[-verify.EOCD.size:]))
+    fields[5] += 20
+    locator = struct.pack("<4sLQL", b"PK\x06\x07", 0, 0, 1)
+    forged = raw[:-verify.EOCD.size] + locator + verify.EOCD.pack(*fields)
+    with pytest.raises(pki.PKIUnavailable):
+        verify._archive_count(io.BytesIO(forged), len(forged))

@@ -165,3 +165,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 
 - Preflight not backup/restore proof; complete existing store required; no rollback defense.
 - Plaintext backup needs encrypted offline custody; post-link ambiguity.
+- 05E4C staging cleanup not secure erasure; old snapshots may roll back.
