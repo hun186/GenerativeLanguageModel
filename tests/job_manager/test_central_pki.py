@@ -1887,3 +1887,75 @@ def test_registry_metadata_combined_query_preserves_verified_fields(enrollment_s
             manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256)
     assert manage.manage_operator(root, "operator-1", server.ca_sha256, ca.ca_sha256,
                                   revoke_sha256=operator.certificate_sha256).status == "revoked"
+
+
+def test_registry_maintenance_environment_policy_and_digest(enrollment_store):
+    from czjLLM.job_manager.central_managed_config import (
+        maintenance_from_environment, registry_config_digest, registry_from_environment,
+    )
+    root, server, ca, _ = enrollment_store
+    env = {"GLM_WEB_REMOTE": "mtls", "GLM_WEB_HOST": "127.0.0.1",
+           "GLM_CENTRAL_OPERATOR_PKI_DIR": str(root),
+           "GLM_CENTRAL_SERVER_CA_SHA256": server.ca_sha256,
+           "GLM_CENTRAL_CLIENT_CA_SHA256": ca.ca_sha256}
+    gate, port = registry_from_environment(env)
+    assert maintenance_from_environment(env, registry_configured=True) == (None, 3600)
+    for updates, expected in (
+        ({"GLM_CENTRAL_MAINTENANCE_DAYS": "30"}, (30, 3600)),
+        ({"GLM_CENTRAL_MAINTENANCE_DAYS": "1", "GLM_CENTRAL_MAINTENANCE_INTERVAL": "86400"}, (1, 86400)),
+    ):
+        assert maintenance_from_environment(dict(env, **updates), registry_configured=True) == expected
+    for updates in (
+        {"GLM_CENTRAL_MAINTENANCE_INTERVAL": "60"},
+        {"GLM_CENTRAL_MAINTENANCE_DAYS": ""},
+        {"GLM_CENTRAL_MAINTENANCE_DAYS": "0"},
+        {"GLM_CENTRAL_MAINTENANCE_DAYS": "91"},
+        {"GLM_CENTRAL_MAINTENANCE_DAYS": "30", "GLM_CENTRAL_MAINTENANCE_INTERVAL": "86401"},
+    ):
+        with pytest.raises(ValueError):
+            maintenance_from_environment(dict(env, **updates), registry_configured=True)
+    with pytest.raises(ValueError):
+        maintenance_from_environment({"GLM_CENTRAL_MAINTENANCE_DAYS": "30"}, registry_configured=False)
+    values = [registry_config_digest(gate, port, maintenance_days=days,
+                                     maintenance_interval=interval)
+              for days, interval in ((None, 3600), (30, 3600), (30, 60), (15, 60))]
+    assert len(set(values)) == 4
+    previous = [1, str(Path(gate.directory)), gate.host, port, gate.server_pin, gate.client_pin]
+    old = hashlib.sha256(json.dumps(previous, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    assert old not in values
+
+
+def test_registry_maintenance_autostart_and_exact_policy_reuse(enrollment_store):
+    import tempfile
+    import time
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_service_client import ensure_service, publish_reconnecting
+    from czjLLM.job_manager.central_managed_config import registry_config_digest
+    from czjLLM.job_manager import central_service as service
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    root, server, ca, work = enrollment_store
+    enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                           server.ca_sha256, ca.ca_sha256)
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    with tempfile.TemporaryDirectory(prefix="glm-maint-policy-") as private:
+        runtime = Path(private)/"run"
+        try:
+            options = dict(dashboard_port=0, operator_registry=gate, maintenance_days=30,
+                           maintenance_interval=60)
+            assert ensure_service(runtime, idle_timeout=8, startup_timeout=10, **options)
+            assert service.query_registry_config(runtime) == registry_config_digest(
+                gate, 0, maintenance_days=30, maintenance_interval=60)
+            assert ensure_service(runtime, **options)
+            assert not ensure_service(runtime, **dict(options, maintenance_days=15))
+            assert not ensure_service(runtime, **dict(options, maintenance_interval=120))
+            assert not ensure_service(runtime, dashboard_port=0, operator_registry=gate)
+            assert publish_reconnecting(runtime, "a"*32, "b"*32, RunObservation(1, 8, 4, 2),
+                                        **dict(options, maintenance_days=15)) is None
+            assert not service.query_service_snapshot(runtime)["runs"]
+            assert service.query_dashboard_link(runtime).startswith("https://")
+        finally:
+            deadline = time.monotonic()+25
+            while service.probe_service(runtime) and time.monotonic()<deadline:
+                time.sleep(0.1)
+            assert not service.probe_service(runtime)

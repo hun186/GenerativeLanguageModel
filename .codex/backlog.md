@@ -152,14 +152,13 @@
 - [ ] 05D1 fresh CI/code/security; 05D2 ENV/autostart and existing-daemon matching; 05E performance/security/rollout.
 - [ ] 05D2 CI/code/security; 05E latency/shutdown/renewal/backup/physical acceptance.
 - [ ] 05E1 fresh gates; 05E2 safe TLS context reload/lifecycle, then resource/backup/physical/security.
-- [ ] 05E2 fresh gates; 05E3 latency/shutdown stress; 05E4 backup; 05E5 independent security/physical rollout.
-- [ ] 05E3A fresh gates/sample; 05E3B evidence-driven optimization/shutdown stress; 05E4 backup; 05E5 security/physical.
+- [ ] 05E security/physical; maintenance lifecycle, 16-gen stress and backup/recovery.
 - [ ] Registry hardening fresh gates; 05E3B shutdown/measurement; 05E4 backup.
 - backlog.md-20261203-registry-hardening.md (f2fbd421d6001a2a50f2853a36234987dc2f801b); exact prior text.
-- [ ] 05E3 shutdown fixture gates; cancellation design pending.
-- [ ] 05E4A fresh gates; 05E4B private backup export/restore verification.
-- [ ] 05E4B fresh gates; isolated restore verification.
+- [ ] #437–439 backup/verify CI PASS; independent security and offline recovery policy pending.
 - [ ] 05E4C gates; offline recovery policy/security/physical acceptance.
 - [ ] #441/442 security, #442 code review quota; maintenance lifecycle/ENV pending.
 - [ ] 05E3B fresh call-count/latency evidence; review quota/security and physical acceptance.
 - backlog.md-20261203-measured-baseline.md (962d52149960ee5036f51c38e190c09189fe8ecb); exact prior text.
+- [ ] #444 fresh gates; controlled upgrade/physical UAT.
+- backlog.md-20261203-maint-policy.md (2c6add44a1df9e64a612c00c459af8fa1d20dbc4); exact prior text.

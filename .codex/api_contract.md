@@ -187,14 +187,14 @@ Accepted through #239; historical chronology is archived.
 - api_contract.md-20261203-central05c3c.md (e0e2301230f5ee5a45e726cd4772b72f74bf64e5); exact pre-change text.
 - 05D1 explicit service CLI/private HTTPS discovery: docs/usage/web_monitor_central_managed_https.md; failure exit3; 05D2 ENV/mode matching separate.
 - api_contract.md-20261203-central05d1.md (56a7ba48d10157ea7de31aecbd00a168ac019a9f); exact pre-change text.
-- 05D2 ENV and registry-config-v1: docs/usage/web_monitor_central_managed_config.md; exact 64hex digest or unavailable.
-- 05E1/E2 --maintain-days/--maintenance-days 1–90 + expected CA pin; one-shot unchanged/renewed + leaf pin/expiry, listener_reloaded=false; service --maintenance-interval 1–86400s, default off; docs/usage/web_monitor_central_{server_maintenance,tls_maintenance}.md.
-- 05E3 samples CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE / CENTRAL_REGISTRY_SHUTDOWN_SAMPLE; selected hosted -s; no API change.
+- 05D2 ENV registry-config-v2 includes timer policy; 64hex or unavailable; docs/usage/web_monitor_central_managed_config.md.
+- 05E1/E2 --maintain-days/--maintenance-days 1–90, --maintenance-interval 1–86400s; default off; GLM_CENTRAL_MAINTENANCE_DAYS/INTERVAL; one-shot unchanged/renewed, leaf pin/expiry, listener_reloaded=false.
+- 05E3 samples CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE / CENTRAL_REGISTRY_SHUTDOWN_SAMPLE; internal cancel_event for read-only gate/lease/crypto; no external API change.
 - Registry corrupt JSON -> unavailable/403; revoke retry requires fsync; docs/usage/web_monitor_central_registry_record_hardening.md.
 - api_contract.md-20261203-registry-hardening.md (6e4384d586ccc299576a11397518cd5576bf853a); exact prior text.
 - 05E4A/B central_pki_backup: preflight or explicit private export + SHA256, no restore; docs/usage/web_monitor_central_backup_{preflight,export}.md.
 - api_contract.md-20261203-central05e4b.md (35821860722dbee989a2b63d3e22ffad403f524d); exact prior text.
 - 05E4C central_pki_backup_verify: triple pins, exit0 verified/3 unavailable; no live restore.
 - api_contract.md-20261203-central05e4c.md (07f511a1d0164cbb97f9635297ad7d890f4a4959); exact prior text.
-- 05E3D/E internal cancel_event for status/gate/lease/read-only crypto; no external protocol change.
 - api_contract.md-20261203-measured-baseline.md (038449e5efd37c7b6b725f89ca84d9970df00543); exact prior text.
+- api_contract.md-20261203-maint-policy.md (28fbaf4f9f8ffb22b793eff3f0efa8e7918eab4a); exact prior text.

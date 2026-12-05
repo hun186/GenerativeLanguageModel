@@ -14,7 +14,7 @@ import time
 
 from czjLLM.job_manager.central_registration_ipc import encode_registration
 from czjLLM.job_manager.central_service import _path, probe_service, publish_service, query_registry_config
-from czjLLM.job_manager.central_managed_config import registry_config_digest
+from czjLLM.job_manager.central_managed_config import registry_config_digest, validate_maintenance_policy
 from czjLLM.job_manager.central_pki import PKIUnavailable
 from czjLLM.job_manager.central_singleton import SingletonUnavailable
 
@@ -25,7 +25,8 @@ def _valid_timeout(value, minimum, maximum):
 
 
 def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
-                   dashboard_port=None, operator_registry=None):
+                   dashboard_port=None, operator_registry=None,
+                   maintenance_days=None, maintenance_interval=3600):
     """Reuse authenticated readiness or launch the real singleton service.
 
     No shell, inherited descriptors, or foreground process group. Contending
@@ -39,8 +40,12 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
             or not _valid_timeout(startup_timeout, 0.1, 10)):
         return False
     try:
+        validate_maintenance_policy(maintenance_days, maintenance_interval)
+        if maintenance_days is not None and operator_registry is None:
+            return False
         directory = _path(runtime_dir).parent
-        expected = (registry_config_digest(operator_registry, dashboard_port)
+        expected = (registry_config_digest(operator_registry, dashboard_port,
+                    maintenance_days=maintenance_days, maintenance_interval=maintenance_interval)
                     if operator_registry is not None else None)
         def ready():
             if expected is None:
@@ -63,6 +68,9 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
                          "--operator-host", operator_registry.host,
                          "--expected-server-ca-sha256", operator_registry.server_pin,
                          "--expected-client-ca-sha256", operator_registry.client_pin))
+            if maintenance_days is not None:
+                args.extend(("--maintenance-days", str(maintenance_days),
+                             "--maintenance-interval", str(maintenance_interval)))
         child = subprocess.Popen(
             args,
             cwd=str(Path(__file__).resolve().parents[2]),
@@ -82,7 +90,8 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
 
 def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
                          idle_timeout=7200, startup_timeout=5, dashboard_port=None,
-                         operator_registry=None):
+                         operator_registry=None, maintenance_days=None,
+                         maintenance_interval=3600):
     """Return fixed service status or None; never infer a successful ACK.
 
     The caller owns stable run identity, generation and monotonic sequence.
@@ -97,9 +106,17 @@ def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
     if (not _valid_timeout(idle_timeout, 0, 86400)
             or not _valid_timeout(startup_timeout, 0.1, 10)):
         return None
+    try:
+        validate_maintenance_policy(maintenance_days, maintenance_interval)
+    except ValueError:
+        return None
+    if maintenance_days is not None and operator_registry is None:
+        return None
+    policy = ({"maintenance_days": maintenance_days, "maintenance_interval": maintenance_interval}
+              if maintenance_days is not None else {})
     if operator_registry is not None and not ensure_service(
             runtime_dir, idle_timeout=idle_timeout, startup_timeout=startup_timeout,
-            dashboard_port=dashboard_port, operator_registry=operator_registry):
+            dashboard_port=dashboard_port, operator_registry=operator_registry, **policy):
         return None
     status = publish_service(runtime_dir, run_id, generation, observation)
     if status == "not_registered":
@@ -109,7 +126,7 @@ def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
         return status
     if not ensure_service(runtime_dir, idle_timeout=idle_timeout,
                           startup_timeout=startup_timeout, dashboard_port=dashboard_port,
-                          operator_registry=operator_registry):
+                          operator_registry=operator_registry, **policy):
         return None
     return publish_service(runtime_dir, run_id, generation, observation,
                            register=True)
