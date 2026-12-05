@@ -114,7 +114,7 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - Producer-owned Meter locator travels via bounded trusted IPC to the separate local Web subprocess. One background reader uses the desktop strict Meter reader and current-page projection; generation change invalidates the prior result, per-run HMAC aliases replace row identities. HTTP reads cached snapshots; browser disconnect cannot stop GLM. No raw paths/labels, model/IP or sink confirmation; no remote binding.
 - WEB-04B: DocumentMonitor reads trusted audit locator via IPC and joins current-page running rows to validated dispatch sidecars in its background refresh. Per-run HMAC row/endpoint aliases; no raw model/IP/call ID/path; HTTP renders cached clock text without extrapolating terminal stream state.
 - WEB-05A: audit_distribution.py shared numeric aggregation; desktop permissive legacy reader retained, Web background DocumentMonitor publishes separate bounded Audit snapshot from trusted IPC locator. Strict reader validates CSV width/outcomes; only allowlisted numeric metrics, no raw identities. Audit can be observed without a document Meter.
-- WEB-05B2: shared Audit distributions validate completed SSE timing source and tuple consistency, track observed/unreported/invalid/no-text separately; desktop summary and Web numeric table use same percentile logic. Historical rows remain compatible; no provider native phase inference.
+- WEB-05B2 shared strict completed SSE timing tuples, observed/unreported/invalid/no-text, desktop/Web same percentiles; historical compatible, no provider native phase inference.
 - WEB-05C1: shared AuditAccumulator; incremental reader retains numeric samples and hashed template groups, consumes complete CSV records, verifies file generation/checkpoint and suppresses incomplete results. Background reader caches complete snapshots. Desktop full snapshot behavior retained.
 - WEB-05D1 HMAC model/endpoint aliases per generation, context/source, max32 groups, unidentified/omitted; Central per-run/listener isolation.
 - CENTRAL-01: pure in-memory locked RunRegistry; full per-run snapshots keyed by run ID and generation, monotonic sequence/counters, explicit terminal state, lost-contact hold. On-demand independent daemon planned; no IPC or runtime integration yet.
@@ -134,13 +134,15 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - WEB-04C1 legacy visible-running partition, same scan; IP != exact endpoint URL; central activity unchanged.
 - 04E1 bounded read-only IPC evidence; no control.
 - 05A standalone mTLS+bearer, bounded handshake, read-only IPC; remote request suppresses managed HTTP.
-- 05B1/2 private persistent PKI/lease, atomic initial CA+leaf, pinned leaf replacement; no listener reload.
+- 05B1/2 private persistent PKI/lease, atomic identity and pinned leaf replacement; no listener reload.
 - architecture.md-20261203-central05c1.md (52a2b7cc9ea54a04df09ba96c5eb834e65531f33); prior indexes retained.
 - 05C1 independent clientAuth root, pinned distinct server CA; private lease, atomic publish/reuse validation.
 - 05C2 local admin CSR signing, atomic per-ID record under same lease.
 - Archive: .codex/archive/architecture.md-20261203-central05c2.md.
 - 05C3A/B shared lease: verified status/revocation, atomic append, full 16-generation chain verify, latest only.
-- 05C3C/D1 standalone/managed Registry TLS, peer DER + latest chain per GET, bearer retained; live local IPC, disjoint roots; explicit failure no fallback.
+- 05C3C/D1 Registry TLS standalone/managed; peer DER+latest chain per GET, bearer, local IPC separate, disjoint roots, no fallback.
 - architecture.md-20261203-central05d1.md (f5c0cf9f08ad3cda060d08da00fe979c2a59c396); exact pre-change text.
-- 05D2 reporter propagates explicit registry config; same-UID digest match, no reconfigure/kill or downgrade.
+- 05D2 explicit config digest IPC, no kill/reconfigure/downgrade.
 - architecture.md-20261203-central05d2.md (5870facc830a1e5f5768dbe100945e17cfc83e94); exact prior text.
+- 05E1 one lease for verified leaf threshold + pinned atomic renewal; no listener reload/timer.
+- architecture.md-20261203-central05e1.md (fb6bc78d098b48a6ae4c78efefb51f2bfc7e6cbe); exact prior text.

@@ -189,3 +189,5 @@ Accepted through #239; historical chronology is archived.
 - api_contract.md-20261203-central05d1.md (56a7ba48d10157ea7de31aecbd00a168ac019a9f); exact pre-change text.
 
 - 05D2 ENV and registry-config-v1: docs/usage/web_monitor_central_managed_config.md; exact 64hex digest or unavailable.
+
+- 05E1 --maintain-days 1–90 + expected CA pin, status unchanged/renewed, leaf pin/expiry, listener_reloaded=false; docs/usage/web_monitor_central_server_maintenance.md.

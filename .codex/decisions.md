@@ -184,3 +184,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 05D1 explicit service config; retain legacy loopback, separate roots, no fallback.
 
 - 05D2 explicit complete ENV only, exact config identity, preserve legacy and never replace mismatched daemon.
+
+- 05E1 threshold default30 recommended, max90; one-shot explicit, preserve keys/CA; no automatic recovery or root rotation.

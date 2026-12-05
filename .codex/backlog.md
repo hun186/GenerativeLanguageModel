@@ -188,3 +188,5 @@
 - [ ] 05D1 fresh CI/code/security; 05D2 ENV/autostart and existing-daemon matching; 05E performance/security/rollout.
 
 - [ ] 05D2 CI/code/security; 05E latency/shutdown/renewal/backup/physical acceptance.
+
+- [ ] 05E1 fresh gates; 05E2 safe TLS context reload/lifecycle, then resource/backup/physical/security.
