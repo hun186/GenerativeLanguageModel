@@ -2437,3 +2437,96 @@ def test_backup_cli_returns_paired_receipts(enrollment_store, tmp_path, capsys):
     assert report["operator_state_sha256"] == state.capture_operator_state(root,"127.0.0.1",*pins).sha256
     assert report["freshness_proven"] is report["restore_verified"] is False
     assert "operator-1" not in json.dumps(report)
+
+
+def test_offline_recovery_new_store_no_clobber_and_stale_pin(enrollment_store,tmp_path):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    from czjLLM.job_manager import central_pki_backup as backup
+    from czjLLM.job_manager import central_pki_recovery_state as state
+    from czjLLM.job_manager import central_pki_offline_recovery as recover
+    root, server, ca, work = enrollment_store
+    pins = (server.ca_sha256,ca.ca_sha256)
+    args = (root,"127.0.0.1",*pins)
+    old = enroll.enroll_operator(root,"operator-1",(work/"device.csr").read_bytes(),*pins)
+    current = renew.renew_operator(root,"operator-1",_new_operator_csr(work,"recovery-current"),
+                                    *pins,old.certificate_sha256)
+    private = tmp_path/"recovery-private"
+    private.mkdir(mode=0o700)
+    offline = tmp_path/"recovery-archives"
+    offline.mkdir(mode=0o700)
+    old_archive = offline/"old.zip"
+    before = backup.export_backup(*args,old_archive,confirm_private_backup=True)
+    manage.manage_operator(root,"operator-1",*pins,revoke_sha256=current.certificate_sha256)
+    latest_archive = offline/"latest.zip"
+    latest = backup.export_backup(*args,latest_archive,confirm_private_backup=True)
+    expected = state.capture_operator_state(*args)
+    target = private/"new-store"
+    raw = latest_archive.read_bytes()
+    original = {p.relative_to(root).as_posix():p.read_bytes()
+                for p in root.rglob("*") if p.is_file()}
+    with pytest.raises(pki.PKIUnavailable):
+        recover.recover_new_store(old_archive,target,args[1],*pins,before.archive_sha256,
+                    expected.sha256,confirm_offline_recovery=True)
+    assert not list(private.iterdir())
+    with pytest.raises(pki.PKIUnavailable):
+        recover.recover_new_store(latest_archive,target,args[1],*pins,latest.archive_sha256,expected.sha256)
+    assert not target.exists()
+    assert recover.recover_new_store(latest_archive,target,args[1],*pins,latest.archive_sha256,
+                    expected.sha256,confirm_offline_recovery=True) == expected
+    assert state.capture_operator_state(target,args[1],*pins) == expected
+    assert manage.manage_operator(target,"operator-1",*pins).status == "revoked"
+    assert {p.relative_to(target).as_posix():p.read_bytes()
+            for p in target.rglob("*") if p.is_file()} == original
+    assert list(private.iterdir()) == [target]
+    assert latest_archive.read_bytes() == raw
+    for dest in (target,root,root/"new-store"):
+        with pytest.raises(pki.PKIUnavailable):
+            recover.recover_new_store(latest_archive,dest,args[1],*pins,latest.archive_sha256,
+                        expected.sha256,confirm_offline_recovery=True)
+    assert {p.relative_to(root).as_posix():p.read_bytes()
+            for p in root.rglob("*") if p.is_file()} == original
+
+
+def test_offline_recovery_atomic_race_and_post_publication_failure(enrollment_store,tmp_path,monkeypatch):
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_pki_backup as backup
+    from czjLLM.job_manager import central_pki_recovery_state as state
+    from czjLLM.job_manager import central_pki_offline_recovery as recover
+    root,server,ca,work = enrollment_store
+    pins = (server.ca_sha256,ca.ca_sha256)
+    enroll.enroll_operator(root,"operator-1",(work/"device.csr").read_bytes(),*pins)
+    offline = tmp_path/"recovery-offline"
+    offline.mkdir(mode=0o700)
+    private = tmp_path/"recovery-targets"
+    private.mkdir(mode=0o700)
+    archive = offline/"backup.zip"
+    exported = backup.export_backup(root,"127.0.0.1",*pins,archive,confirm_private_backup=True)
+    target = private/"raced"
+    original = recover._publish_noreplace
+    def race(source,destination):
+        destination.mkdir(mode=0o700)
+        original(source,destination)
+    with monkeypatch.context() as patch:
+        patch.setattr(recover,"_publish_noreplace",race)
+        with pytest.raises(pki.PKIUnavailable):
+            recover.recover_new_store(archive,target,"127.0.0.1",*pins,exported.archive_sha256,
+                        exported.operator_state_sha256,confirm_offline_recovery=True)
+    assert target.is_dir() and not list(target.iterdir())
+    assert list(private.iterdir()) == [target]
+    target.rmdir()
+    target = private/"durability-uncertain"
+    original_sync = recover._sync_dir
+    def fail_parent(path):
+        if path == private:
+            raise OSError("fixture post-publication failure")
+        original_sync(path)
+    with monkeypatch.context() as patch:
+        patch.setattr(recover,"_sync_dir",fail_parent)
+        with pytest.raises(pki.PKIUnavailable):
+            recover.recover_new_store(archive,target,"127.0.0.1",*pins,exported.archive_sha256,
+                        exported.operator_state_sha256,confirm_offline_recovery=True)
+    assert target.is_dir()
+    assert state.capture_operator_state(target,"127.0.0.1",*pins).sha256 == exported.operator_state_sha256
+    assert list(private.iterdir()) == [target]
