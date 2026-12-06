@@ -615,3 +615,102 @@ def test_central_history_offline_append_existing_only(tmp_path, monkeypatch):
     assert access.append_offline_history(root,batch((4,"completed"))) is None
     assert path.read_bytes()==before
     assert list(root.iterdir())==[path]
+
+
+def test_central_history_bounded_writer_drain_and_uncertainty(tmp_path, monkeypatch):
+    import fcntl
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager import central_history_writer as worker
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history
+
+    root=tmp_path/"private writer"
+    root.mkdir(mode=0o700)
+    path=root/access.HISTORY_FILENAME
+    with closing(sqlite3.connect(path)) as db:
+        assert initialize_disposable_history(db)=="initialized"
+    path.chmod(0o600)
+
+    def batch(n):
+        reg=RunRegistry(clock=lambda:0.)
+        assert reg.publish(format(n,"032x"),"f"*32,
+            RunObservation(1,1,1,1,"completed"),register=True)=="accepted"
+        return project_terminal_history(encode_snapshot(reg))
+
+    entered=threading.Event()
+    release=threading.Event()
+    real_append=access.append_offline_history
+
+    def delayed(directory, packet):
+        entered.set()
+        if not release.wait(5):
+            return None
+        return real_append(directory,packet)
+
+    def admit(writer, packet):
+        # The public API may refuse brief condition-lock contention. Retry
+        # only the definite no-admission busy status, never uncertain writes.
+        deadline=time.monotonic()+2
+        while True:
+            status=writer.submit(packet)
+            if status!="busy" or time.monotonic()>=deadline:
+                return status
+            time.sleep(0.001)
+
+    def account(snapshot):
+        assert snapshot["submitted"]==snapshot["queued"]+snapshot["in_flight"]+sum(snapshot["results"].values())
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker,"append_offline_history",delayed)
+        writer=worker.DisposableHistoryWriter(root,capacity=2)
+        try:
+            assert writer.submit(b"{}")=="invalid_request"
+            assert admit(writer,batch(1))=="queued"
+            assert entered.wait(2)
+            assert access.read_offline_history_page(root)["records"]==[]
+            assert admit(writer,batch(2))=="queued"
+            assert admit(writer,batch(3))=="queue_full"
+            pending=writer.snapshot()
+            assert pending["queued"]==pending["in_flight"]==1
+            assert pending["results"]["accepted"]==0
+            account(pending)
+            assert writer.close(timeout=0) is False
+            assert admit(writer,batch(3))=="closed"
+        finally:
+            release.set()
+            assert writer.close(timeout=5)
+        final=writer.snapshot()
+        account(final)
+        assert final["results"]["accepted"]==2
+        assert final["queued"]==final["in_flight"]==0
+    assert len(access.read_offline_history_page(root)["records"])==2
+
+    # A real cooperating lock conflict produces an uncertain storage result;
+    # a queued second batch is discarded visibly, never auto-retried.
+    entered.clear()
+    release.clear()
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        with monkeypatch.context() as patch:
+            patch.setattr(worker,"append_offline_history",delayed)
+            writer=worker.DisposableHistoryWriter(root,capacity=2)
+            try:
+                assert admit(writer,batch(3))=="queued"
+                assert entered.wait(2)
+                assert admit(writer,batch(4))=="queued"
+            finally:
+                release.set()
+                assert writer.close(timeout=5)
+            final=writer.snapshot()
+            account(final)
+            assert final["halted"] is True
+            assert final["results"]["uncertain"]==1
+            assert final["results"]["discarded"]==1
+            assert final["results"]["accepted"]==0
+            assert admit(writer,batch(5))=="closed"
+    finally:
+        os.close(fd)
+    assert len(access.read_offline_history_page(root)["records"])==2
