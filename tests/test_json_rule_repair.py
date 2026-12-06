@@ -433,7 +433,8 @@ def test_worker_rule_refusal_passes_unchanged_raw_to_llm(monkeypatch, reason, po
     raw = ' \n{"a":1,}\n '
     assert worker.handle_json_output(raw, finish_reason=reason) == ([], '{"fallback":true}')
     assert calls == [raw] and not splits
-    assert "repair_method" not in events[-1][3]
+    assert events[-1][:3] == ("slice_json_repair", "JSON_REPAIR_SUCCEEDED", "recovered")
+    assert events[-1][3]["repair_method"] == "LLM_BASED"
 
 
 def test_worker_rule_cannot_override_length_or_valid_json(monkeypatch):
@@ -814,10 +815,12 @@ def test_source_quote_worker_uses_actual_api_receipt_or_exact_fallback(monkeypat
         # Receipt consumed: a second output cannot use the earlier call.
         worker.handle_json_output(raw, finish_reason="stop")
         assert calls == [raw]
+        assert events[-1][3]["repair_method"] == "LLM_BASED"
     elif case == "length":
         assert result == ([], "") and not calls and len(splits) == 1
     else:
         assert result == ([], '{"fallback":true}') and calls == [raw] and not splits
+        assert events[-1][3]["repair_method"] == "LLM_BASED"
     assert worker._source_rule_dispatch_state is None
     assert worker._prepare_source_rule_dispatch() == {}
 
@@ -831,3 +834,29 @@ def test_source_policy_with_generic_enabled_can_use_generic_rule_without_source_
     result = worker.handle_json_output(raw, finish_reason="stop")
     assert result == ([], raw.replace(",}", "}")) and not calls and not splits
     assert events[-1][3]["repair_method"] == "RULE_BASED"
+
+
+@pytest.mark.parametrize("rule", [False, True])
+def test_repair_method_analysis_failure_keeps_success_unmarked(monkeypatch, rule):
+    worker, calls, events, splits = _real_rule_worker(
+        monkeypatch, policy=JsonRepairPolicy(generic=True) if rule else None,
+        validator=lambda candidate: True,
+    )
+    def unavailable(*args):
+        raise ValueError("private diagnostic")
+    from czjLLM.prompt_pipeline import pipeline_controller as pc
+    monkeypatch.setattr(pc, "analyze_json_repair", unavailable)
+    raw = '{"a":1,}'
+    expected = '{"a":1}' if rule else '{"fallback":true}'
+    assert worker.handle_json_output(raw, finish_reason="stop") == ([], expected)
+    assert calls == ([] if rule else [raw]) and not splits
+    assert events[-1] == ("slice_json_repair", "JSON_REPAIR_SUCCEEDED", "recovered", None)
+
+
+def test_llm_repair_method_not_emitted_for_failed_repair(monkeypatch):
+    from czjLLM.prompt_pipeline import pipeline_controller as pc
+    worker, calls, events, splits = _real_rule_worker(monkeypatch)
+    monkeypatch.setattr(pc, "json_format_caller", lambda **kwargs: '{"invalid":}')
+    assert worker.handle_json_output('{"a":1,}', finish_reason="stop") == ([], "")
+    assert events[-1] == ("slice_json_repair", "JSON_REPAIR_FAILED", "not_recovered", None)
+    assert len(splits) == 1
