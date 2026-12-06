@@ -476,3 +476,67 @@ def test_central_history_private_path_preflight(tmp_path):
         assert inspect(parent_alias/"private")=="unavailable"
     finally:
         parent.chmod(0o700)
+
+
+def test_central_history_offline_readback_is_read_only(tmp_path):
+    import fcntl
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager.central_history_path import (
+        read_offline_history_page as read_page, HISTORY_FILENAME,
+    )
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history
+    from czjLLM.job_manager.central_terminal_history_store import (
+        initialize_disposable_history, append_disposable_history,
+    )
+    root=tmp_path/"private history # test"
+    root.mkdir(mode=0o700)
+    path=root/HISTORY_FILENAME
+    assert read_page(root) is None
+    assert not path.exists()
+    registry=RunRegistry(clock=lambda:0.)
+    for n in (1,2):
+        assert registry.publish(format(n,"032x"),"f"*32,
+            RunObservation(1,1,1,1,"completed"),register=True)=="accepted"
+    packet=project_terminal_history(encode_snapshot(registry))
+    with closing(sqlite3.connect(path)) as db:
+        assert initialize_disposable_history(db)=="initialized"
+        assert append_disposable_history(db,packet)=="accepted"
+    path.chmod(0o600)
+    before=path.read_bytes()
+    meta=path.stat()
+    page=read_page(root)
+    assert page is not None
+    assert [row["run_id"] for row in page["records"]]==[format(n,"032x") for n in (1,2)]
+    assert read_page(root,after=format(1,"032x"))["records"]==page["records"][1:]
+    assert read_page(root,after=format(2,"032x"))["records"]==[]
+    assert read_page(root,after="invalid") is None
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        assert read_page(root) is None
+    finally:
+        os.close(fd)
+    sidecar=root/(HISTORY_FILENAME+"-journal")
+    sidecar.write_bytes(b"do not recover")
+    assert read_page(root) is None
+    assert sidecar.read_bytes()==b"do not recover"
+    sidecar.unlink()
+    assert path.read_bytes()==before
+    assert path.stat().st_mtime_ns==meta.st_mtime_ns
+    assert list(root.iterdir())==[path]
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone()==("wal",)
+    assert path.read_bytes()[18:20]==b"\x02\x02"
+    wal_before=path.read_bytes()
+    assert read_page(root) is None
+    assert path.read_bytes()==wal_before
+    assert list(root.iterdir())==[path]
+    path.unlink()
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE unrelated (value TEXT)")
+        db.commit()
+    path.chmod(0o600)
+    unrelated=path.read_bytes()
+    assert read_page(root) is None
+    assert path.read_bytes()==unrelated

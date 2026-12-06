@@ -5,7 +5,7 @@ The caller must still establish a safe open/lease and revalidate before use.
 """
 import os
 from pathlib import Path
-import stat
+import sqlite3
 import sys
 
 from .central_pki import _trusted_parent, PKIUnavailable
@@ -66,3 +66,66 @@ def preflight_history_directory(directory):
     finally:
         if fd is not None:
             os.close(fd)
+
+
+def read_offline_history_page(directory, *, after=None):
+    """Read one validated page of a trusted disposable, quiescent database.
+
+    No creation, recovery, repair or write. Directory flock coordinates only
+    cooperating offline readers/future writers; unrelated SQLite connections
+    and same-UID mutations remain outside this contract. No runtime API.
+    """
+    if preflight_history_directory(directory) != "existing_database":
+        return None
+    import fcntl
+    from .central_terminal_history_store import read_disposable_history
+
+    path = Path(directory)
+    dir_fd = file_fd = None
+    connection = None
+    try:
+        dir_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fcntl.flock(dir_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        original_dir = os.fstat(dir_fd)
+        if not _private_directory(original_dir):
+            return None
+        file_fd = os.open(HISTORY_FILENAME, os.O_RDONLY | os.O_NOFOLLOW
+                          | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=dir_fd)
+        original_file = os.fstat(file_fd)
+        if not _private_file(original_file) or not 0 < original_file.st_size <= MAX_DATABASE_BYTES:
+            return None
+
+        def still_current():
+            current_dir = path.lstat()
+            current_file = (path / HISTORY_FILENAME).lstat()
+            return (preflight_history_directory(path) == "existing_database"
+                    and _identity(current_dir) == _identity(original_dir)
+                    and _identity(current_file) == _identity(original_file)
+                    and (current_file.st_size, current_file.st_mtime_ns, current_file.st_ctime_ns)
+                    == (original_file.st_size, original_file.st_mtime_ns, original_file.st_ctime_ns))
+
+        # WAL header versions are 2. Do not open WAL or attempt hot-journal
+        # recovery; the preflight already refuses all sidecars.
+        header = os.read(file_fd, 100)
+        if (len(header) != 100 or header[:16] != b"SQLite format 3\x00"
+                or header[18:20] != b"\x01\x01" or not still_current()):
+            return None
+        connection = sqlite3.connect((path / HISTORY_FILENAME).as_uri() + "?mode=ro",
+                                     uri=True, timeout=0)
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("PRAGMA trusted_schema=OFF")
+        if not still_current():
+            return None
+        page = read_disposable_history(connection, after=after)
+        connection.close()
+        connection = None
+        return page if still_current() else None
+    except (OSError, ValueError, TypeError, sqlite3.Error, PKIUnavailable):
+        return None
+    finally:
+        if connection is not None:
+            connection.close()
+        if file_fd is not None:
+            os.close(file_fd)
+        if dir_fd is not None:
+            os.close(dir_fd)
