@@ -104,3 +104,5 @@ See [preflight](web_monitor_central_backup_preflight.md),
 [managed configuration](web_monitor_central_managed_config.md),
 [TLS lifecycle](web_monitor_central_tls_maintenance.md), and
 [benchmark](web_monitor_central_registry_benchmark.md).
+
+See [independent operator-state receipt comparison](web_monitor_central_recovery_state.md). Require a current independently retained receipt, never one derived from the candidate archive. Matching is not live restore approval.
