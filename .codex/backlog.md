@@ -150,5 +150,6 @@
 - [x] #474 terminal-history projection merged 190d863; exact-head gates passed.
 - [x] #475 disposable SQLite reopen/atomicity merged 5303ccc; exact-head gates passed.
 - [x] #476 indexed capacity/process-exit merged 5e8e135; exact-head gates passed.
-- [ ] #477 read-only private history path preflight; separate safe open/provision, retention, nonblocking writer, quality provenance and physical UAT.
+- [x] #477 read-only private history path preflight merged fbe0720; exact-head gates passed.
+- [ ] #478 offline read-only reopen candidate; separate safe write/provision, retention, nonblocking writer, quality provenance and physical UAT.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
