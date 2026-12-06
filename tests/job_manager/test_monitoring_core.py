@@ -1809,6 +1809,15 @@ def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
     audit = str(tmp_path / "llm_call_audit_20261202-quality-live.csv")
     emit_quality_event(audit,event="queue_recovery",code="OPERATOR_ACTION_REQUIRED",
                        scope="run",outcome="observed",run_id="PRIVATE_RUN")
+    from czjLLM.utilities.json_repair_analysis import analyze_json_repair
+    try:
+        json.loads('{"x":1')
+    except json.JSONDecodeError as err:
+        repair_class, detail = analyze_json_repair('{"x":1', '{"x":1}', err)
+    for method in ("RULE_BASED", "LLM_BASED", None):
+        extra = {"detail": {**detail, "repair_class": repair_class, "repair_method": method}} if method else {}
+        emit_quality_event(audit,event="slice_json_repair",code="JSON_REPAIR_SUCCEEDED",
+                           scope="slice",outcome="observed",slice_id="PRIVATE_SLICE",**extra)
     with tempfile.TemporaryDirectory(prefix="glm-q-") as root:
         runtime=Path(root)/"run"
         reporter=CentralRuntimeMonitor(runtime,interval=0.2,idle_timeout=2,dashboard_port=0)
@@ -1823,7 +1832,7 @@ def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
                 assert time.monotonic()<deadline
                 time.sleep(0.1)
             assert data["quality"]["counts"]["queue_operator_required_events"] == 1
-            assert data["quality"]["repair_methods"] == {"RULE_BASED":0,"LLM_BASED":0,"UNMARKED":0}
+            assert data["quality"]["repair_methods"] == {"RULE_BASED":1,"LLM_BASED":1,"UNMARKED":1}
             from czjLLM.job_manager import central_quality_protocol as q
             from czjLLM.job_manager.central_service import _exchange
             old_reply = q.decode_reply(_exchange(runtime,q.encode_read(reporter.run_id),
@@ -1841,8 +1850,8 @@ def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
                     conn.close()
             assert get(reporter.run_id,False)[0]==401
             code,body=get(reporter.run_id)
-            assert code==200 and json.loads(body)["quality"]["counts"]["events"]==1
-            assert json.loads(body)["quality"]["repair_methods"] == {"RULE_BASED":0,"LLM_BASED":0,"UNMARKED":0}
+            assert code==200 and json.loads(body)["quality"]["counts"]["events"]==4
+            assert json.loads(body)["quality"]["repair_methods"] == {"RULE_BASED":1,"LLM_BASED":1,"UNMARKED":1}
             assert b"PRIVATE" not in body and reporter.generation.encode() not in body
             assert get("f"*32)[0]==404
             with quality_event_path(audit).open("ab") as fp:
@@ -2094,7 +2103,6 @@ def test_central_standalone_real_mtls_and_bearer(tmp_path):
 
 
 def test_central_repair_methods_real_events_and_legacy_fallback(tmp_path, monkeypatch):
-    from copy import deepcopy
     from czjLLM.job_manager import central_quality_protocol as q, central_service as service
     from czjLLM.job_manager.central_quality_reader import CentralQualityReader, validate_public
     from czjLLM.utilities.processing_quality import emit_quality_event
@@ -2105,9 +2113,9 @@ def test_central_repair_methods_real_events_and_legacy_fallback(tmp_path, monkey
     try:
         json.loads(original)
     except json.JSONDecodeError as err:
-        _, detail = analyze_json_repair(original, '{"x":1}', err)
+        repair_class, detail = analyze_json_repair(original, '{"x":1}', err)
     for method in ("RULE_BASED", "LLM_BASED", None):
-        extra = {"detail": {**detail, "repair_method": method}} if method else {}
+        extra = {"detail": {**detail, "repair_class": repair_class, "repair_method": method}} if method else {}
         emit_quality_event(audit, event="slice_json_repair", code="JSON_REPAIR_SUCCEEDED",
                            scope="slice", outcome="observed", slice_id="PRIVATE_CASE", **extra)
     data = CentralQualityReader(audit).read()
