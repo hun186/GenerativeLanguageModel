@@ -503,3 +503,19 @@ def test_dec3_central_archive_index_preserves_exact_snapshots(name, expected):
     assert len(active.splitlines()) <= 200
     attrs = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
     assert f".codex/archive/{stem} -text" in attrs
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("memory", "15bb8383321763478a7aa64e0013cff5c537b143"),
+    ("backlog", "ee8bf238811bc1a577ebf5ffeb490a281d45d41d"),
+])
+def test_central05_closeout_preserves_exact_preedit_history(name, expected):
+    stem = f"{name}.md-20261206-central05-closeout.md"
+    archive = _ROOT / ".codex" / "archive" / stem
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha(archive.read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40_000
+    assert len(active.splitlines()) <= 200
+    attrs = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert f".codex/archive/{stem} -text" in attrs

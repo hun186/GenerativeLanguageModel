@@ -145,13 +145,7 @@
 - Single-root canonical PEM/DER; CRLF allowed.
 - 05C2 CSR registry, dual pins, 90d RSA; no device key.
 - 05C3A exact-leaf status/revoke; earlier archives retained.
-- #423–450 CI/scan/review PASS; security pending.
-- PR cap10; gates unchanged.
-- #443 22/40 calls; #446 22/40/112, HTTPS 293/440/1032ms; full capacity denial PASS.
-- #451 paired archive/state receipts under one lease; review/scan PASS, CI pending.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot memory.md-20261203-recovery-index.md (9679a0b911b822ce8b367f3df08f98e3067afade).
-- Dec3 archive-index compaction: six exact snapshots retained; active contracts/receipts unchanged; regression submitted.
-- #452 index compaction submitted; #453 new-store offline recovery candidate, four pins, atomic no-clobber; real stale/race/durability tests pending.
-- #452/#453 exact HEAD CI/scan/code review PASS; independent security requested. Candidate parameterizes real HTTPS fixture for published Store and disposable stage; source/backup immutability, renewed/revoked leaves, bearer, isolated revocation; new gates pending.
-- CENTRAL-05 delivery fixture evidence candidate: ten exact disposable test nodes, clean HEAD before/after, strict bounded JUnit/no skips; no independent security, physical or release claim. CI pending.
-- #454/#455 scan/code PASS; CI pending. Dedicated read-only exact-HEAD Hosted fixture job candidate; no production approval.
+- 2026-12-06 CENTRAL-05 #423–456 accepted on main `13c8ad9f39188171e442001945118aa45b805814`; #456 exact HEAD bbcf4e9fdec1a79148b6bed75246e6ad6ee08aba, CI 47608875027 (4 applicable jobs), scan 47608875024, formal Codex clean, zero unresolved threads; fixture job 145953708217 actual 10/10 PASS. #452 archived six snapshots, #453 atomic new-store recovery, #454 published-store HTTPS tests, #455 fixture CLI, #456 read-only exact-head CI. Physical UAT and activation remain open.
+- #443 22/40 calls; #446 22/40/112, HTTPS 293/440/1032ms; full capacity denial PASS. PR cap 10. #457–468 preserved as history, not merged wholesale; extra independent review optional within scoped owner decision. See AGENTS.md and PR #468 comment 7441083556.
+- Exact pre-closeout archive memory.md-20261206-central05-closeout.md (15bb8383321763478a7aa64e0013cff5c537b143); backlog snapshot also preserved. Historical pending labels superseded only for verified core delivery.
