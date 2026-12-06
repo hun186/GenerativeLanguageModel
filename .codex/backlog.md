@@ -9,7 +9,7 @@
 - **#269 completed owner merge gate:** latest-head Linux E2E, Windows Hosted 3.10/3.11, changed-line scan SUCCESS, formal Codex receipt no major issues, 22/22 threads resolved, explicit 2026-11-01 owner instruction to merge, GitHub confirmed Squash Merge. Two self-hosted jobs were queued and not treated as verified; physical operator tests remain separate.
 ## True Open Engineering Work
 - [x] **Conservative JSON repair source integration:** #373 method counts, #371 dispatched receipt, #372 explicit opt-in source quote repair merged; strict one-shot provenance and stop/schema gates. No default activation.
-- [ ] Real provider A/B and explicit LLM repair method emission; verify provider completeness, semantic fidelity, actual savings and physical GUI/Worker behavior before deployment.
+- [ ] Real provider A/B (method emission #472 merged); verify provider completeness, semantic fidelity, actual savings and physical GUI/Worker behavior before deployment.
 - [ ] **#302 transport uncertainty (PENDING):** isolate verified failed Worker claim, preserve RUNNING, healthy refill; no automatic replay. Physical acceptance pending.
 - [x] **#350–353 accepted:** input revision, ledger seal, combined candidate rule, current execution rehash. Production provenance, ACK reconciliation, rollback/multi-host and actual operator acceptance remain open.
 - [ ] **#313 required-output rule version (PENDING):** observe canonical enabled checks and evaluator outcome without retry activation; full profile/execution identity and authenticated receipts remain separate.
@@ -62,12 +62,7 @@
 - [ ] Audit ES event_ids/date-precision/stage lineage with independently confirmed sink readback; preserve source, repaired and acknowledged distinction.
 - [ ] Evaluate crash-safe checkpoint/identity, bounded reduction disk state, GUI observability and cache only after demonstrated need. Never change sensitive config or unsafe API keys.
 ## Recent Changes (historical progress notes; older Pending labels are superseded)
-- 2026-11-01: PR #270 Codex P1 remediation preserved exact original project, memory, and backlog snapshots; this PR's Hosted CI/Review remain independent pending gates.
-- 2026-11-01: Reconciled exact #269 Squash Merge with Hosted GitHub. Remaining next focus: Issue #266 operator-owned offline NTFS fixtures, then separately gated physical GUI/SMB/live sink evidence. No automatic production queue or data writes.
-- 2026-10-28 to 2026-10-31: #243–#265 concluded in historical archived handoffs; staged Windows native safe-handle probes, queue no-clobber, identity and queue-inspector work. Operator Windows acceptance #266 still pending.
-- 2026-10-31: #268 merged. #269 staged strict restart, three-attempt retry, per-item blocked/incomplete, five 30s cooldown rechecks, persisted operator escalation and metadata-only supervisor CLI.
-- 2026-11-01: #269 GUI management and review-only audit ledger; hard safety veto on marking active blocked/writeback failures as resolved; fixed missing GUI polling callback and duplicate recovered-item adoption. **All still pending final acceptance.**
-- 2026-11-01: **Archive-first compaction**: preserved the complete 205-line prior active backlog verbatim in `.codex/archive/backlog.md-20261101-124200.md` before reducing this active summary to within 200 lines / 40 KB. Retain all old open handoffs and review traces in immutable archive.
+- Historical #243–276/#269 and #266 handoffs archived verbatim; #266 physical acceptance remains open.
 ## Archived History
 - `.codex/archive/backlog.md-20261103-134000.md` — exact pre-#276 acceptance active handoff Git blob `2fd9b9e92b384ed73faf3503f1babec6f266c454`, including original pending stage evidence.
 - `.codex/archive/backlog.md-20261102-152500.md` — exact pre-reconciliation `backlog.md` Git blob `0c6122251db1110a205f38618d5809b14441fe95`, preserved before marking #271–#274 merged; older dated Pending handoffs remain recoverable.
@@ -154,4 +149,6 @@
 - [x] #473 document schema ratio merged 4595052; exact-head gates passed. Retain #393/#394 until remaining requirements reconciled.
 - [x] #474 terminal-history projection merged 190d863; exact-head gates passed.
 - [x] #475 disposable SQLite reopen/atomicity merged 5303ccc; exact-head gates passed.
-- [ ] #476 indexed capacity/process-exit candidate, fresh gates. Retention, private path, nonblocking runtime and physical UAT remain separate.
+- [x] #476 indexed capacity/process-exit merged 5e8e135; exact-head gates passed.
+- [ ] #477 read-only private history path preflight; separate safe open/provision, retention, nonblocking writer, quality provenance and physical UAT.
+- Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).

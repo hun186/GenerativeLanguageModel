@@ -410,3 +410,69 @@ os._exit(87 if status=="accepted" else 88)
             assert [r["run_id"] for r in result["records"]]==expected
             if phase=="after":
                 assert append_disposable_history(db,packet)=="duplicate"
+
+
+def test_central_history_private_path_preflight(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager.central_history_path import (
+        preflight_history_directory as inspect, HISTORY_FILENAME, MAX_DATABASE_BYTES,
+    )
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history
+    assert inspect("relative")=="invalid_path"
+    assert inspect(tmp_path/"missing")=="unavailable"
+    assert not (tmp_path/"missing").exists()
+    root=tmp_path/"history"
+    root.mkdir(mode=0o700)
+    assert inspect(root)=="empty_directory"
+    assert list(root.iterdir())==[]
+    root.chmod(0o755)
+    assert inspect(root)=="unsafe_directory"
+    root.chmod(0o700)
+    dbpath=root/HISTORY_FILENAME
+    with closing(sqlite3.connect(dbpath)) as db:
+        assert initialize_disposable_history(db)=="initialized"
+    dbpath.chmod(0o600)
+    before=dbpath.read_bytes()
+    assert inspect(root)=="existing_database"
+    assert dbpath.read_bytes()==before
+    dbpath.chmod(0o644)
+    assert inspect(root)=="unsafe_database"
+    dbpath.chmod(0o600)
+    outside=tmp_path/"hardlink"
+    os.link(dbpath,outside)
+    assert inspect(root)=="unsafe_database"
+    outside.unlink()
+    sidecar=root/(HISTORY_FILENAME+"-journal")
+    sidecar.write_bytes(b"keep")
+    assert inspect(root)=="unexpected_entry"
+    assert sidecar.read_bytes()==b"keep"
+    sidecar.unlink()
+    dbpath.unlink()
+    outside.write_bytes(b"untouched")
+    outside.chmod(0o600)
+    dbpath.symlink_to(outside)
+    assert inspect(root)=="unsafe_database"
+    assert outside.read_bytes()==b"untouched"
+    dbpath.unlink()
+    dbpath.touch(mode=0o600)
+    assert inspect(root)=="database_size_invalid"
+    with dbpath.open("r+b") as handle:
+        handle.truncate(MAX_DATABASE_BYTES+1)
+    assert inspect(root)=="database_size_invalid"
+    dbpath.unlink()
+    alias=tmp_path/"alias"
+    alias.symlink_to(root,target_is_directory=True)
+    assert inspect(alias)=="unavailable"
+    parent=tmp_path/"shared"
+    parent.mkdir(mode=0o700)
+    nested=parent/"private"
+    nested.mkdir(mode=0o700)
+    parent.chmod(0o777)
+    try:
+        assert inspect(nested)=="unavailable"
+        parent_alias=tmp_path/"parent-alias"
+        parent_alias.symlink_to(parent,target_is_directory=True)
+        assert inspect(parent_alias/"private")=="unavailable"
+    finally:
+        parent.chmod(0o700)
