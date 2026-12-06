@@ -150,4 +150,5 @@
 - [x] #354 disposable integrated inspection and CAS proof merged f6c4f7f; no runtime dispatch, authenticated receipts or production ledger. Pre-compaction backlog: .codex/archive/backlog.md-20261206-102115.md.
 - [x] Central Web repair methods #470 merged 07ead29, mixed-version fixtures; physical acceptance separate.
 - [x] Central repair analysis #471 merged 3dfbfea: bounded v3 compatibility, exact-head gates passed.
-- [ ] #472 LLM-assisted success method attribution: fresh gates; #473 pending document schema ratio. Retain #393/#394 until remaining requirements reconciled.
+- [x] #472 LLM-assisted success method attribution merged ea3ffe8; exact-head gates passed.
+- [ ] #473 document schema ratio: fresh gates. Retain #393/#394 until remaining requirements reconciled.

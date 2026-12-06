@@ -1067,6 +1067,8 @@ def test_central_dashboard_run_selection_contract():
     assert 'select.value=selected' in JS
     assert '目前中控未觀察到所選 Run' in JS
     assert 'qualityRequest.abort()' in JS and '/quality' in JS
+    assert 'ratio(c.documents_schema_pending,c.documents_decided)' in JS
+    assert '不適用（無樣本）' in JS
     assert 'data.sequence!==sequence' in JS
     assert 'data.run_id!==id' in JS and 'diagnosticRequest.abort()' in JS
     assert 'innerHTML' not in JS
@@ -1825,6 +1827,11 @@ def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
         extra = {"detail": {**detail, "repair_class": repair_class, "repair_method": method}} if method else {}
         emit_quality_event(audit,event="slice_json_repair",code="JSON_REPAIR_SUCCEEDED",
                            scope="slice",outcome="observed",slice_id="PRIVATE_SLICE",**extra)
+    for event,code,doc_id in (("document_schema_rejected","SCHEMA_OTHER","PRIVATE_DOC_PENDING"),
+                              ("document_schema_rejected","SCHEMA_OTHER","PRIVATE_DOC_RECOVERED"),
+                              ("document_writeback_confirmed","WRITEBACK_CONFIRMED","PRIVATE_DOC_RECOVERED")):
+        emit_quality_event(audit,event=event,code=code,scope="document",
+                           outcome="observed",document_id=doc_id)
     with tempfile.TemporaryDirectory(prefix="glm-q-") as root:
         runtime=Path(root)/"run"
         reporter=CentralRuntimeMonitor(runtime,interval=0.2,idle_timeout=2,dashboard_port=0)
@@ -1862,7 +1869,10 @@ def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
                     conn.close()
             assert get(reporter.run_id,False)[0]==401
             code,body=get(reporter.run_id)
-            assert code==200 and json.loads(body)["quality"]["counts"]["events"]==4
+            assert code==200 and json.loads(body)["quality"]["counts"]["events"]==7
+            counts=json.loads(body)["quality"]["counts"]
+            assert counts["documents_decided"]==2
+            assert counts["documents_schema_pending"]==counts["documents_writeback_confirmed"]==1
             assert json.loads(body)["quality"]["repair_methods"] == {"RULE_BASED":1,"LLM_BASED":1,"UNMARKED":1}
             analysis = json.loads(body)["quality"]["repair_analysis"]
             assert analysis["classes"] == [2,0,0,0,0]
