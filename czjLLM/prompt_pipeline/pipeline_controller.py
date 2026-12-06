@@ -70,6 +70,10 @@ from czjLLM.utilities.logging_utils import CostLog
 from czjLLM.utilities.llm_call_audit import log_llm_call, read_prompt_token_metadata, relabel_prompt_token_stage, normalized_finish_reason
 from czjLLM.utilities.processing_quality import emit_quality_event
 from czjLLM.utilities.json_repair_analysis import analyze_json_repair
+from czjLLM.utilities.json_transport import clean_json_transport, is_json_output_task
+from czjLLM.utilities.json_rule_policy import JsonRepairPolicy, select_rule_candidate, verified_source_span
+from czjLLM.prompt_pipeline.json_rule_dispatch import legacy_rule_worker_kwargs
+from czjLLM.prompt_pipeline.json_source_queue import take_claimed_source_receipt
 from czjLLM.utilities.json_repair_private_capture import (
     capture_enabled, configured_private_root, write_private_repair,
 )
@@ -91,6 +95,7 @@ from utils.MP_utils import multicoreJob
 from czjLLM.prompt_pipeline.dispatch_parallelism import (
     lease_execution_workers,
     resolve_slice_parallelism,
+    configured_endpoint_concurrency_limit,
 )
 
 from czjLLM.infrastructure.ollama_lb import (
@@ -111,6 +116,7 @@ from czjLLM.prompt_pipeline.round_runner import (
     run_round,
 )
 from czjLLM.prompt_pipeline.refill_scheduler import ClaimedWork, run_slot_refill
+from czjLLM.prompt_pipeline.request_policy import context_round_timeout, request_policy
 from czjLLM.prompt_pipeline.runtime_support.load_meter import (
     ItemsRegistry,
     find_item_dir_for,
@@ -378,10 +384,13 @@ def _recheck_blocked_items(ctx, items_map, meter_fn):
     _update_recovery_integrity_meter(ctx, meter_fn, items_map)
 
 
-def _mark_item_recovery_blocked(ctx, item, items_map, meter_fn, error):
+def _mark_item_recovery_blocked(ctx, item, items_map, meter_fn, error, *, transport_uncertain=False):
     """Logical quarantine: preserve all queue files; no silent clearance."""
     message = str(error)
-    if "collision" in message:
+    if transport_uncertain:
+        code = "WORKER_TRANSPORT_UNCERTAIN"
+        attempts = 1
+    elif "collision" in message:
         code = "TODO_CONFLICT"
         attempts = 1
     elif "enumeration" in message:
@@ -667,6 +676,7 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                     item_dirs,
                     per_round_limit=(1 if sys.platform.startswith("win") else per_round_limit),
                     claim_ids_out=claimed_evidence,
+                    source_receipt_registry=registry,
                 )
             except QueueClaimRollbackError:
                 # Rollback itself failed after a real claim; preserve all
@@ -729,7 +739,7 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                 # 若無可派發任務：teardown 已設定 stop_event 時才收尾
                 if stop_event.is_set():
                     #if not pick_next_prompts(item_dirs, per_round_limit=1):
-                    if not pick_and_claim_next_prompts(item_dirs, per_round_limit=1):
+                    if not pick_and_claim_next_prompts(item_dirs, per_round_limit=1, source_receipt_registry=registry):
                         # A safe claim can be blocked by a basename collision,
                         # an in-flight RUNNING target, filesystem restrictions,
                         # or an interrupted prior operation. Never report the
@@ -787,8 +797,13 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                     #model_spec=ctx.model_spec,
                     model_spec=job_spec,           # ★ 用副本，不要用 ctx.model_spec 本體
                     PGMSubDir=ctx.PGMSubDir,
+                    json_rule_source_receipt=take_claimed_source_receipt(
+                        registry, item_dir, pf, claimed_evidence.get(pf, ""), ctx.task, taskSetting,
+                    ),
                     queue_claim_event_id=claimed_evidence.get(pf, ""),
                     dispatch_item_dir=item_dir,
+                    **legacy_rule_worker_kwargs(ctx.task, task_pool=getattr(ctx, "taskSetting", None),
+                                                renderer_pool=taskSetting),
                     **_llm_call_audit_kwargs(ctx),
                 ))
 
@@ -1236,7 +1251,8 @@ def _render_task_mapping_prompt(task_spec: Mapping, content: str, ctx) -> str:
                 keyConsiderations=getattr(ctx, "keyConsiderations", ""),
                 MainFileName=getattr(ctx, "main_file_name", ""),
                 task=mapped_name,
-                think_mode=getattr(ctx, "think_mode", True),
+                think_mode=(True if "thinking_level" in (getattr(ctx, "model_spec", None) or {})
+                            else getattr(ctx, "think_mode", True)),
             )
         return _render_raw_task_prompt(mapped_name, content)
     return content
@@ -1262,7 +1278,8 @@ def render_stage_task_prompt(stage_task, content: str, ctx) -> str:
             keyConsiderations=getattr(ctx, "keyConsiderations", ""),
             MainFileName=getattr(ctx, "main_file_name", ""),
             task=task_name,
-            think_mode=getattr(ctx, "think_mode", True),
+            think_mode=(True if "thinking_level" in (getattr(ctx, "model_spec", None) or {})
+                            else getattr(ctx, "think_mode", True)),
         )
     # 支援 multi-stage 直接填入 prompt 字串（非 taskSetting key）
     return _render_raw_task_prompt(task_name, content)
@@ -1402,6 +1419,9 @@ def _extract_stage_provenance_fingerprint(stage_task, ctx) -> str:
         "dispatch_finalization": {
             "model_name": str(model_spec.get("model_name", "") or ""),
             "no_think_suffix": model_spec.get("no_think_suffix"),
+            **({"reasoning_effort": request_policy(model_spec)[2],
+                "explicit_suffix": "no_think_suffix" in model_spec}
+               if "thinking_level" in model_spec else {}),
         },
         "render_context": {
             "keyConsiderations": getattr(ctx, "keyConsiderations", ""),
@@ -3100,7 +3120,7 @@ def _run_legacy_leaf_round(ctx, jobs):
         return run_round(
             jobs,
             granted_workers,
-            timeout_sec=getattr(ctx, "llm_round_timeout_sec", None),
+            timeout_sec=context_round_timeout(ctx),
             debug_enabled=getattr(ctx, "llm_round_debug", None),
         )
 
@@ -3159,6 +3179,7 @@ def _run_windows_live_slot_refill(
             next_batch = pick_and_claim_next_prompts(
                 eligible, per_round_limit=1, claim_ids_out=claim_ids,
                 excluded_todo_sources=protected_children,
+                source_receipt_registry=registry,
             )
             if not next_batch:
                 return None
@@ -3184,8 +3205,13 @@ def _run_windows_live_slot_refill(
             allow_to_retry=True,
             model_spec=job_spec,
             PGMSubDir=ctx.PGMSubDir,
+            json_rule_source_receipt=take_claimed_source_receipt(
+                registry, item_dir, pf, receipt, ctx.task, taskSetting,
+            ),
             queue_claim_event_id=receipt,
             dispatch_item_dir=item_dir,
+            **legacy_rule_worker_kwargs(ctx.task, task_pool=getattr(ctx, "taskSetting", None),
+                                        renderer_pool=taskSetting),
             **_llm_call_audit_kwargs(ctx),
         )
         def _dispatch_receipt(d):
@@ -3231,7 +3257,28 @@ def _run_windows_live_slot_refill(
                 raise RuntimeError("Worker returned without verifiable Success or TODO")
             count_done, count_requeued = 0, 0
         else:
-            raise RuntimeError("Worker returned with unacknowledged RUNNING")
+            # A local timeout does not prove remote inference stopped.
+            # Preserve the exact RUNNING generation; isolate this document
+            # instead of aborting unrelated work or replaying the call.
+            raw = result.get("raw")
+            if (type(raw) is not dict or result.get("ok") is not False
+                    or raw.get("ok") is not False or raw.get("output") != ""
+                    or raw.get("transport_uncertain_claim_id") != claim.receipt
+                    or not os.path.isfile(pf)
+                    or os.path.lexists(todo) or os.path.lexists(success)
+                    or verified_claim_observation(pf, claim.receipt) != claim.receipt
+                    or not verified_queued_prompt_source(pf, getattr(_job, "content", ""))):
+                raise RuntimeError("Worker returned with unacknowledged RUNNING")
+            _mark_item_recovery_blocked(
+                ctx, item_dir, registry.list_items(), meter_fn,
+                QueueClaimRollbackError("verified Worker transport uncertainty"),
+                transport_uncertain=True,
+            )
+            # Scheduler acknowledgment of a durable HOLD, not completion.
+            # Meter RUNNING stays held; no Success is invented.
+            unacknowledged_parents.discard((item_dir, Path(pf).name))
+            _bump(ctx)
+            return
         def _acknowledge_receipt(d):
             if split_children:
                 q = d.setdefault("queue", {})
@@ -3263,6 +3310,9 @@ def _run_windows_live_slot_refill(
                 "last_round_ts": time.time(),
             })
         meter_update(meter_fn, _acknowledge_receipt)
+        if item_dir in _queue_recovery_blocked(ctx):
+            # Other already in-flight siblings can settle after the hold.
+            _update_recovery_integrity_meter(ctx, meter_fn, registry.list_items())
         # Release child claims only AFTER split verification and the parent's
         # queue-running -> pending receipts are durably recorded.
         unacknowledged_parents.discard((item_dir, Path(pf).name))
@@ -3278,7 +3328,7 @@ def _run_windows_live_slot_refill(
             acknowledge=acknowledge,
             max_inflight=max(1, min(int(granted), 256)),
             deadline_sec=_round_timeout_from_jobs(
-                (), getattr(ctx, "llm_round_timeout_sec", None),
+                (), context_round_timeout(ctx),
             ),
             drain_on_deadline=True,
             return_on_drained_deadline=True,
@@ -3390,9 +3440,16 @@ class PromptAPIPipeline:
                  audit_path: str = "",
                  queue_claim_event_id: str = "",
                  dispatch_item_dir: str = "",
+                 json_rule_policy: JsonRepairPolicy | None = None,
+                 json_rule_slice_validator=None,
+                 json_rule_source_receipt=None,
 
                  ):
         self.task = task
+        # Explicit per-job trusted contract; never infer from a task name,
+        # a model response, or ES document-level required-output checks.
+        self.json_rule_policy = json_rule_policy
+        self.json_rule_slice_validator = json_rule_slice_validator
         #self.MainFileName = MainFileName
         self.include_think = include_think
         self.content = content
@@ -3400,6 +3457,12 @@ class PromptAPIPipeline:
         if self.content == "" and self.promptFile != "":
             with open(self.promptFile,mode='rt',encoding='utf-8') as fp:
                 self.content = fp.read()
+        # This receipt is provenance only; source-dependent repair remains off.
+        self.json_rule_source_receipt = (
+            json_rule_source_receipt
+            if verified_source_span(self.content, json_rule_source_receipt) is not None
+            else None
+        )
         self.OutputSaveFN = OutputSaveFN   
         self.removeFinPromptFile = removeFinPromptFile
         self.max_tokens = max_tokens
@@ -3464,7 +3527,7 @@ class PromptAPIPipeline:
             return json.dumps({"mock_result": (self.content or "")[:120]}, ensure_ascii=False)
         return f"mock_result: {(self.content or '')[:120]}"
 
-    def _record_dispatch_observation(self, worker_call_id: str, status: str) -> None:
+    def _record_dispatch_observation(self, worker_call_id: str, status: str, *, stream_activity=None) -> None:
         # The Worker already selected its real model/endpoint. This metadata
         # is best-effort observability only: never change the LLM, Queue, or
         # sink execution result because a GUI sidecar cannot be written.
@@ -3482,6 +3545,7 @@ class PromptAPIPipeline:
                 worker_call_id=worker_call_id,
                 model_spec=self.model_spec,
                 status=status,
+                **({"stream_activity": stream_activity} if stream_activity is not None else {}),
             )
         except (OSError, ValueError, TypeError, RuntimeError):
             pass
@@ -3502,6 +3566,7 @@ class PromptAPIPipeline:
         worker_call_id = ""  # Filled only at the real CallLLMAPI boundary.
         split_source_verified = False
         verified_queue_claim_id = ""
+        transport_uncertain_claim_id = ""
         call_llm_api_returned = False  # Actual wrapper return, not provider HTTP proof.
         # Explicit execution site, never inferred from exception text.
         worker_failure_code = "WORKER_PRECALL_EXCEPTION"
@@ -3550,9 +3615,12 @@ class PromptAPIPipeline:
                 return ret_dict
 
             # 1) 選 base_url
+            endpoint_cap = configured_endpoint_concurrency_limit(self.model_spec)
+            admission_options = ({"max_concurrent_per_endpoint": endpoint_cap}
+                                 if endpoint_cap is not None else {})
             picked = select_idle_ollama_url(
                 self.model_spec["base_url"], PGMSubDir=self.PGMSubDir,
-                return_lease_token=True,
+                return_lease_token=True, **admission_options,
             )
             if isinstance(picked, tuple):
                 base_url, lease_token = picked
@@ -3588,14 +3656,25 @@ class PromptAPIPipeline:
             # invocation is actually in flight; stop before postprocessing.
             with maintain_url_load_lease(
                 base_url, PGMSubDir=self.PGMSubDir, lease_token=lease_token,
+                **({"max_elapsed_seconds": None} if endpoint_cap is not None else {}),
             ) as lease_keeper:
                 response, cost = CallLLMAPI(
                     self.content,
                     max_tokens=self.max_tokens,
-                    model_spec=self.model_spec
+                    model_spec=self.model_spec,
+                    **({"stream_activity_sink": lambda event: self._record_dispatch_observation(
+                        worker_call_id, "calling", stream_activity=event,
+                    )} if self.model_spec.get("llm_stream_response") is True else {}),
                 )
             call_llm_api_returned = True
             worker_failure_code = "WORKER_RESPONSE_EXCEPTION"
+            # Release the completed provider call before nested repair.
+            # Use only the keeper's exact owned lease token.
+            if endpoint_cap is not None:
+                release_url_load(base_url, PGMSubDir=self.PGMSubDir,
+                                 lease_token=lease_keeper.lease_token)
+                lease_token = None
+                lease_keeper = None
             # 3) token 警告
             if response.usage.completion_tokens >= self.max_tokens:
                 log_dir = "logs"
@@ -3617,14 +3696,14 @@ class PromptAPIPipeline:
                     f"{_preview_text_for_debug(retMES, self.debug_print_max_chars)}"
                 )
     
-            if self.include_think == False:
+            if is_json_output_task(self.task):
+                retMES = clean_json_transport(retMES, include_think=self.include_think)
+            elif self.include_think == False:
                 retMES = re.sub(r'<think>.*?</think>', '', retMES, flags=re.DOTALL)
     
             if retMES.replace(" ", "").replace("\n", "") == "<EMPTY>":
                 retMES = ""
     
-            if "to json" in self.task.lower():
-                retMES = retMES.replace('```json', '').replace('```', '').strip()
     
             # 5) JSON 驗證與重試任務
             finish_reason = normalized_finish_reason(response)
@@ -3633,7 +3712,7 @@ class PromptAPIPipeline:
             ):
                 # Keep the pre-existing single-argument hook contract for
                 # callers without explicit provider truncation evidence.
-                if finish_reason == "length":
+                if finish_reason == "length" or self._generic_rule_repair_enabled():
                     DTBJobs_Retry, retMES = self.handle_json_output(
                         retMES, finish_reason=finish_reason,
                     )
@@ -3677,6 +3756,12 @@ class PromptAPIPipeline:
                     except Exception:
                         # Telemetry may never replace the original caught error.
                         quality_code = worker_failure_code
+                if (worker_failure_code == "WORKER_LLM_CALL_EXCEPTION"
+                        and quality_code in {"WORKER_LLM_TIMEOUT_EXCEPTION",
+                                             "WORKER_LLM_CONNECTION_EXCEPTION"}
+                        and llm_request_attempted and not call_llm_api_returned
+                        and response is None and verified_queue_claim_id):
+                    transport_uncertain_claim_id = verified_queue_claim_id
                 _audit_leaf_worker_phase_failure(
                     self.audit_path, self.audit_run_id, quality_code,
                 )
@@ -3756,6 +3841,9 @@ class PromptAPIPipeline:
             "error": err,
         }
     
+        if transport_uncertain_claim_id:
+            ret_dict["transport_uncertain_claim_id"] = transport_uncertain_claim_id
+
         try:
             import pickle
             data = pickle.dumps(ret_dict, protocol=pickle.HIGHEST_PROTOCOL)
@@ -3787,9 +3875,12 @@ class PromptAPIPipeline:
         try:
             # 在這裡選擇負載最輕的 base_url
             #print("inputing base url in pipeline_controller",self.model_spec["base_url"])
+            endpoint_cap = configured_endpoint_concurrency_limit(self.model_spec)
+            admission_options = ({"max_concurrent_per_endpoint": endpoint_cap}
+                                 if endpoint_cap is not None else {})
             picked = select_idle_ollama_url(
                 self.model_spec["base_url"], PGMSubDir=self.PGMSubDir,
-                return_lease_token=True,
+                return_lease_token=True, **admission_options,
             )
             if isinstance(picked, tuple):
                 base_url, lease_token = picked
@@ -3803,11 +3894,19 @@ class PromptAPIPipeline:
                 self.model_spec["api_key"]=("ThisIsFakeKey")
             with maintain_url_load_lease(
                 base_url, PGMSubDir=self.PGMSubDir, lease_token=lease_token,
+                **({"max_elapsed_seconds": None} if endpoint_cap is not None else {}),
             ) as lease_keeper:
                 response,cost = CallLLMAPI(
                     self.content,max_tokens=self.max_tokens,
                     #On_Premises=self.On_Premises,
                     model_spec=self.model_spec)
+            # Release the completed provider call before nested repair.
+            # Use only the keeper's exact owned lease token.
+            if endpoint_cap is not None:
+                release_url_load(base_url, PGMSubDir=self.PGMSubDir,
+                                 lease_token=lease_keeper.lease_token)
+                lease_token = None
+                lease_keeper = None
             #print("Finished CallLLMAPI in PromptAPIPipeline")
 
             
@@ -3827,7 +3926,9 @@ class PromptAPIPipeline:
             #清除前面<think>的思考內容
             #retMES = re.sub(r"<think>.*?</think>\s*", "", retMES, flags=re.DOTALL)
             #print("retMES b4",retMES)
-            if self.include_think == False:
+            if is_json_output_task(self.task):
+                retMES = clean_json_transport(retMES, include_think=self.include_think)
+            elif self.include_think == False:
                 retMES = re.sub(r'<think>.*?</think>', '', retMES, flags=re.DOTALL)
             if retMES.replace(" ","").replace("\n","") == "<EMPTY>":
                 retMES = ""  # 替換為空字串
@@ -3835,8 +3936,6 @@ class PromptAPIPipeline:
             #print("retMES af1",retMES)
             #print("retMES in pipeline af",retMES)
             #print("retMES bf",retMES)
-            if "to json" in self.task.lower():
-                retMES = retMES.replace('```json', '').replace('```', '').strip()
             #print("retMES af",retMES)
             # 移除成功呼叫結束之Todo Prompt檔案。
             #print("retMES af2",retMES)
@@ -3850,7 +3949,7 @@ class PromptAPIPipeline:
             finish_reason = normalized_finish_reason(response)
             if "to json" in self.task.lower() and (
                     self.allow_to_retry or finish_reason == "length"):
-                if finish_reason == "length":
+                if finish_reason == "length" or self._generic_rule_repair_enabled():
                     DTBJobs_Retry, retMES = self.handle_json_output(
                         retMES, finish_reason=finish_reason,
                     )
@@ -3986,6 +4085,25 @@ class PromptAPIPipeline:
             print("⚠️ json repair analysis unavailable:", type(error).__name__)
             return None
 
+    def _generic_rule_repair_enabled(self) -> bool:
+        policy = getattr(self, "json_rule_policy", None)
+        return (
+            isinstance(policy, JsonRepairPolicy)
+            and policy.generic is True
+            and policy.multidim_evidence_quotes is False
+            and callable(getattr(self, "json_rule_slice_validator", None))
+        )
+
+    def _try_generic_rule_repair(self, raw: str, finish_reason: str):
+        # Source-dependent repair is deliberately not enabled on this route:
+        # no verified renderer/queue receipt is available yet.
+        if not self._generic_rule_repair_enabled():
+            return None
+        return select_rule_candidate(
+            raw, policy=self.json_rule_policy, finish_reason=finish_reason,
+            validate_candidate=self.json_rule_slice_validator,
+        )
+
     def handle_json_output(self, retMES, *, finish_reason: str = ""):
         '''
         嘗試用json.loads驗證回傳訊息json正確性，
@@ -4022,23 +4140,32 @@ class PromptAPIPipeline:
             
             
             try:
-                print(f'Try using LLM {self.model_spec["model_name"]} to repair.')
-                #print("disable think status",should_disable_think(self.model_spec["model_name"]))
-                MainFileName,input_text,keyConsiderations = self.extract_MainFileName_and_input_text()
-                retMES_rep = json_format_caller(
-                    task="json format Repair",
-                    content=retMES,
-                    MainFileName=MainFileName,
-                    max_tokens=self.max_tokens,
-                    model_spec=self.model_spec,
-                    audit_run_id=self.audit_run_id,
-                    audit_path=self.audit_path,
-                    #no_think = should_disable_think(self.model_spec["model_name"])
-                    )
+                candidate = self._try_generic_rule_repair(retMES, finish_reason)
+                if candidate is not None:
+                    retMES_rep = candidate.text
+                else:
+                    print(f'Try using LLM {self.model_spec["model_name"]} to repair.')
+                    #print("disable think status",should_disable_think(self.model_spec["model_name"]))
+                    MainFileName,input_text,keyConsiderations = self.extract_MainFileName_and_input_text()
+                    retMES_rep = json_format_caller(
+                        task="json format Repair",
+                        content=retMES,
+                        MainFileName=MainFileName,
+                        max_tokens=self.max_tokens,
+                        model_spec=self.model_spec,
+                        audit_run_id=self.audit_run_id,
+                        audit_path=self.audit_path,
+                        **({"PGMSubDir": self.PGMSubDir}
+                           if configured_endpoint_concurrency_limit(self.model_spec) is not None
+                           else {}),
+                        #no_think = should_disable_think(self.model_spec["model_name"])
+                        )
                 json.loads(retMES_rep)
                 repair_detail = self._json_repair_comparison_detail(
                     retMES, retMES_rep, parse_error,
                 )
+                if candidate is not None and isinstance(repair_detail, dict):
+                    repair_detail = dict(repair_detail, repair_method="RULE_BASED")
                 # One exact Quality event UUID joins only this Worker pair.
                 # Default Windows diagnostic: bounded private IPC to a
                 # GUI-owned in-memory ring. Linux/headless: no GUI sink, no
@@ -4071,7 +4198,8 @@ class PromptAPIPipeline:
                         except Exception:
                             # Never print content, paths or error messages.
                             print("⚠️ PRIVATE_JSON_REPAIR_CAPTURE_UNAVAILABLE")
-                print("Successfully repair with LLM.")
+                print("Successfully repair with rule-based method." if candidate is not None
+                      else "Successfully repair with LLM.")
                 print("repaired retMES_rep: [JSON 原文省略；請看 GUI 修復差異分析]")
                 return [],retMES_rep
             except Exception as ex_json:
@@ -4217,6 +4345,9 @@ class PromptAPIPipeline:
                     audit_run_id=self.audit_run_id,
                     audit_path=self.audit_path,
                     dispatch_item_dir=getattr(self, "dispatch_item_dir", ""),
+                    **({"PGMSubDir": self.PGMSubDir}
+                       if configured_endpoint_concurrency_limit(self.model_spec) is not None
+                       else {}),
                     )
                 )
 
@@ -4235,6 +4366,7 @@ def json_format_caller(content,
                        max_tokens=8*1024, #切片結果合併後的json可能會很長，
                        audit_run_id: str = "",
                        audit_path: str = "",
+                       PGMSubDir: str = "",
                        #nothink = True
                        ):
     #content = preprocess(content)  # 可選擇加入你的前處理函式
@@ -4269,6 +4401,7 @@ def json_format_caller(content,
         model_spec=model_spec,
         audit_run_id=audit_run_id,
         audit_path=audit_path,
+        **({"PGMSubDir": PGMSubDir} if PGMSubDir else {}),
     ).proc()
     
     if not ret or not ret.get("ok"):

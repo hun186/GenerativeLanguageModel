@@ -15,7 +15,7 @@ import stat
 from uuid import uuid4
 
 from czjLLM.utilities.processing_quality import (
-    _lock_stream, _unlock_stream, quality_event_path,
+    _lock_stream, _unlock_stream, quality_event_path, QualityCapacityExceeded,
 )
 from czjLLM.utilities.processing_quality_rotation import (
     MAX_QUALITY_SEGMENTS, quality_stream_segments,
@@ -37,22 +37,36 @@ def _is_link(info) -> bool:
     )
 
 
-def _regular_snapshot(path: Path) -> tuple[os.stat_result, bytes]:
+def _regular_snapshot(path: Path, *, max_bytes: int | None = None) -> tuple[os.stat_result, bytes]:
     """Hash a fixed descriptor in chunks with pathname/size/mtime checks."""
     original = path.lstat()
     if _is_link(original) or not stat.S_ISREG(original.st_mode):
         raise ValueError("quality archive is not a regular file")
+    if max_bytes is not None and original.st_size > max_bytes:
+        raise QualityCapacityExceeded("quality archive byte budget exceeded")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    if max_bytes is not None:
+        flags |= getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as fp:
         opened = os.fstat(fp.fileno())
+        if max_bytes is not None:
+            if not stat.S_ISREG(opened.st_mode):
+                raise ValueError("unsafe quality archive descriptor")
+            if opened.st_size > max_bytes:
+                raise QualityCapacityExceeded("quality archive byte budget exceeded")
         if (original.st_dev, original.st_ino) != (opened.st_dev, opened.st_ino):
             raise ValueError("quality archive changed during open")
         digest = hashlib.sha256()
         total = 0
         last_byte = b""
         while True:
-            chunk = fp.read(1024 * 1024)
+            limit = 1024 * 1024
+            if max_bytes is not None:
+                limit = min(limit, opened.st_size - total)
+                if limit <= 0:
+                    break
+            chunk = fp.read(limit)
             if not chunk:
                 break
             total += len(chunk)
@@ -72,8 +86,9 @@ def _regular_snapshot(path: Path) -> tuple[os.stat_result, bytes]:
     return opened, digest.digest()
 
 
-def segment_fingerprint(segment: Path, index: int) -> dict:
-    info, digest = _regular_snapshot(segment)
+def segment_fingerprint(segment: Path, index: int, *, max_bytes: int | None = None) -> dict:
+    info, digest = (_regular_snapshot(segment) if max_bytes is None else
+                    _regular_snapshot(segment, max_bytes=max_bytes))
     return {
         "sequence": index,
         "bytes": info.st_size,
@@ -147,7 +162,8 @@ def _read_manifest(path: Path) -> dict | None:
     return document
 
 
-def verify_quality_manifest(active: str | Path, archives: list[Path] | None = None) -> dict:
+def verify_quality_manifest(active: str | Path, archives: list[Path] | None = None,
+                            *, max_bytes: int | None = None) -> dict:
     """Verify *every* sealed archive; unsealed legacy history is explicit."""
     source = Path(active)
     if archives is None:
@@ -161,8 +177,17 @@ def verify_quality_manifest(active: str | Path, archives: list[Path] | None = No
     expected = before["segments"]
     if len(archives) != len(expected):
         raise ValueError("quality archive count differs from sealed manifest")
+    remaining = max_bytes
+    if remaining is not None and (type(remaining) is not int or remaining < 0):
+        raise ValueError("invalid quality archive byte budget")
+    if remaining is not None and sum(entry["bytes"] for entry in expected) > remaining:
+        raise QualityCapacityExceeded("quality archive byte budget exceeded")
     for i, segment in enumerate(archives, start=1):
-        if segment_fingerprint(segment, i) != expected[i - 1]:
+        actual = (segment_fingerprint(segment, i) if remaining is None else
+                  segment_fingerprint(segment, i, max_bytes=remaining))
+        if remaining is not None:
+            remaining -= actual["bytes"]
+        if actual != expected[i - 1]:
             raise ValueError("quality archive integrity checksum mismatch")
     # Re-read the ledger to reject a concurrent metadata replacement.
     if _read_manifest(manifest_path(source)) != before:
