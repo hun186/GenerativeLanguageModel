@@ -335,19 +335,35 @@ def test_central_disposable_history_commit_reopen_and_conflicts(tmp_path):
         assert read_disposable_history(reopened)==saved
         assert append_disposable_history(reopened,batch((1,"interrupted"),(2,"completed")))=="accepted"
         assert [row["run_id"] for row in read_disposable_history(reopened)["records"]]==[format(i,"032x") for i in (1,2,3)]
-        before=read_disposable_history(reopened)
-        assert append_disposable_history(reopened,batch(*[(i,"completed") for i in range(4,258)]))=="capacity_exceeded"
-        assert read_disposable_history(reopened)==before
-        assert append_disposable_history(reopened,batch(*[(i,"completed") for i in range(4,257)]))=="accepted"
-        assert len(read_disposable_history(reopened)["records"])==DEFAULT_MAX_RUNS
-        assert append_disposable_history(reopened,batch((257,"completed")))=="capacity_exceeded"
-        # Valid SQLite blob, invalid application contract: fail closed, do not repair.
-        reopened.execute("UPDATE terminal_history SET packet=? WHERE slot=1",(b"{}",))
+        from czjLLM.job_manager.central_terminal_history_store import MAX_HISTORY_RECORDS
+        # Fill independent history across many live-registry-sized batches.
+        for lo in range(4,MAX_HISTORY_RECORDS+1,DEFAULT_MAX_RUNS):
+            hi=min(lo+DEFAULT_MAX_RUNS,MAX_HISTORY_RECORDS+1)
+            assert append_disposable_history(reopened,batch(*[(i,"completed") for i in range(lo,hi)]))=="accepted"
+        assert reopened.execute("SELECT count(*) FROM terminal_history").fetchone()==(MAX_HISTORY_RECORDS,)
+        all_ids=[]
+        after=None
+        while True:
+            page=read_disposable_history(reopened,after=after)
+            assert page is not None and len(page["records"])<=DEFAULT_MAX_RUNS
+            if not page["records"]:
+                break
+            all_ids.extend(row["run_id"] for row in page["records"])
+            after=all_ids[-1]
+        assert all_ids==[format(i,"032x") for i in range(1,MAX_HISTORY_RECORDS+1)]
+        assert read_disposable_history(reopened,after="bad") is None
+        assert append_disposable_history(reopened,first)=="duplicate"
+        assert append_disposable_history(reopened,batch((MAX_HISTORY_RECORDS+1,"completed")))=="capacity_exceeded"
+        # Capacity failure cannot change any existing record.
+        assert reopened.execute("SELECT count(*) FROM terminal_history").fetchone()==(MAX_HISTORY_RECORDS,)
+        # Valid SQLite blob, invalid application contract: affected page / ID fail closed.
+        target=format(2,"032x")
+        reopened.execute("UPDATE terminal_history SET packet=? WHERE run_id=?",(b"{}",target))
         reopened.commit()
         assert read_disposable_history(reopened) is None
         assert append_disposable_history(reopened,first) is None
         assert initialize_disposable_history(reopened)=="not_empty"
-        assert reopened.execute("SELECT packet FROM terminal_history").fetchone()==(b"{}",)
+        assert reopened.execute("SELECT packet FROM terminal_history WHERE run_id=?",(target,)).fetchone()==(b"{}",)
     with closing(sqlite3.connect(tmp_path/"unrelated.sqlite3")) as other:
         other.execute("CREATE TABLE unrelated (value TEXT)")
         other.execute("INSERT INTO unrelated VALUES ('preserve')")
@@ -356,3 +372,41 @@ def test_central_disposable_history_commit_reopen_and_conflicts(tmp_path):
         assert read_disposable_history(other) is None
         assert append_disposable_history(other,first) is None
         assert other.execute("SELECT value FROM unrelated").fetchall()==[("preserve",)]
+
+
+def test_central_indexed_history_process_exit_commit_boundary(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history
+    from czjLLM.job_manager.central_terminal_history_store import (
+        initialize_disposable_history, read_disposable_history, append_disposable_history,
+    )
+    path=tmp_path/"disposable-history-crash.sqlite3"
+    with closing(sqlite3.connect(path,timeout=0)) as db:
+        assert initialize_disposable_history(db)=="initialized"
+    reg=RunRegistry(clock=lambda:0.)
+    rid="1"*32
+    assert reg.publish(rid,"f"*32,RunObservation(1,1,1,1,"completed"),register=True)=="accepted"
+    packet=project_terminal_history(encode_snapshot(reg))
+    # Actual child calls the same store function. A trace hook terminates
+    # immediately before SQLite executes COMMIT; the other exits after
+    # append returns successfully but before acknowledging to the parent.
+    script = """
+import os, sqlite3, sys
+from czjLLM.job_manager.central_terminal_history_store import append_disposable_history
+db=sqlite3.connect(sys.argv[1],timeout=0)
+if sys.argv[3]=="before":
+    db.set_trace_callback(lambda sql: os._exit(86) if sql.strip().upper()=="COMMIT" else None)
+status=append_disposable_history(db,bytes.fromhex(sys.argv[2]))
+os._exit(87 if status=="accepted" else 88)
+"""
+    for phase,code,expected in (("before",86,[]),("after",87,[rid])):
+        child=subprocess.run([sys.executable,"-c",script,str(path),packet.hex(),phase],
+                             timeout=15,check=False)
+        assert child.returncode==code
+        with closing(sqlite3.connect(path,timeout=0)) as db:
+            result=read_disposable_history(db)
+            assert result is not None
+            assert [r["run_id"] for r in result["records"]]==expected
+            if phase=="after":
+                assert append_disposable_history(db,packet)=="duplicate"

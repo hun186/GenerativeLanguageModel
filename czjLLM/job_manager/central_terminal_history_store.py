@@ -6,15 +6,19 @@ pass a live GLM database, an untrusted file, or a shared connection here.
 import json
 import sqlite3
 
-from .central_run_registry import DEFAULT_MAX_RUNS
+from .central_run_registry import DEFAULT_MAX_RUNS, _identifier
 from .central_terminal_history import (
     SCHEMA, SCOPE, MAX_HISTORY_BATCH_BYTES, decode_terminal_history,
 )
 
+# Independent fixture retention ceiling; not a production retention policy.
+MAX_HISTORY_RECORDS = 4096
+MAX_RECORD_BYTES = 512
 _TABLE_SQL = (
-    "CREATE TABLE terminal_history (slot INTEGER PRIMARY KEY CHECK (slot = 1), "
+    "CREATE TABLE terminal_history (run_id TEXT PRIMARY KEY NOT NULL "
+    "CHECK (length(run_id) = 32), "
     "packet BLOB NOT NULL CHECK (typeof(packet) = 'blob' AND "
-    f"length(packet) BETWEEN 1 AND {MAX_HISTORY_BATCH_BYTES}))"
+    f"length(packet) BETWEEN 1 AND {MAX_RECORD_BYTES})) WITHOUT ROWID"
 )
 
 
@@ -34,20 +38,33 @@ def _schema(connection):
     ).fetchall()
 
 
-def _read(connection):
+def _check_schema(connection):
     if _schema(connection) != [("table", "terminal_history", _TABLE_SQL)]:
         raise ValueError("invalid disposable history schema")
-    # Bound materialization even when a malformed row violates its CHECK.
+
+
+def _decode_row(run_id, packet):
+    _identifier(run_id)
+    if type(packet) is not bytes or len(packet) > MAX_RECORD_BYTES:
+        raise ValueError("invalid stored history packet")
+    result = decode_terminal_history(packet)
+    if (result is None or len(result["records"]) != 1
+            or result["records"][0]["run_id"] != run_id):
+        raise ValueError("invalid stored history row")
+    return result["records"][0]
+
+
+def _read(connection, after):
+    _check_schema(connection)
+    # Keyset pages, no OFFSET or unbounded materialization.
     rows = connection.execute(
-        "SELECT slot, substr(packet, 1, ?) FROM main.terminal_history LIMIT 2",
-        (MAX_HISTORY_BATCH_BYTES + 1,),
+        "SELECT run_id, substr(packet, 1, ?) FROM main.terminal_history "
+        "WHERE run_id > ? ORDER BY run_id LIMIT ?",
+        (MAX_RECORD_BYTES + 1, after, DEFAULT_MAX_RUNS),
     ).fetchall()
-    if len(rows) != 1 or rows[0][0] != 1:
-        raise ValueError("invalid history row")
-    result = decode_terminal_history(rows[0][1])
-    if result is None:
-        raise ValueError("invalid history packet")
-    return result
+    return decode_terminal_history(_encode([
+        _decode_row(run_id, packet) for run_id, packet in rows
+    ]))
 
 
 def _transaction(connection, action, *, write):
@@ -82,17 +99,22 @@ def initialize_disposable_history(connection):
         if _schema(connection):
             return "not_empty"
         connection.execute(_TABLE_SQL)
-        connection.execute(
-            "INSERT INTO main.terminal_history (slot, packet) VALUES (1, ?)",
-            (_encode([]),),
-        )
         return "initialized"
     return _transaction(connection, create, write=True)
 
 
-def read_disposable_history(connection):
-    """Validated detached record batch, or None. Never initializes a store."""
-    return _transaction(connection, lambda: _read(connection), write=False)
+def read_disposable_history(connection, *, after=None):
+    """One validated keyset page, or None. Pages are independent observations.
+
+    Pass the last returned Run ID as after; an empty page ends enumeration.
+    Not a cross-page atomic snapshot, not a time-ordered history.
+    """
+    if after is not None:
+        try:
+            _identifier(after)
+        except ValueError:
+            return None
+    return _transaction(connection, lambda: _read(connection, after or ""), write=False)
 
 
 def append_disposable_history(connection, packet):
@@ -107,28 +129,37 @@ def append_disposable_history(connection, packet):
         return "invalid_request"
 
     def append():
-        existing = _read(connection)
-        records = {row["run_id"]: row for row in existing["records"]}
-        changed = False
+        _check_schema(connection)
+        additions = []
         for row in incoming["records"]:
             run_id = row["run_id"]
-            if run_id in records:
-                if records[run_id] != row:
+            previous = connection.execute(
+                "SELECT substr(packet, 1, ?) FROM main.terminal_history WHERE run_id = ?",
+                (MAX_RECORD_BYTES + 1, run_id),
+            ).fetchone()
+            if previous is not None:
+                if _decode_row(run_id, previous[0]) != row:
                     return "identity_conflict"
-            else:
-                records[run_id] = row
-                changed = True
-        if len(records) > DEFAULT_MAX_RUNS:
+                continue
+            payload = _encode([row])
+            if len(payload) > MAX_RECORD_BYTES:
+                raise ValueError("history record exceeds bound")
+            additions.append((run_id, payload))
+        count = connection.execute(
+            "SELECT count(*) FROM main.terminal_history"
+        ).fetchone()[0]
+        if type(count) is not int or not 0 <= count <= MAX_HISTORY_RECORDS:
+            raise ValueError("invalid stored history capacity")
+        if count + len(additions) > MAX_HISTORY_RECORDS:
             return "capacity_exceeded"
-        if not changed:
+        if not additions:
             return "duplicate"
-        payload = _encode([records[key] for key in sorted(records)])
-        result = connection.execute(
-            "UPDATE main.terminal_history SET packet = ? WHERE slot = 1",
-            (payload,),
+        result = connection.executemany(
+            "INSERT INTO main.terminal_history (run_id, packet) VALUES (?, ?)",
+            additions,
         )
-        if result.rowcount != 1:
-            raise ValueError("history update not applied")
+        if result.rowcount != len(additions):
+            raise ValueError("history insert not applied")
         return "accepted"
 
     return _transaction(connection, append, write=True)
