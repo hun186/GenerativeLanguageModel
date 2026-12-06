@@ -1,0 +1,3 @@
+# CENTRAL-04D4B1 anonymous comparison codec (candidate)
+
+Pure projection and strict codec for the existing complete AuditComparison result. Separate 32KiB packet and 32 group cap. Preserve ephemeral model/endpoint aliases, context/source, grouped/unidentified/omitted coverage, group distributions and provider cache counts. Reject malformed or inconsistent identity/counts, duplicate groups and raw labels. Normalize only rounding-sized quantile inversions. Update envelope carries exact Run ID, generation and diagnostic sequence; registry admission, service and dashboard integration remain 04D4B2. Existing 2048B paths unchanged. Actual CSV and maximum-width codec tests added; hosted and physical UAT pending.

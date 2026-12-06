@@ -1,16 +1,16 @@
 # GenerativeLanguageModel — Active Backlog
-
 ## Current Summary
-- **2026-11-03 accepted main #276:** Per-slice pre-call Worker model/literal IP dispatch-sidecar and GUI observed-status projection Squash Merged as `0e4d719577060414f2a938c12aa19dfe6d777dc8`; exact-head formal Codex Review 0 Findings and Hosted Linux, Windows NTFS Python 3.10/3.11, secrets PASS. Self-hosted Windows queued; physical Windows acceptance Issue #266 remains operator-deferred. A `calling` record can be stale after a crash, not proof of provider request or SQL/ES durable ACK. Existing old jobs do not get retroactive observations; update only after finishing active batches.
+- #276 accepted 0e4d719577060414f2a938c12aa19dfe6d777dc8 (exact hosted/review): per-slice pre-call model/IP sidecar + GUI status; self-hosted queued, physical #266 deferred. Calling may be stale, not provider/sink ACK; old jobs not retroactive; update after active batches.
 - **2026-11-02 latest verified main:** #271 GUI layout `e303a203657933847be4576b97fb9253fb990d7a`, #272 offline audit lineage `4befa0e1c29e46f614adeec8d3444df67ea4b7d1`, #273 observed per-document model/IP `a6720a7e636e40d1c814bdf52fc529217c829de2`, and #274 incremental 4 MiB bounded GUI Audit `7a7a9ba259e77b90f51737771bcc30058f231eae` all merged after exact-head Hosted Linux/Windows/secret-scan SUCCESS and clean formal Codex Review. These do not close physical operator Windows/Tk/SMB acceptance (#266) or source-authoritative HTTP retry/sink ACK work.
 - **Accepted baseline:** main `e010a5e07c45016f8f0ab4094c30bcd33825d3b5`, Linux offline-e2e #40623677955 **SUCCESS**; PR #239 commit `46b7c7290417421a6dc09e114f82c1066ce0179d`, #40513712390 **SUCCESS**; #231 is closed/merged (confirmed merge `21f8ea5fc985171d5ae2287416f0ff5a8b012d63`). PR #240, #241, #242 already accepted/merged, never reopen. Windows selfhosted / operator real NTFS/SMB remains **operator-deferred**.
 - **Latest accepted queue main:** #269 owner-authorized Squash Merge `d22585b92be9b61d437cfba209902dade91c20d7` on 2026-11-01, exact reviewed HEAD `c5668c123e76ab5b85bd6506a3a505663cbbf641`; #267/#268 accepted earlier. Older dates and historical findings remain in archives.
 - **#269 merged, operational acceptance pending:** Safe strict enumeration, bounded retry, quarantine, finite recheck, healthy-row continuation and queue-integrity meter are in merged code. Verified pending markers must not be treated as sink Success. Operator Windows/SMB/live production acceptance is NOT VERIFIED (#266).
 - **#269 merged GUI feature:** shared Windows `win_gui.py` incident review and collapsible per-document progress, with bounded strict Meter readers, detailed clipboard diagnostics, and review-only append ledger. Headless GUI/API tests passed Hosted CI; physical interactive Tk acceptance remains Issue #266. Actions never delete source, authoritative hold evidence or SQL/ES sinks.
 - **#269 completed owner merge gate:** latest-head Linux E2E, Windows Hosted 3.10/3.11, changed-line scan SUCCESS, formal Codex receipt no major issues, 22/22 threads resolved, explicit 2026-11-01 owner instruction to merge, GitHub confirmed Squash Merge. Two self-hosted jobs were queued and not treated as verified; physical operator tests remain separate.
-
 ## True Open Engineering Work
-- [ ] **#313 combined candidate (PENDING):** single normalized local verdict and combined rule version; no verified completion, dispatch or ledger mutation.
+- [x] **Conservative JSON repair source integration:** #373 method counts, #371 dispatched receipt, #372 explicit opt-in source quote repair merged; strict one-shot provenance and stop/schema gates. No default activation.
+- [ ] Real provider A/B and explicit LLM repair method emission; verify provider completeness, semantic fidelity, actual savings and physical GUI/Worker behavior before deployment.
+- [ ] **#302 transport uncertainty (PENDING):** isolate verified failed Worker claim, preserve RUNNING, healthy refill; no automatic replay. Physical acceptance pending.
 - [ ] **#313 ledger seal recheck (PENDING):** transaction-local key/schema check and no implicit DB creation; no same-key rollback/multi-host proof or runtime activation.
 - [ ] **#313 input revision observation (PENDING):** compare exact projected inputs, reject ambiguity/overlap; bind observed revision only after actual dispatch provenance and sink reconciliation. No retry activation.
 - [ ] **#313 Output Profile observation (PENDING):** narrow built-in local validation, versioned contract; no provider/repair/sink ACK or retry activation. Hosted gates pending.
@@ -63,7 +63,6 @@
 - [ ] Verify GUI/Tk/PSAPI PeakWorkingSetSize, partial metric reporting and restart-capacity behavior on actual Windows; never mark partial results complete.
 - [ ] Audit ES event_ids/date-precision/stage lineage with independently confirmed sink readback; preserve source, repaired and acknowledged distinction.
 - [ ] Evaluate crash-safe checkpoint/identity, bounded reduction disk state, GUI observability and cache only after demonstrated need. Never change sensitive config or unsafe API keys.
-
 ## Recent Changes (historical progress notes; older Pending labels are superseded)
 - 2026-11-01: PR #270 Codex P1 remediation preserved exact original project, memory, and backlog snapshots; this PR's Hosted CI/Review remain independent pending gates.
 - 2026-11-01: Reconciled exact #269 Squash Merge with Hosted GitHub. Remaining next focus: Issue #266 operator-owned offline NTFS fixtures, then separately gated physical GUI/SMB/live sink evidence. No automatic production queue or data writes.
@@ -71,7 +70,6 @@
 - 2026-10-31: #268 merged. #269 staged strict restart, three-attempt retry, per-item blocked/incomplete, five 30s cooldown rechecks, persisted operator escalation and metadata-only supervisor CLI.
 - 2026-11-01: #269 GUI management and review-only audit ledger; hard safety veto on marking active blocked/writeback failures as resolved; fixed missing GUI polling callback and duplicate recovered-item adoption. **All still pending final acceptance.**
 - 2026-11-01: **Archive-first compaction**: preserved the complete 205-line prior active backlog verbatim in `.codex/archive/backlog.md-20261101-124200.md` before reducing this active summary to within 200 lines / 40 KB. Retain all old open handoffs and review traces in immutable archive.
-
 ## Archived History
 - `.codex/archive/backlog.md-20261103-134000.md` — exact pre-#276 acceptance active handoff Git blob `2fd9b9e92b384ed73faf3503f1babec6f266c454`, including original pending stage evidence.
 - `.codex/archive/backlog.md-20261102-152500.md` — exact pre-reconciliation `backlog.md` Git blob `0c6122251db1110a205f38618d5809b14441fe95`, preserved before marking #271–#274 merged; older dated Pending handoffs remain recoverable.
@@ -79,72 +77,38 @@
 - `.codex/archive/backlog.md-20261101-124200.md` — full original #269 development chronology, old active backlog immediately before latest compaction.
 - `.codex/archive/backlog.md-20261028-104900.md` — original Git blob `67b64c801806d585e246d9f0091efe4cb69d37ef`; pre-reconciliation work preserved byte-for-byte.
 - `.codex/archive/backlog.md-20261027-213700.md` — original Git blob `0a40f0a9b26d7bebb7125a790995db6b84181a4f`; earliest handoffs preserved.
-
-
-- [x] PR #269 GUI UX: selected/visible clipboard copy for ChatGPT debugging, sanitized fixed-code/counts, unknown values redacted, <=100 item cap; tests and usage docs updated.
-- [x] P2 remediation: normalize integer PK to JSON meter string row keys (including scheduler), test actual meter-file locking; active writeback errors override recovered marker and re-open old resolved review.
-- [ ] Final exact-HEAD Hosted Linux/Windows, secret scan, formal Codex Review; operator Windows acceptance and explicit high-risk owner merge authorization required.
-
-
-- [x] PR #269 detailed debugging export: opt-in full diagnostic packet with sourced UTC event chronology, mode/run identity, queue/role receipts, per-item correlated LLM timings/tokens + separate run-only events, optional identifying paths/Run ID/row ID, bounded readonly readers and sensitive-data exclusion; headless tests/docs.
-- [x] Correct Row Merger and orchestrator integer-PK writeback-failure meter mutation to str(_pk), preserving item_dir for GUI inventory; register queue-recovery quality events.
-- [ ] Exact HEAD Hosted E2E/Windows tests, changed-line secret scan, formal Codex review CLEAN; physical GUI acceptance #266 and explicit high-risk owner merge authorization. No automatic merge.
-
-
-- [x] PR #269 Windows shared GUI: paged collapsible per-row/document progress, 10-unit visual bars, selected native progress bar, priority statuses/filters/search, low-duty expanded-only background meter worker, no false writeback success. Scheduler/Consumer/Row Merger status+timestamp evidence and headless tests/docs included.
-- [x] Prior P2s: >500 review rows now paginated with known failures prioritized; old timezone-naive LLM audit lines explicitly marked unknown local timezone and not sorted into UTC chronology, future writer offset-aware. Regression tests included.
-- [ ] Latest-head CI and formal Codex review; Windows DPI and live LLM/SQL/ES/NTFS operator acceptance Issue #266. High-risk PR #269 must remain unmerged without owner permission.
-
-- [x] Formal Codex P2 remedies: per-row Unix epoch validator independent of slice counters; strict bounded 5-attempt run-meter read that raises on corrupt/permission failures and preserves previous GUI data, never falsely showing zero work. Added regression cases for 2026 epoch, invalid JSON, transient recovery, last-good display.
-- [ ] Latest-head Hosted CI and exact-head Codex Review must PASS/CLEAN; Issue #266 Windows live GUI acceptance; require explicit high-risk owner Merge authorization.
-
-
-- [x] Codex P2 on incident review: use shared strict Meter reader rather than default-empty meter_read; invalid existing JSON propagates, UI retains last valid incident list, explicit old item directory works only for missing meter. Real-file corruption/recovery and UI regression tests added.
-- [ ] Exact-head Hosted CI, no P1/P2 formal Codex findings and owner-approved high-risk Merge remain required.
-
-
-- [x] Formal Codex P2 (dd757864): detailed ChatGPT diagnostic clipboard must not use default-empty load_meter.meter_read. Now shares strict bounded reader, marks unavailable input and unknown counts explicitly, with actual-file corruption/restoration/missing/unsafe tests.
-- [ ] Exact-head full Hosted CI + clean formal Codex Review and explicit owner authorization before merge of high-risk #269.
-
+- `.codex/archive/backlog-rule-repair-pre-compaction-20261125.md` — exact prior active backlog; redundant historical #269 review blocks archived; #266 physical gate retained.
 ## 2026-11-10 / PR #301 slot refill rollout gates
 - [ ] Validate exact-head offline slot-refill tests and review, including Worker failure discovered during ACK and producer last-TODO race; then integrate only under a separate opt-in real Consumer/stage scheduler change with Queue Claim, Success/readback, resource limits, cancellation and physical Windows acceptance. No auto-deploy on running GPU tasks.
-
 ## 2026-11-10 / #302 P0→P1 queue reliability and GPU utilization
 - [ ] Complete latest-head Hosted Linux/Windows CI and Codex Review for PR #303; verify no Row Merger deadlock, null/missing Meter fail-closed and no false terminal on stage-managed registration. Merge only after gates and operator-controlled later deployment.
 - [ ] P1 PR #304 metadata-only warning for sustained running with no registered item; no running-counter clearing. Review and Hosted CI before merge.
 - [ ] Integrate #301 offline slot-refill primitive into actual Consumer only in a *separate*, opt-in and operator-gated PR with exclusive Queue receipt, ACK-before-refill, cancellation, retries, physical Windows GPU and ES readback tests.
 - [ ] Design operator-only read-only inventory of historical 19/13 receipts, verified recovery without double writeback or source loss; never edit running Meter by elapsed time.
-
 ## 2026-11-11 current Hosted reconciliation / next operator-gated work
 - [x] #303 latest HEAD formal Codex receipt, 4/4 threads resolved, Hosted Linux/Windows/secret scan PASS; Squash Merge `e86888f094a2fd56069575be8cf7378c6df45e46`. Older pending entry above is superseded; real H100/ES production acceptance remains #266.
 - [x] #301 offline slot-refill prototype and #304 metadata-only stalled-Queue warning already merged, not to be repeated.
 - [ ] Finish new **explicit-run read-only Queue receipt inventory** Hosted Linux and real Hosted Windows 3.10/3.11 CI, latest-head formal review, and only then consider merge. Counts/candidate codes must not be interpreted as automatic cleanup or verified sink ACK.
 - [ ] Operator-owned stopped-run evidence for historical 19/13 anomalies: verify exact Meter path/Run ID locally, Worker state, per-file Queue lineage and independent SQL/ES readback; no unattended repair/replay. Production slot refill remains an independent opt-in, GPU/ES-validated future task.
-
 ## 2026-11-11 / #293 first read-only phase
 - [x] #305 exact-HEAD Linux/Windows/Secret Scan PASS, clean Codex review and Squash Merge as `f5bcce83446d388bef64d68f59d4e1a54f03d17d`. Earlier #305 pending notes superseded.
 - [ ] Phase A independent PR: validate local NDJSON audit on Hosted CI and formal review, then Merge only after all normal gates. Audit is a triage tool, not authoritative real-ES evidence.
 - [ ] Operator supplies separately verified **read-only** actual ES exported-source sample and current effective rerun config; check whether Timeline minimum=1, pipeline_hash/fingerprint, stale or force rules are responsible before changing skip/retry semantics. Do not gather credentials or commit private outputs.
 - [ ] Issue #293 phase B: implement grouped Event/Timeline dates + explicit unknown semantics with hard-fail/warning separation, test source/document/force-rerun compatibility, then independently gate deployment. No bulk rewrite.
-
 ## 2026-11-11 / #293 hypothetical date rule comparison — pending verification
 - [x] #306 phase A historical Event/Timeline time audit Hosted Linux/Windows/Secret Scan and formal review PASS, Squash Merged `7b4a2cfc780909cf877950e29eb59f27842d0ef7`.
 - [ ] Phase B separate read-only `--compare-timeline-min-1` snapshot reports legacy Timeline-required hypothetical results alongside proposed validated-date/unknown distinctions; requires exact-head CI and formal Review before Merge. It never decides real rerun eligibility.
 - [ ] Before any actual ES rerun policy change: operator-verified effective config (`min_valid_count`, fingerprint, `pipeline_hash`, `force_since`, stale rules), representative private output/source validation, preservation of force-overwrite, and reliable sink readback. A runtime change must be a separately reviewed/authorized PR, not silently folded into the preview.
-
 ## 2026-11-11 — JSON repair GUI and raw diff request
 - [x] #307 hypothetical time-only old-rule preview Hosted CI/Review PASS and Squash Merged `7694678675e98034429cbcb44ea7d812b26cd09c`. No effective rerun change.
 - [ ] PR for popup-only JSON repair comparison, longer slice **hint** (basename hash cannot identify original document), run/event IDs, DPI-safe rows/scrollbars, corrected key-pattern label and payload-free change map: latest-head Hosted CI, formal Review, native GUI operator acceptance.
 - [ ] Separate high-risk explicit-opt-in **raw original/repaired local private capture + side-by-side diff** with secure file limits, retention, opt-out, confirmed clear action and exact event-linked retrieval; no raw payload in routine audit JSONL, GUI/export/console, and no default saving. Needs privacy/security review and operator approval before any live enable/deploy.
-
 ## 2026-11-11 — Slice identity path-context diagnostics
 - [ ] Exact-head Hosted Linux E2E, Windows native 3.10/3.11, Secret Scan and formal Codex Review for `fix/quality-slice-lineage-item-root-20261111`, then ordinary low-risk Squash Merge if full gates pass. Distinguish independent TODO/1.txt by work-item path context and preserve same slice through TODO/RUNNING/Success; no raw source paths or content in Quality JSONL.
 - [ ] Future separately gated **durable** item/slice provenance if moving/renaming item roots or replacing same-name prompt during rerun must be identified across machines: consider original source document PK or existing split-intent UUID at creation, never claim path fingerprints are authoritative.
 - [ ] #310 remains Draft, plaintext raw before/after capture must not be auto-merged or enabled without operator privacy/NTFS acceptance.
-
 - [ ] #293 Event-first rerun PR: independently review exact-head tests on Linux/Windows, compare effective operator-private YAML and existing stored-result audit, then explicitly authorize production policy activation; no large-scale ES reprocessing or writes performed here.
 - [ ] #293: design separate restart-safe quality repair budget (2 post-initial attempts suggested) with per-document durable ledger and operator reset. Avoid counting network retries or pending scans; no live replay authorized.
-
 - [ ] After #312 merges, verify README/help references and operator-local private ES profiles; published template deduplicated to one, but existing private profile maintenance remains operator-controlled. Confirm effective YAML/private merged rerun before production use.
 - [ ] **#312 static ES rerun preflight:** verify exact-head Hosted Linux/Windows 3.10/3.11 and changed-line secrets, formal Codex findings and fix; then operator runs static checker separately on each actual private .py/YAML pair and cross-checks representative read-only ES stored-output audit. Do not merge/activate P0 rerun policy without explicit owner risk decision; offline preview does not prove live ES pending count.
 - [x] **#314 Phase A merged** (`add3f079`): read-only saved Output Profile aggregate; Hosted Linux/Windows/Secret PASS, Codex 0 Findings. #294 cross-field implementation remains open; this does NOT authorize ES replay.
@@ -152,15 +116,11 @@
 - [x] **#316 Issue #302 Phase 2 merged** (`aa4db08`): fixed run Quality incident counts, production event validation and event-ID dedup, 2 P2 resolved, Hosted Linux/Windows/Secret/Codex PASS. Actual H100 root cause remains operator-gated; do not use this diagnostic as ES rerun evidence.
 - [x] **#317 main accepted** (`1cc24f9b`): offline Quality retry state contract and policy downgrade tests, Code Review zero findings, Hosted Linux/Windows/Secret PASS. No durable ledger or live ES rerun; #312 still needs private `news_test` impact and effective YAML policy review.
 - [ ] **#313 post-#317 remaining P1 work (accepted-main handoff retained):** Offline opt-in-OFF contract is merged, but durable cross-process CAS/claim/finalize, authenticated document/Output Profile identity, real crash and dual-Producer tests, and read-only `news_test` impact remain unimplemented. Validate actual private effective `.py` + YAML `rerun` rules against #293 before any production replay or reset. Original accepted-main architecture, decisions, known-issues, backlog and memory text are preserved verbatim in `.codex/archive/*-main-pre-pr312-sync-20261116.md`.
-
-
 ## 2026-11-17 — #310 integration into the existing GLM GUI (still Draft)
 - [x] Integrate branch tree with latest accepted main, retaining all MultiDim/ES/Quality/Queue improvements and two private-capture test gates in Hosted Linux / Windows 3.10/3.11; archive exact four prior branch .codex handoff files before reconciliation. Never create a separate long-lived production GUI fork.
 - [ ] On merged HEAD, run exact SHA Hosted Linux/Windows/secret checks, Codex review, and separately verify any self-hosted Windows queue without treating queued as pass.
 - [ ] Independent security/privacy audit and operator Windows NTFS ACL, local nonsynced storage, backup/consent/retention policy and manual-clear acceptance required before merging or enabling this sensitive original/repaired plaintext feature. Default OFF; no production Queue, ES, SQL, LLM, or disk data changed by this integration branch.
-
 ## 2026-11-17 — Windows Consumer live slot-refill rollout
-
 - [ ] 新 PR exact-head Hosted Linux CI、Windows Py3.10/3.11、Secret Scan、
       Codex Review 與所有未解 review thread 驗收後再決定合併。
 - [ ] 在可暫停的新 Windows 工作站批次跑 2-GPU 不等速請求，確認
@@ -171,8 +131,21 @@
       的獨立觀測；不能以 nvidia-smi 快照宣稱第二 GPU 閒置根因已證明。
 - [ ] 若跨平台也需要流式調度，先另案 Linux multiprocessing
       ownership／drain／deadline 一致性驗證；本 PR 不啟用。
-
 ## 2026-11-17 — project-local auto JSON repair cache verification
 - [x] Added portable project-relative protected cache bootstrap, 72h snapshot TTL/launch-and-write-and-GUI removal, total active-byte quota, GUI status, gitignore and disposable synthetic tests; CI and privacy review not yet confirmed.
 - [ ] Verify exact-head Hosted Linux E2E, Windows 3.10/3.11, secret scan, Codex findings and no unresolved threads before any merge. Verify native Windows ACL creation and Linux scheduler user permissions; do not claim real operator acceptance from Hosted.
 - [ ] On real Windows and Linux deployments, confirm checkout is local/non-synced, running identity can access cache, and archive/backup/7z/Docker excludes .runtime-private; never auto-sync plaintext repair snapshots.
+- [ ] WEB monitor: land #385 then #386/#387 and one SSE distribution consumer; verify Linux/ES and authenticated remote operation separately, implement large Audit incremental aggregation.
+- [ ] WEB-04B #386: fresh main CI/review, then #387/#390/#391; operator Linux/ES/SQL validation remains separate.
+- [ ] WEB-05A #387 fresh integration gates; then #390 SSE distributions, #391 incremental, #392 grouped comparisons, WEB-06 quality.
+- [ ] #390 fresh integration gates; then #391 incremental and #392/#393. Do not merge duplicate #389; native phases and live acceptance pending.
+- [ ] #391 fresh gates; then #392 groups/#393 quality/#394 repair. Larger exact/approximate aggregate and physical pressure tests pending.
+- [ ] #392 fresh gates; #393/#394, #395 TLS fixture, #396 central design. CENTRAL-01 registry, IPC, auto-start, runtime adapters, dashboard, PKI/history.
+- [ ] CENTRAL-01 #397 fresh gates, CENTRAL-02 singleton/daemon/local IPC, 03 runtime adapter, 04 dashboard, 05 persistent PKI/ENV, 06 history. #393/#394 integration and #395 TLS review pending.
+- [ ] #398 fresh gates, then detached readiness candidate #400, authenticated registration IPC, producer adapter. Preserve operator config.
+- [ ] Physical scheduler/browser/resource/sink/SSE UAT; no rollout.
+- [x] CENTRAL-05 #423–456 core engineering accepted (main `13c8ad9f39188171e442001945118aa45b805814`); #456 4/4 Hosted jobs, 10/10 actual fixtures, scan and exact-head Code Review clean. No extra independent review blocker under scoped owner policy.
+- [ ] Physical CENTRAL scheduler/browser/LAN/TLS/operator credentials, resource/latency/shutdown/maintenance/16-generation stress, controlled upgrade, encrypted backup custody and authorized recovery/activation UAT remain separate; preserve #395/#396 and 04E2 unresolved physical acceptance, no live rollout.
+- [ ] Minimal policy/memory replacement for #457–468 requires own CI/review; preserve original history, no optional V1 tooling. No automatic closure before accepted replacement.
+- Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot backlog.md-20261203-recovery-index.md (2391268776859c6eab5cebe9bba9f0b8c8837e2a).
+- Exact pre-closeout archive backlog.md-20261206-central05-closeout.md (ee8bf238811bc1a577ebf5ffeb490a281d45d41d); old checklists retained there.

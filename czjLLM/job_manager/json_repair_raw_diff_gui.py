@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk
+from czjLLM.job_manager.json_repair_window import retain_win32_viewer_owner
 
 
 def _common_segments(before: str, after: str) -> tuple[int, int]:
@@ -22,6 +23,17 @@ def _common_segments(before: str, after: str) -> tuple[int, int]:
     return prefix, suffix
 
 
+def _set_wrap_mode(panes, enabled: bool):
+    """Switch display wrapping only; never rewrite the private text or tags."""
+    for text, horizontal in panes:
+        text.configure(wrap="char" if enabled else "none")
+        if enabled:
+            text.xview_moveto(0)
+            horizontal.grid_remove()
+        else:
+            horizontal.grid()
+
+
 def show_private_json_diff(owner, original: str, repaired: str):
     """Side-by-side exact character views, bounded by private reader limits."""
     win = tk.Toplevel(owner)
@@ -30,7 +42,13 @@ def show_private_json_diff(owner, original: str, repaired: str):
     sh = max(520, int(win.winfo_screenheight()))
     win.geometry(f"{min(1200, sw - 80)}x{min(720, sh - 110)}")
     win.minsize(760, 430)
-    win.transient(owner)
+    # Win32 transient/tool windows can hide the native maximize/restore
+    # control. Keep Tk parent ownership, but use a normal resizable frame.
+    native_maximize = win.tk.call("tk", "windowingsystem") == "win32"
+    if native_maximize:
+        win.resizable(True, True)
+    else:
+        win.transient(owner)
 
     prefix, suffix = _common_segments(original, repaired)
     ttk.Label(
@@ -38,6 +56,19 @@ def show_private_json_diff(owner, original: str, repaired: str):
                    " 這不是語意或來源完整性驗證。"),
         padding=(10, 8),
     ).pack(fill="x")
+    # Character wrapping also handles compact JSON and long CJK strings
+    # without whitespace. Each newly opened diff defaults to readable wrap.
+    wrap_enabled = tk.BooleanVar(master=win, value=True)
+    panes = []
+    options = ttk.Frame(win, padding=(10, 0, 10, 5))
+    options.pack(fill="x")
+    ttk.Checkbutton(
+        options, text="長行自動換行（Wrap）", variable=wrap_enabled,
+        command=lambda: _set_wrap_mode(panes, wrap_enabled.get()),
+    ).pack(side="left")
+    ttk.Label(options, text="僅調整顯示，不修改 JSON 原文",
+              foreground="#555").pack(side="left", padx=(10, 0))
+
     panel = ttk.Frame(win, padding=(10, 0))
     panel.pack(fill="both", expand=True)
     panel.columnconfigure(0, weight=1, uniform="raw")
@@ -57,7 +88,7 @@ def show_private_json_diff(owner, original: str, repaired: str):
         frame.columnconfigure(0, weight=1)
         # Never publish a highlighted confidential selection through X11
         # PRIMARY merely because the user dragged across the raw text.
-        txt = tk.Text(frame, wrap="none", font=("Consolas", 10),
+        txt = tk.Text(frame, wrap="char", font=("Consolas", 10),
                       undo=False, exportselection=False,
                       relief="sunken", borderwidth=1)
         scroll_y = ttk.Scrollbar(frame, orient="vertical", command=txt.yview)
@@ -76,7 +107,9 @@ def show_private_json_diff(owner, original: str, repaired: str):
             txt.tag_add("same", f"1.0+{b}c", f"1.0+{a}c")
         txt.configure(state="disabled")
         widgets.append(txt)
+        panes.append((txt, scroll_x))
 
+    _set_wrap_mode(panes, wrap_enabled.get())
     footer = ttk.Frame(win, padding=10)
     footer.pack(fill="x")
 
@@ -95,5 +128,10 @@ def show_private_json_diff(owner, original: str, repaired: str):
                command=jump_to_change).pack(side="right", padx=(8, 0))
     ttk.Button(footer, text="關閉", command=win.destroy).pack(side="right")
     jump_to_change()
+    if native_maximize:
+        # The original geometry remains the normal/restore size. Native
+        # zoomed state retains the title bar and the Windows taskbar.
+        win.state("zoomed")
+        retain_win32_viewer_owner(win, owner)
     win.focus_set()
     return win

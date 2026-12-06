@@ -1,0 +1,5 @@
+# CENTRAL-04B1 loopback diagnostic dashboard (source candidate)
+
+Explicit Linux interactive command after upstream acceptance: python -m czjLLM.job_manager.central_dashboard /tmp/glm-central-$(id -u) --port 9010
+
+The terminal prints a private ephemeral access URL. Open it in a browser on the same host. The fragment capability is removed from the address bar and held in page memory; reopen the original URL after reload. Do not share it or forward the HTTP port. No automatic launch, production configuration changes, remote listener, TLS or persistent history yet. This separate local process reads real 04A IPC snapshots, with one-second cache and five-second refresh; failed/absent snapshot is unknown, not zero. State counts and per-run row progress are observations, not sink proof. Fixed loopback, exact Host/Origin checks, per-process bearer access, no CORS, no mutations or arbitrary files. Stop dashboard with Ctrl+C independently of the registry. Existing per-run web port may conflict; explicit alternate port supported. Actual HTTP/service tests added; browser and physical UAT pending.

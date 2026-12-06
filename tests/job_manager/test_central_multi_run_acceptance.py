@@ -1,0 +1,248 @@
+"""CENTRAL-04D6C: bounded registry and real concurrent local-source acceptance.
+
+No external LLM, SQL, ES, production paths or GPU claims. Resource samples are
+observations for this test workload, not production performance thresholds.
+"""
+import http.client
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import pytest
+
+from czjLLM.job_manager import central_audit_comparison as comparison
+from czjLLM.job_manager import central_quality_protocol as quality
+from czjLLM.job_manager import central_worker_activity as activity
+from czjLLM.job_manager.central_diagnostics import DiagnosticObservation, MAX_DIAGNOSTIC_PACKET, encode_update
+from czjLLM.job_manager.central_quality_reader import unknown
+from czjLLM.job_manager.central_run_registry import RunObservation, RunRegistry, DEFAULT_MAX_RUNS
+from czjLLM.job_manager.central_snapshot import encode_snapshot, MAX_SNAPSHOT_BYTES
+
+
+def test_central_full_registry_all_slots_capacity(tmp_path):
+    from czjLLM.job_manager.audit_distribution_incremental import IncrementalAuditReader
+    path=tmp_path/"llm_call_audit_20261202-capacity.csv"
+    path.write_text("ok,prompt_file,token_usage_source,model,base_url,input_tokens,output_tokens,elapsed_seconds\n"
+                    +"".join("YES,fixture,llm_api_usage,model"+str(i)+",http://127.0.0.1:11434,100,20,2\n"
+                             for i in range(32)),encoding="utf-8")
+    groups=comparison.project(IncrementalAuditReader().read(str(path)))
+    assert groups["total_rows"]==32 and len(groups["groups"])==32
+    calls=[{"row_alias":format(i//2+1,"020x"),"model_alias":"b"*20,"endpoint_alias":"c"*20,
+            "status":"calling","stream_event":"received","chunks":65536,
+            "thinking_seen":True,"content_seen":True,"observation_age_seconds":10,
+            "stream_elapsed_seconds":12,"last_chunk_gap_seconds":10} for i in range(24)]
+    detail={"scope":activity.SCOPE,"count":24,"omitted":0,
+            "running_rows_without_observations":0,"calls":calls}
+    q=unknown("not_initialized")
+    now=[0.]
+    reg=RunRegistry(clock=lambda:now[0])
+    gen="f"*32
+    obs=DiagnosticObservation(1,(12,12,0,12,0),(24,0,0),("observed",32,0,None,None))
+    ids=[format(i+1,"032x") for i in range(DEFAULT_MAX_RUNS)]
+    for rid in ids:
+        assert reg.publish(rid,gen,RunObservation(1,40,32,24),register=True)=="accepted"
+        assert reg.publish_diagnostic(rid,gen,obs)=="accepted"
+        assert reg.publish_comparison(rid,gen,1,groups)=="accepted"
+        assert reg.publish_worker_activity(rid,gen,1,detail)=="accepted"
+        assert reg.publish_quality(rid,gen,1,q)=="accepted"
+    assert reg.publish("e"*32,gen,RunObservation(1,1,0,0),register=True)=="capacity_exceeded"
+    assert len(encode_snapshot(reg))<=MAX_SNAPSHOT_BYTES
+    # Actual serialized stored payload size, not Python heap or process RSS.
+    sizes={"diagnostic_update_wire":sum(len(encode_update(rid,gen,obs)) for rid in ids),
+           "comparison_retained_wire":sum(map(len,reg._comparisons.values())),
+           "worker_retained_wire":sum(map(len,reg._worker_activity.values())),
+           "quality_retained_wire":sum(len(x[1]) for x in reg._quality.values())}
+    assert sizes["diagnostic_update_wire"]<=DEFAULT_MAX_RUNS*MAX_DIAGNOSTIC_PACKET
+    assert sizes["comparison_retained_wire"]<=DEFAULT_MAX_RUNS*comparison.MAX_COMPARISON_PACKET
+    assert sizes["worker_retained_wire"]<=DEFAULT_MAX_RUNS*activity.MAX_PACKET
+    assert sizes["quality_retained_wire"]<=DEFAULT_MAX_RUNS*quality.MAX_PACKET
+    for rid in (ids[0],ids[-1]):
+        assert reg.comparison_snapshot(rid)["comparison"]["total_rows"]==32
+        assert reg.worker_activity_snapshot(rid)["activity"]["count"]==24
+        assert reg.quality_snapshot(rid)["quality"]==q
+    assert reg.publish_diagnostic(ids[0],gen,DiagnosticObservation(2))=="accepted"
+    assert reg.worker_activity_snapshot(ids[0])["status"]=="unreported"
+    assert reg.comparison_snapshot(ids[0])["status"]=="unreported"
+    assert reg.worker_activity_snapshot(ids[-1])["status"]=="reported"
+    assert len(reg._worker_activity)==len(reg._comparisons)==DEFAULT_MAX_RUNS-1
+    now[0]=20
+    assert reg.quality_snapshot(ids[-1])["status"]=="lost_contact"
+    assert reg.worker_activity_snapshot(ids[-1])["status"]=="lost_contact"
+    assert not reg.snapshot()["shutdown_eligible"]
+    print("CENTRAL_CAPACITY_SAMPLE="+json.dumps({"registered":DEFAULT_MAX_RUNS,**sizes},sort_keys=True))
+
+
+def _proc_sample(pid):
+    """Linux procfs counters, no command line, paths, tokens or environment."""
+    base=Path("/proc")/str(pid)
+    raw=(base/"stat").read_text()
+    fields=raw[raw.rfind(")")+2:].split()
+    ticks=os.sysconf("SC_CLK_TCK")
+    status=dict(line.split(":",1) for line in (base/"status").read_text().splitlines() if ":" in line)
+    io=dict(line.split(":",1) for line in (base/"io").read_text().splitlines() if ":" in line)
+    return {"cpu_seconds":(int(fields[11])+int(fields[12]))/ticks,
+            "rss_kib":int(status["VmRSS"].split()[0]),
+            "threads":int(status["Threads"]),
+            "read_bytes":int(io["read_bytes"]),"write_bytes":int(io["write_bytes"]),
+            "rchar":int(io["rchar"]),"wchar":int(io["wchar"])}
+
+
+def _resource_delta(before,after):
+    return {**{key:round(after[key]-before[key],6) for key in
+               ("cpu_seconds","read_bytes","write_bytes","rchar","wchar")},
+            "rss_before_kib":before["rss_kib"],"rss_after_kib":after["rss_kib"],
+            "threads_before":before["threads"],"threads_after":after["threads"]}
+
+
+def _until(fn, seconds=30):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        result=fn()
+        if result:
+            return result
+        time.sleep(0.1)
+    pytest.fail("bounded central acceptance condition not observed")
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux private service/procfs")
+def test_central_four_real_sources_quality_stall_isolation_and_resources(tmp_path,monkeypatch):
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.central_service import (
+        probe_service,query_dashboard_link,query_service_snapshot,query_diagnostic,
+        query_comparison,query_quality,query_worker_activity,
+    )
+    from czjLLM.job_manager.worker_dispatch_observation import write_worker_dispatch_observation
+    from czjLLM.utilities.processing_quality import emit_quality_event,quality_event_path
+    reporters=[]
+    blocked=threading.Event()
+    release=threading.Event()
+    with tempfile.TemporaryDirectory(prefix="glm-multi-") as root:
+        runtime=Path(root)/"run"
+        # Owned subprocess only; never discover/terminate a user's daemon.
+        service=subprocess.Popen([sys.executable,"-m","czjLLM.job_manager.central_service",
+                                   str(runtime),"--idle-timeout","10","--dashboard-port","0"],
+                                  stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            _until(lambda:probe_service(runtime))
+            link=urlsplit(_until(lambda:query_dashboard_link(runtime)))
+            before_service=_proc_sample(service.pid)
+            before_producers=_proc_sample(os.getpid())
+            started=time.monotonic()
+            for n in range(1,5):
+                item=tmp_path/("fixture-item-"+str(n));item.mkdir()
+                audit=tmp_path/("llm_call_audit_20261202-multi-"+str(n)+".csv")
+                audit.write_text("ok,prompt_file,token_usage_source,model,base_url,input_tokens,output_tokens,elapsed_seconds\n"
+                    +("YES,fixture,llm_api_usage,model"+str(n)+",http://127.0.0.1:11434,100,20,2\n")*n,encoding="utf-8")
+                meter=tmp_path/("meter-"+str(n)+".json")
+                meter.write_text(json.dumps({"rows":{"fixture-row":{
+                    "status":"in_progress","total":20,"done":0,"queue_running":n,"item_dir":str(item)}}}),encoding="utf-8")
+                for _ in range(n):
+                    write_worker_dispatch_observation(audit_path=str(audit),item_dir=str(item),
+                        prompt_file=str(item/"chunk.txt"),worker_call_id=uuid4().hex,
+                        model_spec={"model_name":"PRIVATE_MODEL","base_url":"http://127.0.0.1:11434"},status="calling")
+                    emit_quality_event(str(audit),event="queue_recovery",code="OPERATOR_ACTION_REQUIRED",
+                                       scope="run",outcome="observed",run_id="PRIVATE_RUN")
+                reporter=CentralRuntimeMonitor(runtime,interval=0.25,idle_timeout=10,dashboard_port=0)
+                reporter.configure_documents(meter,audit)
+                reporters.append((reporter,audit))
+            first=reporters[0][0]
+            reader=first._quality_reporter._reader
+            original=reader.read
+            def stall():
+                blocked.set()
+                if not release.wait(30):
+                    return unknown("unverified")
+                return original()
+            monkeypatch.setattr(reader,"read",stall)
+            for n,(reporter,_) in enumerate(reporters,1):
+                reporter.start(SimpleNamespace(total=100,n=n*10),SimpleNamespace(n=n))
+            assert blocked.wait(10)
+            def full(rid,n,expect_quality=True):
+                d=query_diagnostic(runtime,rid)
+                g=query_comparison(runtime,rid)
+                w=query_worker_activity(runtime,rid)
+                q=query_quality(runtime,rid) if expect_quality else None
+                if not all(x and x["status"]=="reported" for x in (d,g,w)):
+                    return None
+                o=d["observation"]
+                if o["workers"] is None or o.get("audit",{}).get("status")!="observed":
+                    return None
+                if g["sequence"]!=o["sequence"] or w["sequence"]!=o["sequence"]:
+                    return None
+                assert o["audit"]["calls"]==g["comparison"]["total_rows"]==n
+                assert o["workers"]["count"]==w["activity"]["count"]==n
+                if expect_quality:
+                    if not q or q["status"]!="reported" or q["quality"]["status"]!="observed":
+                        return None
+                    assert q["quality"]["counts"]["events"]==n
+                return o["sequence"]
+            for n,(reporter,_) in enumerate(reporters,1):
+                _until(lambda:full(reporter.run_id,n,n!=1))
+            def heartbeat():
+                snap=query_service_snapshot(runtime)
+                return next((r["sequence"] for r in snap["runs"] if r["run_id"]==first.run_id
+                             and r["state"]=="running"),None) if snap else None
+            seq=_until(heartbeat)
+            _until(lambda:(heartbeat() or 0)>seq)
+            q=query_quality(runtime,first.run_id)
+            assert q and q["status"]=="unreported"
+            # Releasing the blocked reader must restore complete observation.
+            release.set()
+            _until(lambda:full(first.run_id,1))
+            def get(rid,endpoint):
+                conn=http.client.HTTPConnection(link.hostname,link.port,timeout=3)
+                try:
+                    conn.request("GET","/api/runs/"+rid+"/"+endpoint,
+                                 headers={"Authorization":"Bearer "+link.fragment})
+                    res=conn.getresponse()
+                    raw=res.read()
+                    assert res.status==200
+                    assert b"PRIVATE" not in raw
+                    return json.loads(raw)
+                finally:
+                    conn.close()
+            for n,(reporter,_) in enumerate(reporters,1):
+                for endpoint in ("diagnostics","comparison","worker-activity","quality"):
+                    data=_until(lambda: (d if (d:=get(reporter.run_id,endpoint))["status"]=="reported" else None))
+                    assert data["run_id"]==reporter.run_id
+                    assert reporter.generation not in json.dumps(data)
+            # Malformed quality in one run must not invalidate other runs or heartbeat.
+            with quality_event_path(reporters[1][1]).open("ab") as fp:
+                fp.write(b'{"partial":')
+            rid=reporters[1][0].run_id
+            def partial():
+                q=query_quality(runtime,rid)
+                return q if q and q["status"]=="reported" and q["quality"]["status"]=="incomplete_tail" else None
+            assert _until(partial)["quality"]["counts"] is None
+            _until(lambda:full(reporters[2][0].run_id,3))
+            _until(lambda:full(reporters[3][0].run_id,4))
+            assert _until(heartbeat)>seq
+            after_service=_proc_sample(service.pid)
+            after_producers=_proc_sample(os.getpid())
+            print("CENTRAL_RESOURCE_SAMPLE="+json.dumps({
+                "runs":4,"elapsed_seconds":round(time.monotonic()-started,3),
+                "service":_resource_delta(before_service,after_service),
+                "producer_test_process":_resource_delta(before_producers,after_producers),
+                "scope":"local_fixture_workload_includes_test_driver"},sort_keys=True))
+        finally:
+            release.set()
+            for reporter,_ in reporters:
+                reporter.finish("interrupted")
+                reporter.close()
+            try:
+                service.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                service.terminate()
+                try:
+                    service.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    service.kill()
+                    service.wait(timeout=3)
