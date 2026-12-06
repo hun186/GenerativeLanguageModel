@@ -1,0 +1,3 @@
+# CENTRAL-04D6A worker activity codec (candidate)
+
+Opt-in central DocumentMonitor projection adds anonymous model alias and bounded numeric last-observed age/stream elapsed/chunk gap. Legacy web shape unchanged. Reuse existing visible-page dispatch evidence (12 rows, at most 24 displayed calls). Distinguish assigned/calling and stream started/received/assembled/failed; terminal stream clock is null. No raw model/IP/paths, provider or GPU utilization claim, or stable Worker process identity. 16KiB separate strict codec with Run/generation/diagnostic sequence envelope; registry/IPC/runtime/HTTP/UI integration remains 04D6B. Real dispatch and maximum-width packet tests added; CI, browser, resource and physical UAT pending.

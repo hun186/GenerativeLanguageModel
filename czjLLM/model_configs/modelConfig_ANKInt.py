@@ -30,6 +30,24 @@ models = [
         16: {"recommend_task": ["CLASS EXT"], "nProcess": 4},
         32: {"recommend_task": ["CLASS EXT"], "nProcess": 4},
     }),
+    ("inkling-2-mini:latest", [16, 32, 64, 128], {
+        64: {
+            "workers_per_endpoint": 1,
+            "max_concurrent_per_endpoint": 1,
+            "llm_read_timeout_sec": 900,
+            "llm_round_timeout_sec": 1200,
+            "llm_max_retries": 0,
+            "thinking_level": "low",
+        },
+        128: {
+            "workers_per_endpoint": 1,
+            "max_concurrent_per_endpoint": 1,
+            "llm_read_timeout_sec": 900,
+            "llm_round_timeout_sec": 1200,
+            "llm_max_retries": 0,
+            "thinking_level": "low",
+        },
+    }),
     ("gpt-oss:latest", [4, 8, 16, 32, 64, 128], {
         32: {"nProcess": 4},
     }),

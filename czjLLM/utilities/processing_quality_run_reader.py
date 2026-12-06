@@ -56,12 +56,20 @@ class QualityRunTailReader:
     def __init__(self, path: str = "", *,
                  max_events: int = DEFAULT_MAX_EVENTS,
                  max_identity_chars: int = DEFAULT_MAX_IDENTITY_CHARS,
-                 max_line_bytes: int = DEFAULT_MAX_LINE_BYTES):
+                 max_line_bytes: int = DEFAULT_MAX_LINE_BYTES,
+                 strict_stream_bytes: int | None = None,
+                 include_queue_recovery: bool = False):
         for name, value in (("max_events", max_events),
                             ("max_identity_chars", max_identity_chars),
                             ("max_line_bytes", max_line_bytes)):
             if type(value) is not int or value < 1:
                 raise ValueError("invalid GUI quality budget: " + name)
+        if strict_stream_bytes is not None and (type(strict_stream_bytes) is not int or strict_stream_bytes < 1):
+            raise ValueError("invalid strict quality stream budget")
+        if type(include_queue_recovery) is not bool:
+            raise ValueError("invalid queue recovery projection option")
+        self._strict_stream_bytes = strict_stream_bytes
+        self._include_queue_recovery = include_queue_recovery
         self._max_events = max_events
         self._max_identity_chars = max_identity_chars
         self._max_line_bytes = max_line_bytes
@@ -90,6 +98,7 @@ class QualityRunTailReader:
         return QualityAccumulator(
             max_events=self._max_events,
             max_identity_chars=self._max_identity_chars,
+            include_queue_recovery=self._include_queue_recovery,
         )
 
     def _status_snapshot(self, *, active_incomplete: bool = False) -> dict:
@@ -124,7 +133,7 @@ class QualityRunTailReader:
         if identity[:2] != reader._file_identity or identity[2] < reader.offset:
             return True
         try:
-            with active.open("rb") as fp:
+            with reader._open() as fp:
                 st = os.fstat(fp.fileno())
                 if (st.st_dev, st.st_ino) != identity[:2]:
                     return True
@@ -138,19 +147,33 @@ class QualityRunTailReader:
                  archive_identity: tuple, ledger_identity: tuple | None) -> None:
         # Only replace previous metrics after *all* shard reads have succeeded;
         # an inconsistent sealed ledger must not be displayed as valid zeros.
-        integrity = verify_quality_manifest(active, archives)
+        archived_bytes = sum(identity[2] for _, identity in archive_identity if identity is not None)
+        if self._strict_stream_bytes is not None and archived_bytes > self._strict_stream_bytes:
+            raise QualityCapacityExceeded("quality archive byte budget exceeded")
+        def verify():
+            if self._strict_stream_bytes is None:
+                return verify_quality_manifest(active, archives)
+            return verify_quality_manifest(active, archives, max_bytes=archived_bytes)
+        integrity = verify()
         acc = self._new_accumulator()
         corrupt = 0
-        for shard in archives:
+        for shard, (_, identity) in zip(archives, archive_identity):
+            if self._strict_stream_bytes is not None and identity is None:
+                raise ValueError("quality archive disappeared")
             reader = QualityTailReader(
                 str(shard), accumulator=acc, max_line_bytes=self._max_line_bytes,
+                strict_file_bytes=identity[2] if self._strict_stream_bytes is not None else None,
             )
             reader.poll()
+            if self._strict_stream_bytes is not None and (_file_identity(shard) != identity or reader._file_identity != identity[:2]):
+                raise ValueError("quality archive changed during replay")
             if reader.offset != shard.stat().st_size:
                 raise ValueError("incomplete archived quality shard")
             corrupt += reader.skipped_corrupt_lines
         live = QualityTailReader(
             str(active), accumulator=acc, max_line_bytes=self._max_line_bytes,
+            strict_file_bytes=(self._strict_stream_bytes - archived_bytes
+                               if self._strict_stream_bytes is not None else None),
         )
         if _file_identity(active) is not None:
             live.poll()
@@ -158,7 +181,7 @@ class QualityRunTailReader:
                 != archive_identity or
                 _file_identity(manifest_path(active)) != ledger_identity):
             raise ValueError("quality archive generation changed while reading")
-        if verify_quality_manifest(active, archives) != integrity:
+        if verify() != integrity:
             raise ValueError("quality archive integrity changed while reading")
         self._active_reader = live
         self._accumulator = acc
@@ -183,6 +206,9 @@ class QualityRunTailReader:
             self._last_report = result
             return changed, result
         active = Path(self.path)
+        if self._strict_stream_bytes is not None:
+            if any(node.is_symlink() for node in (active, *active.parents)):
+                raise ValueError("unsafe quality source path")
         archives = quality_stream_segments(active)
         archive_identity = tuple((p.name, _file_identity(p)) for p in archives)
         # Retain the maximum known archive generation even if a capacity
@@ -192,6 +218,15 @@ class QualityRunTailReader:
             raise ValueError("known quality archive shard disappeared")
         ledger_identity = _file_identity(manifest_path(active))
         active_identity = _file_identity(active)
+        if self._strict_stream_bytes is not None:
+            total = sum(identity[2] for _, identity in archive_identity if identity is not None)
+            total += active_identity[2] if active_identity is not None else 0
+            if total > self._strict_stream_bytes:
+                # Remember the observed generation even on refusal; a later
+                # disappearance cannot masquerade as an empty new run.
+                self._observed_archive_count = len(archive_identity)
+                self._observed_active_identity = active_identity
+                raise QualityCapacityExceeded("quality stream byte budget exceeded")
         if self._observed_active_identity is not None and active_identity is None:
             # A known active stream may disappear only when a newly numbered
             # archive explains its rename. This matters before the *first*
@@ -252,7 +287,28 @@ class QualityRunTailReader:
             raise
         self._capacity_generation = None
         incomplete = False
-        if active_identity is not None and self._active_reader is not None:
+        if self._strict_stream_bytes is not None:
+            current = _file_identity(active)
+            reader = self._active_reader
+            if current is None:
+                if active_identity is not None or (reader is not None and reader._file_identity is not None):
+                    raise ValueError("quality active disappeared during polling")
+            else:
+                archived_bytes = sum(identity[2] for _, identity in archive_identity if identity is not None)
+                if archived_bytes + current[2] > self._strict_stream_bytes:
+                    self._observed_archive_count = len(archive_identity)
+                    self._observed_active_identity = current
+                    raise QualityCapacityExceeded("quality stream byte budget exceeded")
+                if (reader is None or reader._file_identity != current[:2]
+                        or (active_identity is not None and active_identity[:2] != current[:2])
+                        or current[2] < reader.offset):
+                    raise ValueError("quality active generation changed during polling")
+                incomplete = current[2] > reader.offset
+                active_identity = current
+            if (tuple((p.name, _file_identity(p)) for p in quality_stream_segments(active)) != archive_identity
+                    or _file_identity(manifest_path(active)) != ledger_identity):
+                raise ValueError("quality archive generation changed during polling")
+        elif active_identity is not None and self._active_reader is not None:
             current = _file_identity(active)
             if current is None or current[:2] != active_identity[:2]:
                 raise ValueError("quality active generation changed during polling")

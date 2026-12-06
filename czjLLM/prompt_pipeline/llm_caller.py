@@ -66,7 +66,11 @@ def classify_llm_call_exception(error: BaseException) -> str:
 # ===== Qwen /no_think 能力整合 =====
 # 經由 prompt_generator 暴露的統一介面，不再硬寫 "qwen"
 from czjLLM.prompt_pipeline.prompt_generator import finalize_llm_user_content
+from czjLLM.utilities.json_rule_policy import rebind_source_span_after_no_think
 from czjLLM.utilities.llm_call_audit import resolve_context_limit
+from czjLLM.prompt_pipeline.request_policy import request_policy, stream_response_enabled
+from czjLLM.prompt_pipeline.stream_completion import collect_text_completion
+from czjLLM.prompt_pipeline.stream_activity import StreamActivity, format_stream_activity
 
 
 # ===== httpx 客戶端工廠 =====
@@ -167,6 +171,9 @@ def CallLLMAPI(
     temperature: float = 1.0,
     NoThinkProcess: bool = True,  # 是否啟用 /no_think 自動附加
     http_client: Optional[httpx.Client] = None,
+    stream_activity_sink=None,
+    source_span_receipt=None,
+    source_receipt_out: Optional[dict] = None,
 ) -> Tuple[Any, float]:
     """
     呼叫 OpenAI 相容端點的簡化函式。
@@ -182,7 +189,15 @@ def CallLLMAPI(
     - response：openai.ChatCompletion 物件
     - cost_twd：估算新臺幣成本（僅 DeepSeek chat/coder 會計價，其他為 0）
     """
+    # The optional per-call sink contains only a receipt, never raw content.
+    # Clear stale receipts even if the request subsequently fails.
+    receipt_sink = source_receipt_out if type(source_receipt_out) is dict else None
+    if receipt_sink is not None:
+        receipt_sink.clear()
+    original_content = content if receipt_sink is not None else None
     model_spec = model_spec or {}
+    read_timeout, max_retries, effort = request_policy(model_spec)
+    stream_enabled = stream_response_enabled(model_spec)
 
     # 以 model_spec 覆蓋顯式參數
     model = model_spec.get("model_name", model) or model
@@ -198,15 +213,51 @@ def CallLLMAPI(
         no_think_process=NoThinkProcess,
     )
 
+    dispatched_receipt = None
+    if receipt_sink is not None and source_span_receipt is not None:
+        try:
+            dispatched_receipt = rebind_source_span_after_no_think(
+                original_content, source_span_receipt, content,
+            )
+        except Exception:
+            # Provenance is optional and never changes provider request behavior.
+            pass
+
     # 建立（或重用）http_client 與 OpenAI 客戶端
     http_client = http_client or _create_http_client()
     client = OpenAI(
         api_key=api_key or "EMPTY",
         base_url=(base_url or "").rstrip("/"),
         http_client=http_client,
+        **({"max_retries": max_retries} if max_retries is not None else {}),
     )
+    request_options = {}
+    if read_timeout is not None:
+        original = http_client.timeout
+        request_options["timeout"] = httpx.Timeout(
+            connect=original.connect, read=read_timeout,
+            write=original.write, pool=original.pool,
+        )
+    if effort is not None:
+        # Use extra_body so named efforts also work with older OpenAI SDKs.
+        # The configured provider must support reasoning_effort.
+        request_options["extra_body"] = {"reasoning_effort": effort}
 
+    if stream_enabled:
+        request_options.update(stream=True, stream_options={"include_usage": True})
     start_ts = time.time()
+    started_at = time.monotonic() if stream_enabled else None
+    def observe_stream(event):
+        if stream_activity_sink is not None:
+            try:
+                stream_activity_sink(dict(event))
+            except Exception:
+                pass
+        tlog(format_stream_activity(event))
+
+    activity = (StreamActivity(observe_stream, started_at=started_at)
+                if stream_enabled else None)
+    assembled = False
 
     try:
         response = client.chat.completions.create(
@@ -217,13 +268,29 @@ def CallLLMAPI(
             ],
             max_tokens=max_tokens,
             temperature=temperature,
+            **request_options,
         )
+        if stream_enabled:
+            # The SDK wraps transport errors while opening the request, but
+            # reading the SSE body can raise raw httpx transport exceptions.
+            # Preserve the existing typed uncertainty contract for both paths.
+            stream_request = response.response.request
+            try:
+                response = collect_text_completion(response, started_at=started_at, activity=activity)
+                assembled = True
+            except httpx.TimeoutException as exc:
+                raise APITimeoutError(request=stream_request) from exc
+            except httpx.TransportError as exc:
+                raise APIConnectionError(request=stream_request) from exc
     except (APITimeoutError, APIConnectionError) as e:
         # 讓上游重試機制處理；保留明確錯誤訊息
         raise RuntimeError(f"LLM_CALL_TIMEOUT_OR_CONN: {e}") from e
     except (RateLimitError, APIError):
         # 速率或服務端錯誤交給外層策略重試
         raise
+    finally:
+        if activity is not None:
+            activity.close(completed=assembled)
 
     elapsed = max(time.time() - start_ts, 0.0)
     p_tks, c_tks, total_tks = _calc_token_stats(response)
@@ -235,6 +302,14 @@ def CallLLMAPI(
     except Exception:
         pass
 
+    if stream_enabled:
+        def observed(value):
+            return "unknown" if value is None else f"{value:.2f}s"
+        tlog("[LLM stream completion] "
+             f"first_text={observed(response._czjllm_ttft_seconds)} | "
+             f"first_thinking={observed(response._czjllm_first_thinking_seconds)} | "
+             f"first_content={observed(response._czjllm_first_content_seconds)} | "
+             f"chunks={response._czjllm_stream_chunks}")
     cost_twd = _estimate_cost_twd(response, model=model)
     context_limit, context_source = resolve_context_limit(model_spec, response=response)
     if context_limit > 0:
@@ -262,6 +337,8 @@ def CallLLMAPI(
         )
     )
 
+    if receipt_sink is not None and dispatched_receipt is not None:
+        receipt_sink["receipt"] = dispatched_receipt
     return response, cost_twd
 
 
