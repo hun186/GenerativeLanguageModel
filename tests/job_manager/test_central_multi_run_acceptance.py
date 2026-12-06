@@ -246,3 +246,52 @@ def test_central_four_real_sources_quality_stall_isolation_and_resources(tmp_pat
                 except subprocess.TimeoutExpired:
                     service.kill()
                     service.wait(timeout=3)
+
+
+def test_central_terminal_history_projection_is_explicit_and_bounded():
+    from copy import deepcopy
+    from czjLLM.job_manager.central_terminal_history import (
+        decode_terminal_history, project_terminal_history, MAX_HISTORY_BATCH_BYTES)
+    from czjLLM.job_manager.monitoring_core import MAX_COUNT
+    now = [0.]
+    reg = RunRegistry(clock=lambda: now[0])
+    gen = "f"*32
+    ids = [format(i+1,"032x") for i in range(6)]
+    states = ["completed","failed","cancelled","interrupted","running","running"]
+    for rid,state in reversed(list(zip(ids,states))):
+        assert reg.publish(rid,gen,RunObservation(1,10,10,10,state),register=True)=="accepted"
+    now[0] = 20
+    # Even all counters complete must not turn lost contact into completion.
+    assert reg.snapshot()["counts"]["lost_contact"]==2
+    snapshot=encode_snapshot(reg)
+    packet=project_terminal_history(snapshot)
+    assert packet == project_terminal_history(snapshot)
+    view=decode_terminal_history(packet)
+    assert [r["run_id"] for r in view["records"]]==ids[:4]
+    assert [r["state"] for r in view["records"]]==states[:4]
+    assert all(r["sink_readback_verified"] is False for r in view["records"])
+    assert gen.encode() not in packet and b"observation_age_seconds" not in packet
+    assert b"generation" not in packet
+    empty=RunRegistry(clock=lambda:0.)
+    assert decode_terminal_history(project_terminal_history(encode_snapshot(empty)))["records"]==[]
+    assert project_terminal_history(b"{}") is None
+    assert project_terminal_history(None) is None
+    for key,value in (("state","lost_contact"),("sequence",True),("sink_readback_verified",True),
+                      ("generation",gen),("total",MAX_COUNT+1)):
+        bad=deepcopy(view);bad["records"][0][key]=value
+        assert decode_terminal_history(json.dumps(bad).encode()) is None
+    duplicate=deepcopy(view);duplicate["records"].append(duplicate["records"][-1])
+    assert decode_terminal_history(json.dumps(duplicate).encode()) is None
+    unordered=deepcopy(view);unordered["records"].reverse()
+    assert decode_terminal_history(json.dumps(unordered).encode()) is None
+    assert decode_terminal_history(b'{"schema":1,"schema":1,"scope":"explicit_terminal_observations","records":[]}') is None
+    assert decode_terminal_history(b" "* (MAX_HISTORY_BATCH_BYTES+1)) is None
+    # Worst allowed batch: actual registry and real serializer, no extrapolation.
+    full=RunRegistry(clock=lambda:0.)
+    for i in range(DEFAULT_MAX_RUNS):
+        assert full.publish(format(i+1,"032x"),gen,
+                            RunObservation(MAX_COUNT,MAX_COUNT,MAX_COUNT,MAX_COUNT,"interrupted"),
+                            register=True)=="accepted"
+    full_packet=project_terminal_history(encode_snapshot(full))
+    assert len(full_packet)<=MAX_HISTORY_BATCH_BYTES
+    assert len(decode_terminal_history(full_packet)["records"])==DEFAULT_MAX_RUNS
