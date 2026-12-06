@@ -1,5 +1,4 @@
 # czjLLM/job_manager/win_gui.py
-import csv
 import math
 from decimal import Decimal, ROUND_HALF_UP
 import os
@@ -7,7 +6,6 @@ import sys
 import multiprocessing as mp
 import queue as pyqueue
 import threading
-from dataclasses import dataclass
 from czjLLM.utilities.processing_quality import (
     QualityAccumulator, QualityCapacityExceeded,
 )
@@ -20,32 +18,14 @@ from czjLLM.utilities.json_repair_memory import (
 # 僅 Windows 啟用 GUI；其他平台回傳 None
 IS_WIN = (sys.platform == "win32")
 
-@dataclass
-class _GuiEvents:
-    INC_SCHED: str = "inc_sched"
-    INC_DONE:  str = "inc_done"
-    LOG:       str = "log"
-    CLOSE:     str = "close"
-    SET_TOTAL: str = "set_total"
-    RECHECK:   str = "recheck"
-    REDUCTION: str = "reduction"
-    AUDIT_PATH: str = "audit_path"
-    QUALITY_PATH: str = "quality_path"
-    RECOVERY_METER: str = "recovery_meter"
+from czjLLM.job_manager.monitoring_core import MonitorEvents as _GuiEvents
 
 
 
-_AUDIT_SERIES = (
-    ("input_tokens", "Input tokens", False),
-    ("output_tokens", "Output tokens", False),
-    ("template_tokens", "Template tokens", False),
-    ("task_text_tokens", "Task text tokens", False),
-    ("context_usage_ratio", "Context usage", True),
-    ("elapsed_seconds", "Slice time", False),
-    ("total_tok_per_s", "Total tok/s", False),
-    ("effective_tok_per_s_est", "Effective tok/s (est.)", False),
+from czjLLM.job_manager.audit_distribution import (
+    _AUDIT_SERIES, _audit_float, _audit_token_count, _audit_percentile,
+    _audit_metric_snapshot, load_llm_audit_distribution,
 )
-
 
 _AUDIT_DISTRIBUTION_HELP = {
     "input_tokens": (
@@ -99,7 +79,13 @@ def format_audit_distribution_help(metric_key: str = "") -> str:
         "每張小圖的高度都以自己的峰值正規化，所以不能拿不同小圖的線高互相比大小。\n"
         "n = 有效樣本數；P50 = 中位數；P95 = 95% 樣本不超過此值；max = 最大值。"
         "Template 通常在同一 YAML stage 內固定或近固定，因此只在標題摘要顯示 P50/P95，不另外畫曲線。"
-        "樣本很少時曲線形狀容易跳動，應優先看 P50 / P95 / max。"
+        "樣本很少時曲線形狀容易跳動，應優先看 P50 / P95 / max。\n"
+        "SSE timing 是完整串流的用戶端單調時鐘量測；TTFT 指首段非空思考或回答文字。"
+        "樣本覆蓋以所有 Audit 呼叫為分母，不代表串流成功率；缺值不補零。"
+        "TTFT 不等於 GPU prefill，原生 Prefill／Decode 仍未知。\n"
+        "Provider cache：僅對 API 明確回報 cache count 的正數輸入切片，"
+        "以快取 token 總數 ÷ 該批已回報切片的 input token 總數計算；"
+        "reported 為已回報切片數 / 符合條件切片數。缺值為 unknown，不含 heuristic。"
     )
     detail = _AUDIT_DISTRIBUTION_HELP.get(str(metric_key or ""), "")
     return f"{detail}\n\n{general}" if detail else general
@@ -225,59 +211,6 @@ def _tk_geometry_axis(
     return f"-{edge_offset:d}"
 
 
-def _audit_float(value):
-    try:
-        if value is None or str(value).strip() == "":
-            return None
-        parsed = float(value)
-        return parsed if math.isfinite(parsed) else None
-    except Exception:
-        return None
-
-
-def _audit_percentile(values, q: float) -> float:
-    ordered = sorted(float(v) for v in values)
-    if not ordered:
-        return 0.0
-    if len(ordered) == 1:
-        return ordered[0]
-    pos = min(max(float(q), 0.0), 1.0) * (len(ordered) - 1)
-    lo = int(math.floor(pos))
-    hi = int(math.ceil(pos))
-    if lo == hi:
-        return ordered[lo]
-    weight = pos - lo
-    return ordered[lo] * (1.0 - weight) + ordered[hi] * weight
-
-
-def _audit_metric_snapshot(values, bins: int = 24) -> dict:
-    vals = [float(v) for v in values if v is not None and math.isfinite(float(v))]
-    if not vals:
-        return {
-            "count": 0, "min": 0.0, "p50": 0.0, "p95": 0.0, "max": 0.0,
-            "mean": 0.0, "histogram": (),
-        }
-    lo, hi = min(vals), max(vals)
-    bucket_count = max(1, int(bins))
-    counts = [0] * bucket_count
-    if hi <= lo:
-        counts[0] = len(vals)
-    else:
-        span = hi - lo
-        for value in vals:
-            idx = min(bucket_count - 1, int(((value - lo) / span) * bucket_count))
-            counts[idx] += 1
-    return {
-        "count": len(vals),
-        "min": lo,
-        "p50": _audit_percentile(vals, 0.50),
-        "p95": _audit_percentile(vals, 0.95),
-        "max": hi,
-        "mean": sum(vals) / len(vals),
-        "histogram": tuple(counts),
-    }
-
-
 def select_audit_axis_ticks(snapshot: dict, plot_width: float, suffix: str = "") -> tuple[dict, ...]:
     """Select min/P50/P95/max labels while avoiding duplicate/overlapping text."""
     if int(snapshot.get("count", 0) or 0) <= 0:
@@ -304,94 +237,6 @@ def select_audit_axis_ticks(snapshot: dict, plot_width: float, suffix: str = "")
     return tuple(sorted(accepted, key=lambda item: item["x"]))
 
 
-def load_llm_audit_distribution(audit_path: str) -> dict:
-    """Read the append-only numeric audit metadata; never read prompt/output payloads."""
-    values = {name: [] for name, _, _ in _AUDIT_SERIES}
-    calls = failures = component_rows = 0
-    provider_rows = heuristic_rows = 0
-    prior_templates = {}
-    if audit_path:
-        try:
-            with open(audit_path, "r", newline="", encoding="utf-8") as fp:
-                for row in csv.DictReader(fp):
-                    if not isinstance(row, dict):
-                        continue
-                    calls += 1
-                    if str(row.get("ok", "")).strip().upper() == "NO":
-                        failures += 1
-                    usage_source = str(row.get("token_usage_source", "") or "").strip().lower()
-                    has_api_usage = usage_source in {"", "llm_api_usage"}
-                    is_slice = bool(str(row.get("prompt_file", "") or "").strip())
-                    has_components = False
-                    for name, _, as_percent in _AUDIT_SERIES:
-                        if name in {"total_tok_per_s", "effective_tok_per_s_est"}:
-                            continue
-                        if name in {"input_tokens", "output_tokens", "context_usage_ratio"} and not has_api_usage:
-                            continue
-                        if name == "elapsed_seconds" and not is_slice:
-                            continue
-                        parsed = _audit_float(row.get(name))
-                        if parsed is None:
-                            continue
-                        values[name].append(parsed * 100.0 if as_percent else parsed)
-                        if name in {"template_tokens", "task_text_tokens"}:
-                            has_components = True
-                    if has_components:
-                        component_rows += 1
-
-                    # Derive directly from API In + Out; existing processing_tps
-                    # uses API total_tokens and has a different zero-time fallback.
-                    if not is_slice or usage_source != "llm_api_usage":
-                        continue
-                    elapsed = _audit_float(row.get("elapsed_seconds"))
-                    inp = _audit_float(row.get("input_tokens"))
-                    out = _audit_float(row.get("output_tokens"))
-                    if elapsed is None or elapsed <= 0 or inp is None or out is None or min(inp, out) < 0:
-                        continue
-                    values["total_tok_per_s"].append((inp + out) / elapsed)
-                    cached = _audit_float(row.get("cached_input_tokens"))
-                    if (row.get("cached_input_token_source") == "provider_usage"
-                            and cached is not None and 0 <= cached <= inp):
-                        values["effective_tok_per_s_est"].append((inp - cached + out) / elapsed)
-                        provider_rows += 1
-                        continue
-
-                    task_tokens = _audit_float(row.get("task_text_tokens"))
-                    template = _audit_float(row.get("template_tokens"))
-                    stage = str(row.get("stage_identity", "") or "").strip()
-                    source = str(row.get("prompt_component_token_source", "") or "").strip()
-                    if (not stage or not source or task_tokens is None or template is None
-                            or min(task_tokens, template) < 0):
-                        continue
-                    group = (row.get("model", ""), row.get("base_url", ""),
-                             row.get("task", ""), stage, source)
-                    # Running floor/ceiling avoid O(n²) rescans on long jobs.
-                    prior = prior_templates.setdefault(
-                        group, {"count": 0, "min": template, "max": template}
-                    )
-                    if prior["count"] >= 2:
-                        floor, ceiling = prior["min"], prior["max"]
-                        tolerance = max(1.0, floor * 0.05)
-                        # Not token-level prefix proof. Require stable stage/size
-                        # across prior requests; discount possible reusable floor.
-                        if ceiling - floor <= tolerance and abs(template - floor) <= tolerance:
-                            possibly_cached = min(template, floor * 0.5)
-                            estimated_input = task_tokens + max(0.0, template - possibly_cached)
-                            values["effective_tok_per_s_est"].append((estimated_input + out) / elapsed)
-                            heuristic_rows += 1
-                    prior["count"] += 1
-                    prior["min"] = min(prior["min"], template)
-                    prior["max"] = max(prior["max"], template)
-        except (OSError, csv.Error, UnicodeError):
-            pass
-    return {
-        "calls": calls, "failures": failures, "component_rows": component_rows,
-        "effective_provider_rows": provider_rows,
-        "effective_heuristic_rows": heuristic_rows,
-        "metrics": {name: _audit_metric_snapshot(values[name]) for name, _, _ in _AUDIT_SERIES},
-    }
-
-
 def _fmt_audit_number(value: float) -> str:
     # Normalize binary percentile-interpolation artifacts (e.g. 67.74999..)
     # before decimal half-up rounding, preserving full comma-grouped digits.
@@ -400,6 +245,40 @@ def _fmt_audit_number(value: float) -> str:
         return "unknown"
     decimal_value = Decimal(format(number, ".15g"))
     return f"{decimal_value.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP):,.1f}"
+
+
+def format_provider_cache_summary(stats: dict) -> str:
+    cache = stats.get("provider_cache", {}) or {}
+    eligible = int(cache.get("eligible_rows", 0) or 0)
+    observed = int(cache.get("observed_rows", 0) or 0)
+    pct = cache.get("hit_pct")
+    hit = (f"{_fmt_audit_number(pct)}%" if observed > 0 and pct is not None
+           else "unknown")
+    return f"Provider cache {hit} (reported {observed:,}/{eligible:,} eligible slices)"
+
+
+def format_stream_timing_summary(stats: dict) -> str:
+    timing = stats.get("stream_timing") or {}
+    if not timing:
+        return ""
+    labels = (("stream_ttft_seconds", "TTFT", "s"),
+              ("stream_first_thinking_seconds", "First thinking", "s"),
+              ("stream_first_content_seconds", "First content", "s"),
+              ("stream_chunks", "Chunks", ""))
+    metrics = timing.get("metrics", {})
+    parts = []
+    for key, label, unit in labels:
+        value = metrics.get(key, {})
+        count = int(value.get("count", 0))
+        if count:
+            parts.append(f"{label} P50/P95 {_fmt_audit_number(value['p50'])}/"
+                         f"{_fmt_audit_number(value['p95'])}{unit} (n={count:,})")
+        else:
+            parts.append(f"{label} unknown")
+    return (" · SSE timing (client; all audit calls) "
+            f"{timing['observed_rows']:,}/{timing['audit_rows']:,} · "
+            + " · ".join(parts)
+            + f" · No text {timing['no_text_rows']:,} · Invalid {timing['invalid_rows']:,}")
 
 
 def format_llm_audit_summary(stats: dict) -> str:
@@ -439,7 +318,9 @@ def format_llm_audit_summary(stats: dict) -> str:
     return (
         f"Calls {calls:,} · {context_text} · "
         f"{input_text} · {output_text} · {template_text} · "
-        f"{latency_text} · Components {component_rows:,}/{calls:,}"
+        f"{latency_text} · Components {component_rows:,}/{calls:,} · "
+        f"{format_provider_cache_summary(stats)}"
+        f"{format_stream_timing_summary(stats)}"
     )
 
 def _reduction_mode(stats: dict) -> str:
@@ -1725,6 +1606,7 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
     _document_snapshot = {}
     _document_page = 0
     _document_snapshot_args = None
+    _document_display_args = None
     _document_results = pyqueue.Queue(maxsize=1)
     _document_filter = tk.StringVar(value="目前處理")
     _document_query = tk.StringVar(value="")
@@ -1845,6 +1727,70 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
         document_frame, maximum=100, value=0,
     )
     document_selected_bar.pack(fill="x", pady=(0, 3))
+    document_activity_label = ttk.Label(document_frame, foreground="#555", wraplength=720,
+                                        text="點選一列查看呼叫等待時間（本機估計）")
+    document_activity_label.pack(fill="x", pady=(0, 3))
+    _activity_window = None
+    _activity_text = None
+    _activity_rendered = None
+
+    def _close_activity_window():
+        nonlocal _activity_window, _activity_text, _activity_rendered
+        if _activity_window is not None:
+            _activity_window.destroy()
+        _activity_window = _activity_text = _activity_rendered = None
+
+    def _open_activity_window():
+        nonlocal _activity_window, _activity_text
+        if _activity_window is not None:
+            _activity_window.lift()
+            return
+        _activity_window = tk.Toplevel(root)
+        _activity_window.title("目前頁 Worker 呼叫活動（最後觀測）")
+        _activity_window.geometry("900x430")
+        _activity_window.protocol("WM_DELETE_WINDOW", _close_activity_window)
+        frame = ttk.Frame(_activity_window, padding=8)
+        frame.pack(fill="both", expand=True)
+        scroll = ttk.Scrollbar(frame, orient="vertical")
+        _activity_text = tk.Text(frame, wrap="word", state="disabled",
+                                 yscrollcommand=scroll.set)
+        scroll.configure(command=_activity_text.yview)
+        scroll.pack(side="right", fill="y")
+        _activity_text.pack(side="left", fill="both", expand=True)
+        _document_activity_tick()
+
+    ttk.Button(document_frame, text="目前頁 Worker 呼叫活動",
+               command=_open_activity_window).pack(anchor="w", pady=(0, 3))
+
+    def _document_activity_tick():
+        nonlocal _activity_rendered
+        from czjLLM.job_manager.document_progress import format_activity_clock, format_page_activity
+        current_args = (_recovery_meter_path, _document_filter.get(),
+                        _document_query.get().strip()[:100], _document_page, _audit_path)
+        label = "點選一列查看呼叫等待時間（本機估計）"
+        sel = document_grid.selection()
+        if sel and _document_display_args == current_args:
+            try:
+                row = _document_snapshot["shown"][int(sel[0])]
+            except (ValueError, TypeError, KeyError, IndexError):
+                pass
+            else:
+                label = format_activity_clock(row.get("activity_clock"), monotonic_s=time.monotonic())
+        elif sel:
+            label = "呼叫觀測待重新核對"
+        if document_activity_label.cget("text") != label:
+            document_activity_label.configure(text=label)
+        if _activity_text is not None:
+            snap = _document_snapshot if _document_display_args == current_args else None
+            rendered = format_page_activity(snap, monotonic_s=time.monotonic())
+            if rendered != _activity_rendered:
+                top = _activity_text.yview()[0]
+                _activity_text.configure(state="normal")
+                _activity_text.delete("1.0", "end")
+                _activity_text.insert("1.0", rendered)
+                _activity_text.configure(state="disabled")
+                _activity_text.yview_moveto(top)
+                _activity_rendered = rendered
 
     def _document_selected(_event=None):
         sel = document_grid.selection()
@@ -1920,7 +1866,7 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
         ).start()
 
     def _document_results_poll():
-        nonlocal _document_busy, _document_snapshot, _document_page
+        nonlocal _document_busy, _document_snapshot, _document_page, _document_display_args
         if not root.winfo_exists():
             return
         try:
@@ -1929,22 +1875,26 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
             pass
         else:
             _document_busy = False
-            if ok:
-                _document_snapshot = result
-                _document_page = result["page"]
+            current_args = (_recovery_meter_path, _document_filter.get(),
+                            _document_query.get().strip()[:100], _document_page, _audit_path)
+            if not _document_expanded or _document_snapshot_args != current_args:
+                # Never pair an unrendered result with the old grid selection.
+                _document_display_args = None
+            elif ok:
                 if _document_expanded:
                     previous_selection = document_grid.selection()
-                    old_key = ""
-                    if previous_selection:
-                        vals = document_grid.item(previous_selection[0], "values")
-                        if vals:
-                            old_key = str(vals[0])
+                    old_key = None
+                    if previous_selection and _document_display_args == current_args:
+                        try:
+                            old_key = _document_snapshot["shown"][int(previous_selection[0])]["key"]
+                        except (ValueError, TypeError, KeyError, IndexError):
+                            pass
                     children = document_grid.get_children()
                     if children:
                         document_grid.delete(*children)
                     restored_iid = None
                     for idx, item in enumerate(result["shown"]):
-                        if item["label"] == old_key:
+                        if item["key"] == old_key:
                             restored_iid = str(idx)
                         tag = ("error",) if item["error"] else (
                             ("running",) if (item["running"] or 0) else ()
@@ -1958,6 +1908,10 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
                                 item["updated_text"],
                             ),
                         )
+                    # Commit the snapshot and scope only after rendering the grid.
+                    _document_snapshot = result
+                    _document_page = result["page"]
+                    _document_display_args = (*current_args[:3], result["page"], current_args[4])
                     if restored_iid is not None:
                         document_grid.selection_set(restored_iid)
                     _document_selected()
@@ -1974,21 +1928,25 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
                     document_detail.configure(
                         text=(result.get("notice") or "")
                         + f"；顯示 {len(result['shown'])}/{result['matching']} 筆。"
-                        + "切片100%≠寫回完成；模型／IP 僅顯示已記錄的 LLM Audit，"
-                        + "並非未完成呼叫的即時端點；merged 非獨立 sink readback。"
+                        + "切片100%≠寫回完成；模型／IP 為 Audit 或 Worker 最後觀測，"
+                        + "計時為本機估計，不代表 GPU 活動；merged 非獨立 sink readback。"
                     )
                 _document_header()
             else:
+                _document_display_args = None
                 document_detail.configure(
                     text=f"列進度暫無法讀取（{result}）。原始任務不受影響。"
                 )
         if _document_expanded:
+            _document_activity_tick()
             _request_document_snapshot()
         root.after(250, _document_results_poll)
 
     def _toggle_document():
-        nonlocal _document_expanded, _document_last_refresh
+        nonlocal _document_expanded, _document_last_refresh, _document_display_args
         _document_expanded = not _document_expanded
+        _document_display_args = None
+        document_activity_label.configure(text="呼叫觀測待重新核對")
         if _document_expanded:
             document_frame.pack(fill="x")
             # Reclaim log request-height rather than creating two overflowing
@@ -2001,6 +1959,7 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
             _document_last_refresh = 0
             _request_document_snapshot(force=True)
         else:
+            _close_activity_window()
             document_frame.pack_forget()
             txt.configure(height=15)
         _document_header()

@@ -11,6 +11,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  central-security-fixture:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-e2e.txt
+      - name: Install isolated fixture dependencies
+        run: python -m pip install -r requirements-e2e.txt
+      - name: Execute exact-head CENTRAL-05 security fixtures
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m czjLLM.cli_tools.central_security_fixture_acceptance --expected-head "$EXPECTED_HEAD" --confirm-disposable-fixtures
+
   offline-e2e:
     runs-on: ubuntu-latest
     steps:
@@ -52,7 +75,13 @@ jobs:
       - name: Run offline production E2E gate
         run: python -m pytest -q tests/e2e -m e2e --maxfail=1 --disable-warnings
       - name: Run focused quality GUI, bounded memory, archival continuity and SHA256 manifest regressions
-        run: python -m pytest -q tests/job_manager/test_win_gui_llm_audit.py tests/job_manager/test_win_gui_incident_header_layout.py tests/job_manager/test_win_gui_main_vertical_scroll.py tests/job_manager/test_document_model_endpoint.py tests/job_manager/test_document_model_endpoint_incremental.py tests/job_manager/test_worker_dispatch_observation.py tests/prompt_pipeline/test_llm_call_audit.py tests/prompt_pipeline/test_split_retry_lineage.py tests/prompt_pipeline/test_worker_split_family_audit.py tests/test_processing_quality.py tests/test_required_output_guard.py tests/test_json_finish_reason_guard.py tests/test_json_rule_repair.py tests/test_json_repair_analysis_gui.py tests/test_json_repair_change_map.py tests/test_quality_slice_lineage.py tests/test_json_repair_private_capture.py tests/test_json_repair_auto_store.py tests/test_json_repair_memory.py tests/test_processing_quality_report.py tests/test_processing_quality_incident_drilldown.py tests/test_processing_quality_rotation.py tests/test_processing_quality_manifest.py tests/test_processing_quality_gui_continuity.py tests/test_processing_quality_gui_budgets.py tests/test_processing_quality_disk_spill.py tests/test_processing_quality_benchmark.py --maxfail=1 --disable-warnings
+        run: python -m pytest -q tests/job_manager/test_web_monitor.py tests/job_manager/test_monitoring_core.py tests/job_manager/test_central_operator_acceptance.py tests/job_manager/test_central_pki.py tests/job_manager/test_win_gui_llm_audit.py tests/job_manager/test_win_gui_incident_header_layout.py tests/job_manager/test_win_gui_main_vertical_scroll.py tests/job_manager/test_document_model_endpoint.py tests/job_manager/test_document_model_endpoint_incremental.py tests/job_manager/test_worker_dispatch_observation.py tests/prompt_pipeline/test_llm_call_audit.py tests/prompt_pipeline/test_split_retry_lineage.py tests/prompt_pipeline/test_worker_split_family_audit.py tests/test_processing_quality.py tests/test_required_output_guard.py tests/test_json_finish_reason_guard.py tests/test_json_rule_repair.py tests/test_json_repair_analysis_gui.py tests/test_json_repair_change_map.py tests/test_quality_slice_lineage.py tests/test_json_repair_private_capture.py tests/test_json_repair_auto_store.py tests/test_json_repair_memory.py tests/test_processing_quality_report.py tests/test_processing_quality_incident_drilldown.py tests/test_processing_quality_rotation.py tests/test_processing_quality_manifest.py tests/test_processing_quality_gui_continuity.py tests/test_processing_quality_gui_budgets.py tests/test_processing_quality_disk_spill.py tests/test_processing_quality_benchmark.py --maxfail=1 --disable-warnings
+
+      - name: Central multi-run resource evidence
+        run: python -m pytest -q -s tests/job_manager/test_central_multi_run_acceptance.py --maxfail=1 --disable-warnings
+
+      - name: Central Registry authorization numeric evidence
+        run: python -m pytest -q -s tests/job_manager/test_central_pki.py -k authorization_measured_generations_and_ipc --maxfail=1 --disable-warnings
       - name: Verify stopped-producer interrupted JSONL rotation recovery
         run: python -m pytest -q tests/test_processing_quality_recovery.py --maxfail=1 --disable-warnings
       - name: Verify RUNNING recovery and Worker Success no-clobber publication
@@ -64,7 +93,7 @@ jobs:
       - name: Verify real Windows Consumer per-worker ACK and refill (offline)
         run: python -m pytest -q tests/prompt_pipeline/test_consumer_live_slot_refill.py tests/prompt_pipeline/test_debug_snapshot_combined.py --maxfail=1 --disable-warnings
       - name: Verify endpoint owned leases and legacy fallback behavior
-        run: python -m pytest -q tests/infrastructure/test_ollama_lb_lock_timeout.py tests/infrastructure/test_ollama_lb_heartbeat.py tests/prompt_pipeline/test_worker_phase_quality.py --maxfail=1 --disable-warnings
+        run: python -m pytest -q tests/infrastructure/test_ollama_lb_lock_timeout.py tests/infrastructure/test_ollama_lb_heartbeat.py tests/infrastructure/test_ollama_endpoint_admission.py tests/prompt_pipeline/test_dispatch_parallelism.py tests/prompt_pipeline/test_endpoint_worker_capacity.py tests/prompt_pipeline/test_worker_phase_quality.py --maxfail=1 --disable-warnings
       - name: Verify read-only LLM dispatch idle diagnostic snapshots
         run: python -m pytest -q tests/prompt_pipeline/test_llm_dispatch_idle_diagnostic.py --maxfail=1 --disable-warnings
       - name: Verify read-only queue recovery inventory and secret-free CLI output
@@ -96,7 +125,7 @@ jobs:
       - name: Run Stage orchestration incident regressions
         run: python -m pytest -q tests/prompt_pipeline/test_stage_quality_incidents.py tests/prompt_pipeline/test_simulated_multistage_e2e.py --maxfail=1 --disable-warnings
       - name: Run leaf Worker and SDK-type error classification regressions
-        run: python -m pytest -q tests/prompt_pipeline/test_worker_phase_quality.py tests/prompt_pipeline/test_llm_sdk_error_classification.py --maxfail=1 --disable-warnings
+        run: python -m pytest -q tests/prompt_pipeline/test_worker_phase_quality.py tests/prompt_pipeline/test_llm_sdk_error_classification.py tests/prompt_pipeline/test_ollama_native_performance_probe.py --maxfail=1 --disable-warnings
       - name: Run offline LLM call failure taxonomy regressions
         run: python -m pytest -q tests/test_llm_failure_report.py tests/test_llm_lineage_evidence.py tests/test_processing_quality_report.py --maxfail=1 --disable-warnings
       - name: Run focused aggregate lineage regression tests

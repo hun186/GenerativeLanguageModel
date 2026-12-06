@@ -1,0 +1,364 @@
+"""CENTRAL-04B1 explicit loopback diagnostic dashboard; independent of daemon."""
+import argparse
+import hmac
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+import secrets
+import re
+import socket
+import threading
+import sys
+import time
+
+from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
+from czjLLM.job_manager.web_monitor_tls import MonitorTLS, tls_from_environ
+from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+from czjLLM.job_manager.central_pki import PKIUnavailable, maintain_server_identity
+
+
+class DashboardServer(HTTPServer):
+    allow_reuse_address = False
+    request_queue_size = 8
+
+    def __init__(self, runtime_dir, port, *, snapshot_provider=None, diagnostic_provider=None,
+                 comparison_provider=None, quality_provider=None, worker_activity_provider=None,
+                 tls=None, operator_registry=None, maintenance_days=None, maintenance_interval=3600):
+        if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
+            raise ValueError("Linux dashboard only")
+        if tls is not None and type(tls) is not MonitorTLS:
+            raise ValueError("invalid TLS configuration")
+        if operator_registry is not None and (type(operator_registry) is not OperatorRegistryTLS or tls is not None):
+            raise ValueError("registry TLS and manual TLS are mutually exclusive")
+        if (type(maintenance_interval) is not int or not 1 <= maintenance_interval <= 86400
+                or (maintenance_days is not None and (
+                    operator_registry is None or type(maintenance_days) is not int
+                    or not 1 <= maintenance_days <= 90))):
+            raise ValueError("invalid explicit TLS maintenance policy")
+        self._operator_registry = operator_registry
+        self._maintenance_days = maintenance_days
+        self._maintenance_interval = maintenance_interval
+        self._maintenance_thread = None
+        self._refresh_lock = threading.Lock()
+        self._tls_ready = True
+        self._leaf_pin = None
+        self._leaf_expiry = None
+        transport = operator_registry if operator_registry is not None else tls
+        if operator_registry is not None:
+            self._tls_context, self._leaf_pin, self._leaf_expiry = operator_registry.context_state()
+        else:
+            self._tls_context = transport.context() if transport is not None else None
+        self._bind_host = transport.host if transport is not None else "127.0.0.1"
+        self.runtime_dir = runtime_dir
+        self.snapshot_provider = snapshot_provider
+        self.diagnostic_provider = diagnostic_provider
+        self.comparison_provider = comparison_provider
+        self.quality_provider = quality_provider
+        self.worker_activity_provider = worker_activity_provider
+        self._stop = threading.Event()
+        self._active_lock = threading.Lock()
+        self._active = None
+        self._thread = None
+        self.access = secrets.token_urlsafe(32)
+        self._cached_at = None
+        self._cached = None
+        super().__init__((self._bind_host, port), _Handler)
+
+    @property
+    def origin(self):
+        scheme = "https" if self._tls_context is not None else "http"
+        authority = self._bind_host if scheme == "https" and self.server_port == 443 else self._bind_host + ":" + str(self.server_port)
+        return scheme + "://" + authority
+
+    @property
+    def authorities(self):
+        values = [self._bind_host + ":" + str(self.server_port)]
+        if self._tls_context is not None and self.server_port == 443:
+            values.append(self._bind_host)
+        return tuple(values)
+
+    @property
+    def operator_url(self):
+        return self.origin + "/#" + self.access
+
+    def _tls_available_locked(self):
+        return (not self._stop.is_set() and self._tls_ready
+                and (self._leaf_expiry is None or time.time() < self._leaf_expiry))
+
+    @property
+    def available_operator_url(self):
+        """Discovery is unavailable when new TLS admissions are blocked."""
+        with self._active_lock:
+            return self.operator_url if self._tls_available_locked() else None
+
+    def refresh_registry_tls(self):
+        """Revalidate and publish a new context; never mutate an active context."""
+        if self._operator_registry is None or self._stop.is_set():
+            return False
+        with self._refresh_lock:
+            if self._stop.is_set():
+                return False
+            try:
+                registry = self._operator_registry
+                if self._maintenance_days is not None:
+                    maintain_server_identity(registry.directory, registry.host,
+                                             registry.server_pin, renewal_days=self._maintenance_days)
+                context, pin, expiry = registry.context_state()
+            except (PKIUnavailable, OSError, ValueError):
+                with self._active_lock:
+                    self._tls_ready = False
+                return False
+            with self._active_lock:
+                if self._stop.is_set():
+                    return False
+                if pin != self._leaf_pin or not self._tls_ready:
+                    self._tls_context = context
+                    self._leaf_pin = pin
+                    self._leaf_expiry = expiry
+                self._tls_ready = True
+                return True
+
+    def _maintain_managed(self):
+        while not self._stop.wait(self._maintenance_interval):
+            self.refresh_registry_tls()
+
+    def get_request(self):
+        conn, addr = super().get_request()
+        conn.settimeout(1)
+        # Track the actual TLS socket before bounded handshake.
+        try:
+            with self._active_lock:
+                if not self._tls_available_locked():
+                    raise OSError("dashboard admission unavailable")
+                context = self._tls_context
+                if context is not None:
+                    conn = context.wrap_socket(conn, server_side=True,
+                                               do_handshake_on_connect=False)
+                self._active = conn
+            if context is not None:
+                conn.do_handshake()
+            return conn, addr
+        except (OSError, ValueError):
+            conn.close()
+            with self._active_lock:
+                if self._active is conn:
+                    self._active = None
+            raise OSError("dashboard connection unavailable") from None
+
+    def handle_error(self, request, client_address):
+        # Do not log traceback or peer address.
+        pass
+
+    def shutdown_request(self, request):
+        try:
+            super().shutdown_request(request)
+        finally:
+            with self._active_lock:
+                if self._active is request:
+                    self._active = None
+
+    def start_managed(self):
+        """One HTTP worker, separate from registration admission."""
+        self.timeout = 0.2
+        self.socket.settimeout(0.2)
+        self._thread = threading.Thread(target=self._serve_managed,
+                                        name="glm-central-http", daemon=True)
+        self._thread.start()
+        if self._maintenance_days is not None:
+            self._maintenance_thread = threading.Thread(target=self._maintain_managed,
+                name="glm-central-tls-maintenance", daemon=True)
+            self._maintenance_thread.start()
+
+    def _serve_managed(self):
+        while not self._stop.is_set():
+            self.handle_request()
+
+    def close_managed(self):
+        self._stop.set()
+        with self._active_lock:
+            if self._active is not None:
+                try:
+                    self._active.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=2)
+        if self._maintenance_thread is not None and self._maintenance_thread.is_alive():
+            self._maintenance_thread.join(timeout=2)
+        self.server_close()
+
+    def diagnostic(self, run_id):
+        if self.diagnostic_provider is not None:
+            return self.diagnostic_provider(run_id)
+        from czjLLM.job_manager.central_service import query_diagnostic
+        return query_diagnostic(self.runtime_dir, run_id)
+
+    def comparison(self, run_id):
+        if self.comparison_provider is not None:
+            return self.comparison_provider(run_id)
+        from czjLLM.job_manager.central_service import query_comparison
+        return query_comparison(self.runtime_dir, run_id)
+
+    def quality(self, run_id):
+        if self.quality_provider is not None:
+            return self.quality_provider(run_id)
+        from czjLLM.job_manager.central_service import query_quality
+        return query_quality(self.runtime_dir, run_id)
+
+    def worker_activity(self, run_id):
+        if self.worker_activity_provider is not None:
+            return self.worker_activity_provider(run_id)
+        from czjLLM.job_manager.central_service import query_worker_activity
+        return query_worker_activity(self.runtime_dir, run_id)
+
+    def snapshot(self):
+        now = time.monotonic()
+        if self._cached_at is None or now - self._cached_at >= 1:
+            if self.snapshot_provider is not None:
+                self._cached = self.snapshot_provider()
+            else:
+                from czjLLM.job_manager.central_service import query_service_snapshot
+                self._cached = query_service_snapshot(self.runtime_dir)
+            self._cached_at = time.monotonic()
+        return self._cached
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _send(self, status, content, content_type="text/plain; charset=utf-8"):
+        body = content.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _local_headers(self):
+        hosts = self.server.authorities
+        scheme = "https" if self.server._tls_context is not None else "http"
+        origins = tuple([scheme + "://" + host] for host in hosts)
+        return (self.headers.get_all("Host") in tuple([host] for host in hosts)
+                and self.headers.get_all("Origin") in (None, *origins)
+                and self.headers.get_all("Sec-Fetch-Site") in (None, ["same-origin"], ["none"])
+                and self.headers.get_all("Transfer-Encoding") is None
+                and self.headers.get_all("Content-Length") in (None, ["0"]))
+
+    def do_GET(self):
+        if not self._local_headers():
+            return self._send(403, "forbidden")
+        registry = self.server._operator_registry
+        if registry is not None and not registry.allows(self.connection, cancel_event=self.server._stop):
+            return self._send(403, "forbidden")
+        assets = {"/": (HTML, "text/html; charset=utf-8"),
+                  "/dashboard.css": (CSS, "text/css; charset=utf-8"),
+                  "/dashboard.js": (JS, "text/javascript; charset=utf-8")}
+        if self.path in assets:
+            return self._send(200, *assets[self.path])
+        detail = re.fullmatch(r"/api/runs/([0-9a-f]{32})", self.path)
+        diagnostic = re.fullmatch(r"/api/runs/([0-9a-f]{32})/diagnostics", self.path)
+        grouped = re.fullmatch(r"/api/runs/([0-9a-f]{32})/comparison", self.path)
+        quality_view = re.fullmatch(r"/api/runs/([0-9a-f]{32})/quality", self.path)
+        activity_view = re.fullmatch(r"/api/runs/([0-9a-f]{32})/worker-activity", self.path)
+        if self.path != "/api/runs" and detail is None and diagnostic is None and grouped is None and quality_view is None and activity_view is None:
+            return self._send(404, "not found")
+        supplied = self.headers.get_all("Authorization")
+        expected = "Bearer " + self.server.access
+        if (supplied is None or len(supplied) != 1
+                or not supplied[0].isascii()
+                or not hmac.compare_digest(supplied[0], expected)):
+            return self._send(401, "unauthorized")
+        if diagnostic is not None or grouped is not None or quality_view is not None or activity_view is not None:
+            if activity_view is not None:
+                data = self.server.worker_activity(activity_view.group(1))
+            elif quality_view is not None:
+                data = self.server.quality(quality_view.group(1))
+            else:
+                data = (self.server.diagnostic(diagnostic.group(1)) if diagnostic is not None
+                        else self.server.comparison(grouped.group(1)))
+            if data is None:
+                return self._send(503, '{"status":"unavailable"}', "application/json")
+            status = 404 if data["status"] == "not_observed" else 200
+            return self._send(status, json.dumps(data, ensure_ascii=True, allow_nan=False,
+                                                 separators=(",", ":")), "application/json")
+        snap = self.server.snapshot()
+        if snap is None:
+            return self._send(503, '{"status":"unavailable"}', "application/json")
+        if detail is not None:
+            row = next((r for r in snap["runs"] if r["run_id"] == detail.group(1)), None)
+            if row is None:
+                return self._send(404, '{"status":"not_observed"}', "application/json")
+            snap = {"schema": 1, "scope": snap["scope"], "run": row}
+        return self._send(200, json.dumps(snap, ensure_ascii=True, allow_nan=False,
+                                         separators=(",", ":")), "application/json")
+
+    def _method_not_allowed(self):
+        return self._send(405, "method not allowed")
+
+    do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _method_not_allowed
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Local read-only central dashboard candidate")
+    parser.add_argument("runtime_dir")
+    parser.add_argument("--port", type=int, default=9010)
+    parser.add_argument("--link", action="store_true", help="retrieve existing managed link only")
+    parser.add_argument("--mtls", action="store_true", help="explicit standalone private-interface mTLS")
+    parser.add_argument("--operator-pki-dir")
+    parser.add_argument("--expected-server-ca-sha256")
+    parser.add_argument("--expected-client-ca-sha256")
+    args = parser.parse_args()
+    if not sys.stdout.isatty():
+        parser.error("interactive terminal required for private access link")
+    registry_args = (args.operator_pki_dir, args.expected_server_ca_sha256, args.expected_client_ca_sha256)
+    if any(value is not None for value in registry_args) and (
+            not args.mtls or not all(value is not None for value in registry_args)):
+        parser.error("registry mode requires --mtls, PKI directory and both CA fingerprints")
+    if args.link and args.mtls:
+        parser.error("--link and --mtls are mutually exclusive")
+    if args.link:
+        from czjLLM.job_manager.central_service import query_dashboard_link
+        link = query_dashboard_link(args.runtime_dir)
+        if link is None:
+            print("Managed dashboard unavailable", file=sys.stderr)
+            return 3
+        print("Private local access URL (do not share):", link, flush=True)
+        return 0
+    try:
+        registry = None
+        if args.operator_pki_dir is not None:
+            if os.environ.get("GLM_WEB_REMOTE") != "mtls" or any(
+                    os.environ.get(key) for key in ("GLM_WEB_TLS_CERT", "GLM_WEB_TLS_KEY", "GLM_WEB_CLIENT_CA")):
+                raise ValueError("explicit registry mTLS requires no manual TLS locators")
+            registry = OperatorRegistryTLS(args.operator_pki_dir, os.environ.get("GLM_WEB_HOST", "127.0.0.1"),
+                                           args.expected_server_ca_sha256, args.expected_client_ca_sha256)
+            tls = None
+        else:
+            tls = tls_from_environ(os.environ)
+            if args.mtls != (tls is not None):
+                raise ValueError("explicit mTLS mode and configuration must agree")
+        with DashboardServer(args.runtime_dir, args.port, tls=tls, operator_registry=registry) as server:
+            print("Private local access URL (do not share):", server.operator_url, flush=True)
+            try:
+                server.serve_forever(poll_interval=0.2)
+            except KeyboardInterrupt:
+                pass
+    except (OSError, ValueError, PKIUnavailable):
+        print("Dashboard unavailable", file=sys.stderr)
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
