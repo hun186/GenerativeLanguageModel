@@ -21,6 +21,7 @@ COUNTS = (
 INCIDENT_CODES = tuple(sorted(set().union(
     *(codes for event, codes in RUN_INCIDENT_CODES.items() if event != "queue_recovery")
 )))
+REPAIR_METHODS = ("RULE_BASED", "LLM_BASED", "UNMARKED")
 STATUSES = ("observed", "not_initialized", "incomplete_tail", "degraded_corrupt_lines",
             "unsealed_legacy", "capacity_exceeded", "unverified", "stale")
 
@@ -38,13 +39,14 @@ def _count(value):
 
 
 def validate_public(data):
-    if type(data) is not dict or data.keys() != {"status", "counts", "incidents"}:
+    base_keys = {"status", "counts", "incidents"}
+    if type(data) is not dict or set(data) not in (base_keys, base_keys | {"repair_methods"}):
         raise ValueError("invalid quality projection")
     status, counts, incidents = data["status"], data["counts"], data["incidents"]
     if status not in STATUSES:
         raise ValueError("invalid quality status")
     if status != "observed":
-        if counts is not None or incidents is not None:
+        if counts is not None or incidents is not None or "repair_methods" in data:
             raise ValueError("unknown quality cannot carry counts")
         return
     if type(counts) is not dict or counts.keys() != set(COUNTS):
@@ -60,6 +62,12 @@ def validate_public(data):
             or counts["repair_analysis_count"] > counts["repair_succeeded"]
             or counts["documents_schema_pending"] + counts["documents_writeback_confirmed"] != counts["documents_decided"]):
         raise ValueError("invalid quality denominator")
+    if "repair_methods" in data:
+        methods = data["repair_methods"]
+        if type(methods) is not dict or set(methods) != set(REPAIR_METHODS):
+            raise ValueError("invalid repair method counts")
+        if sum(_count(methods[key]) for key in REPAIR_METHODS) != counts["repair_succeeded"]:
+            raise ValueError("inconsistent repair method coverage")
     for event, codes in RUN_INCIDENT_CODES.items():
         if event != "queue_recovery":
             if sum(incidents[code] for code in codes) != counts[event + "_events"]:
@@ -85,6 +93,11 @@ def project(stats):
         data = {"status": "observed",
                 "counts": {key: stats[key] for key in COUNTS},
                 "incidents": {key: codes.get(key, 0) for key in INCIDENT_CODES}}
+        if "repair_success_methods" in stats:
+            methods = stats["repair_success_methods"]
+            if type(methods) is not dict or not set(methods).issubset(REPAIR_METHODS):
+                return unknown("unverified")
+            data["repair_methods"] = {key: methods.get(key, 0) for key in REPAIR_METHODS}
         validate_public(data)
         return data
     except (KeyError, ValueError, TypeError):
