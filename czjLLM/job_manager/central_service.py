@@ -151,14 +151,18 @@ def publish_quality(runtime_dir, run_id, generation, sequence, data, *, expected
     status = send(data)
     # A legacy decoder rejects the extension before registry mutation. Never
     # retry on uncertain delivery or config mismatch; preserve the binding.
+    if status == "invalid_request" and "repair_analysis" in data:
+        status = send(quality.methods_projection(data))
     if status == "invalid_request" and "repair_methods" in data:
         status = send(quality.legacy_projection(data))
     return status
 
 
 def query_quality(runtime_dir, run_id):
-    reply = _exchange(runtime_dir, quality.encode_read(run_id, extended=True),
+    reply = _exchange(runtime_dir, quality.encode_read(run_id, analysis=True),
                       max_reply=quality.MAX_PACKET)
+    if _status_reply(reply) == "invalid_request":
+        reply = _exchange(runtime_dir, quality.encode_read(run_id, extended=True), max_reply=quality.MAX_PACKET)
     if _status_reply(reply) == "invalid_request":
         reply = _exchange(runtime_dir, quality.encode_read(run_id), max_reply=quality.MAX_PACKET)
     return quality.decode_reply(reply, run_id)

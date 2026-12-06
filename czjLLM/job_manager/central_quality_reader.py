@@ -7,6 +7,7 @@ from czjLLM.utilities.processing_quality import (
     QualityCapacityExceeded, quality_event_path, RUN_INCIDENT_CODES,
 )
 from czjLLM.utilities.processing_quality_run_reader import QualityRunTailReader
+from .central_repair_analysis import project_analysis, validate_analysis
 
 MAX_QUALITY_BYTES = 64 * 1024 * 1024
 MAX_EVENTS = QualityRunTailReader.DEFAULT_MAX_EVENTS
@@ -40,13 +41,14 @@ def _count(value):
 
 def validate_public(data):
     base_keys = {"status", "counts", "incidents"}
-    if type(data) is not dict or set(data) not in (base_keys, base_keys | {"repair_methods"}):
+    if (type(data) is not dict or not base_keys.issubset(data)
+            or set(data) - base_keys - {"repair_methods", "repair_analysis"}):
         raise ValueError("invalid quality projection")
     status, counts, incidents = data["status"], data["counts"], data["incidents"]
     if status not in STATUSES:
         raise ValueError("invalid quality status")
     if status != "observed":
-        if counts is not None or incidents is not None or "repair_methods" in data:
+        if counts is not None or incidents is not None or set(data) != base_keys:
             raise ValueError("unknown quality cannot carry counts")
         return
     if type(counts) is not dict or counts.keys() != set(COUNTS):
@@ -68,6 +70,8 @@ def validate_public(data):
             raise ValueError("invalid repair method counts")
         if sum(_count(methods[key]) for key in REPAIR_METHODS) != counts["repair_succeeded"]:
             raise ValueError("inconsistent repair method coverage")
+    if "repair_analysis" in data:
+        validate_analysis(data["repair_analysis"], counts["repair_analysis_count"])
     for event, codes in RUN_INCIDENT_CODES.items():
         if event != "queue_recovery":
             if sum(incidents[code] for code in codes) != counts[event + "_events"]:
@@ -98,6 +102,9 @@ def project(stats):
             if type(methods) is not dict or not set(methods).issubset(REPAIR_METHODS):
                 return unknown("unverified")
             data["repair_methods"] = {key: methods.get(key, 0) for key in REPAIR_METHODS}
+        analysis = project_analysis(stats)
+        if analysis is not None:
+            data["repair_analysis"] = analysis
         validate_public(data)
         return data
     except (KeyError, ValueError, TypeError):
