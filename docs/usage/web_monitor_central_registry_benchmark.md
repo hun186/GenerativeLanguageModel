@@ -68,3 +68,6 @@ and confirms latest revocation denies access. Producer IPC remains available.
 Separate CENTRAL_REGISTRY_CAPACITY_SAMPLE includes 1/4/16 generation timings,
 call counts and denial evidence; 4-generation lock contention is identified.
 No time-based performance assertion; no deployment or production credentials.
+
+## Verified 16-generation capacity
+#446 exact HEAD 09c2f72d2cdfb4acd145b4591e485a3fe7eff2c9, CI 47067028767/job 144116582063: 22/40/112 calls and median HTTPS 292.72/439.94/1032.46 ms at 1/4/16 generations. 16-gen median RSS after 28812 KiB. 4-gen held-lease IPC median 0.264 ms vs 0.213 ms baseline. Overflow, old/predecessor, corrupt ancestor and revoked denied. Hosted n=3 per group, no physical SLO.

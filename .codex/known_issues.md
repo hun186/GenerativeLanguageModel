@@ -152,10 +152,10 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - known_issues.md-20261203-central05c3a.md (812de661d89cd86bbadd039528e14297f9a16caa).
 - 05C3B max16 generations, privileged rollback/post-rename ambiguity; physical UAT pending.
 - 05C3C per-GET full chain/lease cost, admission race; manual TLS unchanged; physical/security pending.
-- Base IPC bound; detail IPC not bound; not TLS health.
+- Base/detail binding not TLS health; legacy unbound same-UID retained.
 - Auto-renew valid leaf only; invalid/missing/expired explicit recovery.
 - 05E2 periodic detection; maintenance writes not cancelled.
-- 16-gen fixture submitted; physical/security pending.
+- 16-gen CI PASS; physical/security pending.
 - known_issues.md-20261203-central05e3a.md (557330bb5bad415c87fbf75fdc0f419ec6812b1d).
 - Revoked status not durable ACK; post-rename ambiguity until successful retry.
 - known_issues.md-20261203-registry-hardening.md (8c86b3182ccc05ad5b2316c250ad248d8b704287).
@@ -172,3 +172,4 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - known_issues.md-20261203-recovery-runbook.md (050309d52c973ea899b1a94d59ad9935a2d7ca44).
 - known_issues.md-20261203-capacity-16.md (fec6e83247bb907302c69859a9642ce98db5a8af).
 - known_issues.md-20261203-bound-ipc.md (3af3d934fb75619801d4f60889c6a30e81f25b47).
+- known_issues.md-20261203-bound-detail.md (33c8addc869729d52dc4b9f85f8d7ec2e428541e).

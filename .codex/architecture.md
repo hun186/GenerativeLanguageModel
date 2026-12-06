@@ -141,8 +141,8 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - Archive: .codex/archive/architecture.md-20261203-central05c2.md.
 - 05C3A/B shared lease: verified status/revocation, atomic append, full 16-generation chain verify, latest only.
 - 05C3C/D1 Registry TLS, exact peer/latest chain per GET, bearer; disjoint roots/local IPC; no fallback.
-- architecture.md-20261203-central05d1.md (f5c0cf9f08ad3cda060d08da00fe979c2a59c396); exact pre-change text.
-- 05D2/v2 startup policy; base IPC bound digest checked before mutation; no takeover/fallback.
+- architecture.md-20261203-central05d1.md (f5c0cf9f08ad3cda060d08da00fe979c2a59c396).
+- 05D2/v2 startup policy; base/detail IPC bound before mutation; no takeover/fallback.
 - architecture.md-20261203-central05d2.md (5870facc830a1e5f5768dbe100945e17cfc83e94).
 - 05E1 verified threshold + pinned atomic leaf renewal under one lease.
 - architecture.md-20261203-central05e1.md (fb6bc78d098b48a6ae4c78efefb51f2bfc7e6cbe).
@@ -158,3 +158,4 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - architecture.md-20261203-measured-baseline.md (486bc21548e45a794213172902b78a4f6df1a24a).
 - architecture.md-20261203-maint-policy.md (b54b108cd0503c6e9cb624d62b2a43a981b34605).
 - architecture.md-20261203-bound-ipc.md (fc6eb2078361da2405703d04f6c3e39bbeed4450).
+- architecture.md-20261203-bound-detail.md (c76c1ab62eb72fa2103c6cfbc8ef4420f4996523).

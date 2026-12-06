@@ -8,12 +8,13 @@ from czjLLM.job_manager.central_service import publish_quality
 
 
 class CentralQualityReporter:
-    def __init__(self, runtime_dir, run_id, generation, audit_path, *, interval=2):
+    def __init__(self, runtime_dir, run_id, generation, audit_path, *, interval=2, expected_config=None):
         self._runtime_dir = runtime_dir
         self._run_id = run_id
         self._generation = generation
         self._reader = CentralQualityReader(audit_path)
         self._interval = interval
+        self._binding = ({"expected_config": expected_config} if expected_config is not None else {})
         self._stop = threading.Event()
         self._thread = None
 
@@ -35,7 +36,7 @@ class CentralQualityReporter:
             if time.monotonic() - started >= MAX_AGE:
                 data = unknown("stale")
             try:
-                publish_quality(self._runtime_dir, self._run_id, self._generation, sequence, data)
+                publish_quality(self._runtime_dir, self._run_id, self._generation, sequence, data, **self._binding)
             except Exception:
                 pass
             sequence += 1

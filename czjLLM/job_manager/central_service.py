@@ -17,7 +17,7 @@ from czjLLM.job_manager.central_daemon_candidate import (
 )
 from czjLLM.job_manager.central_registration_ipc import (
     handle_registration, encode_registration, SERVICE_READY, _STATUSES,
-    DASHBOARD_LINK_REQUEST,
+    DASHBOARD_LINK_REQUEST, bind_detail_update,
 )
 from czjLLM.job_manager.central_run_registry import RunRegistry
 from czjLLM.job_manager.central_diagnostics import (
@@ -124,9 +124,9 @@ def publish_service(runtime_dir, run_id, generation, observation, *, register=Fa
     return _status_reply(_exchange(runtime_dir, packet))
 
 
-def publish_diagnostic(runtime_dir, run_id, generation, observation):
+def publish_diagnostic(runtime_dir, run_id, generation, observation, *, expected_config=None):
     """Send a numeric diagnostic observation; no registration or startup."""
-    return _status_reply(_exchange(runtime_dir, encode_update(run_id, generation, observation)))
+    return _status_reply(_exchange(runtime_dir, bind_detail_update(encode_update(run_id, generation, observation), expected_config)))
 
 
 def query_diagnostic(runtime_dir, run_id):
@@ -135,8 +135,8 @@ def query_diagnostic(runtime_dir, run_id):
                                   max_reply=MAX_DIAGNOSTIC_PACKET), run_id)
 
 
-def publish_comparison(runtime_dir, run_id, generation, sequence, data):
-    return _status_reply(_exchange(runtime_dir, comparison.encode_update(run_id, generation, sequence, data)))
+def publish_comparison(runtime_dir, run_id, generation, sequence, data, *, expected_config=None):
+    return _status_reply(_exchange(runtime_dir, bind_detail_update(comparison.encode_update(run_id, generation, sequence, data), expected_config)))
 
 
 def query_comparison(runtime_dir, run_id):
@@ -144,8 +144,8 @@ def query_comparison(runtime_dir, run_id):
                               max_reply=comparison.MAX_COMPARISON_PACKET), run_id)
 
 
-def publish_quality(runtime_dir, run_id, generation, sequence, data):
-    return _status_reply(_exchange(runtime_dir, quality.encode_update(run_id, generation, sequence, data)))
+def publish_quality(runtime_dir, run_id, generation, sequence, data, *, expected_config=None):
+    return _status_reply(_exchange(runtime_dir, bind_detail_update(quality.encode_update(run_id, generation, sequence, data), expected_config)))
 
 
 def query_quality(runtime_dir, run_id):
@@ -153,8 +153,8 @@ def query_quality(runtime_dir, run_id):
                                           max_reply=quality.MAX_PACKET), run_id)
 
 
-def publish_worker_activity(runtime_dir, run_id, generation, sequence, data):
-    return _status_reply(_exchange(runtime_dir, activity.encode_update(run_id,generation,sequence,data)))
+def publish_worker_activity(runtime_dir, run_id, generation, sequence, data, *, expected_config=None):
+    return _status_reply(_exchange(runtime_dir, bind_detail_update(activity.encode_update(run_id,generation,sequence,data), expected_config)))
 
 
 def query_worker_activity(runtime_dir, run_id):

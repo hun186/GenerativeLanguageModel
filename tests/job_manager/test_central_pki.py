@@ -2083,3 +2083,110 @@ def test_bound_registration_encoder_refuses_bad_pin(pin):
     from czjLLM.job_manager.central_run_registry import RunObservation
     with pytest.raises(ValueError):
         encode_registration("a"*32, "b"*32, RunObservation(1, 8, 4, 2), expected_config=pin)
+
+
+def test_registry_bound_detail_updates_real_daemon(enrollment_store):
+    import tempfile
+    import time
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_service as service
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_managed_config import registry_config_digest
+    from czjLLM.job_manager.central_registration_ipc import BOUND_DETAIL_PREFIX
+    from czjLLM.job_manager.central_diagnostics import DiagnosticObservation
+    from czjLLM.job_manager.central_quality_reader import unknown
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    root, server, ca, work = enrollment_store
+    enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(),
+                          server.ca_sha256, ca.ca_sha256)
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    digest = registry_config_digest(gate, 0)
+    wrong = registry_config_digest(gate, 0, maintenance_days=30)
+    rid, gen = "a"*32, "b"*32
+    obs = DiagnosticObservation(1, (0,0,0,0,0), (0,0,0), ("observed",0,0,None,None))
+    groups = {"scope":"current_audit_observed_groups","aliases":"ephemeral_per_scan_generation",
+              "group_limit":32,"status":"observed","total_rows":0,"unidentified_rows":0,
+              "omitted_rows":0,"grouped_rows":0,"groups":[]}
+    workers = {"scope":"visible_page_last_observed","count":0,"omitted":0,
+               "running_rows_without_observations":0,"calls":[]}
+    with tempfile.TemporaryDirectory(prefix="glm-bound-detail-") as private:
+        for managed in (False, True):
+            runtime = Path(private)/("managed" if managed else "local")
+            command = (_registry_service_command(runtime, root, server.ca_sha256, ca.ca_sha256)
+                       if managed else [sys.executable, "-m", "czjLLM.job_manager.central_service",
+                                        str(runtime), "--idle-timeout", "60", "--dashboard-port", "0"])
+            child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+            try:
+                deadline = time.monotonic()+30
+                while not service.probe_service(runtime) and time.monotonic()<deadline:
+                    time.sleep(0.1)
+                assert service.probe_service(runtime)
+                assert service.publish_service(runtime, rid, gen, RunObservation(1,8,4,2),
+                                               register=True) == "accepted"
+                # Legacy same-UID access deliberately retained. Set detail
+                # sequence only via the tested publication path.
+                calls = [
+                    (service.publish_diagnostic, service.query_diagnostic, (obs,)),
+                    (service.publish_comparison, service.query_comparison, (1,groups)),
+                    (service.publish_worker_activity, service.query_worker_activity, (1,workers)),
+                    (service.publish_quality, service.query_quality, (1,unknown("unverified"))),
+                ]
+                for publish, query, args in calls:
+                    assert publish(runtime,rid,gen,*args,expected_config=wrong) == "configuration_mismatch"
+                    assert query(runtime,rid)["status"] == "unreported"
+                    if not managed:
+                        assert publish(runtime,rid,gen,*args,expected_config=digest) == "configuration_mismatch"
+                        assert query(runtime,rid)["status"] == "unreported"
+                        assert publish(runtime,rid,gen,*args) == "accepted"
+                    else:
+                        assert publish(runtime,rid,gen,*args,expected_config=digest) == "accepted"
+                        assert publish(runtime,rid,gen,*args,expected_config=digest) == "duplicate"
+                    assert query(runtime,rid)["status"] == "reported"
+                malformed = BOUND_DETAIL_PREFIX+digest.encode("ascii")+b":ping"
+                assert service._status_reply(service._exchange(runtime,malformed)) == "invalid_request"
+                nested = BOUND_DETAIL_PREFIX+digest.encode("ascii")+b":"+malformed
+                assert service._status_reply(service._exchange(runtime,nested)) == "invalid_request"
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait(timeout=5)
+
+
+def test_registry_bound_detail_runtime_reporter_policy(enrollment_store):
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_managed_config import registry_config_digest
+    root, server, ca, work = enrollment_store
+    gate = OperatorRegistryTLS(str(root), "127.0.0.1", server.ca_sha256, ca.ca_sha256)
+    runtime = CentralRuntimeMonitor(work/"run", dashboard_port=9010,
+        operator_registry=gate, maintenance_days=30, maintenance_interval=60)
+    runtime.configure_documents(work/"meter.json", work/"audit.jsonl")
+    expected = registry_config_digest(gate,9010,maintenance_days=30,maintenance_interval=60)
+    assert runtime._document_reporter._binding == {"expected_config":expected}
+    assert runtime._quality_reporter._binding == {"expected_config":expected}
+    legacy = CentralRuntimeMonitor(work/"legacy")
+    legacy.configure_documents(work/"meter.json",work/"audit.jsonl")
+    assert legacy._document_reporter._binding == legacy._quality_reporter._binding == {}
+
+
+def test_bound_detail_preserves_individual_size_and_operation_limits():
+    from czjLLM.job_manager.central_registration_ipc import bind_detail_update, BOUND_DETAIL_PREFIX
+    from czjLLM.job_manager import central_audit_comparison as comparison
+    from czjLLM.job_manager import central_worker_activity as activity
+    from czjLLM.job_manager import central_quality_protocol as quality
+    from czjLLM.job_manager.central_diagnostics import WRITE_PREFIX, MAX_DIAGNOSTIC_PACKET
+    for prefix, limit in ((comparison.WRITE,comparison.MAX_COMPARISON_PACKET),
+                          (activity.WRITE,activity.MAX_PACKET),(quality.WRITE,quality.MAX_PACKET),
+                          (WRITE_PREFIX,MAX_DIAGNOSTIC_PACKET)):
+        wire = prefix+b"x"*(limit-len(prefix))
+        assert bind_detail_update(wire,"a"*64) == BOUND_DETAIL_PREFIX+b"a"*64+b":"+wire
+        with pytest.raises(ValueError):
+            bind_detail_update(wire+b"x","a"*64)
+    for wire in (b"ping",comparison.READ+b"a"*32,BOUND_DETAIL_PREFIX+b"a"*64+b":ping"):
+        with pytest.raises(ValueError):
+            bind_detail_update(wire,"a"*64)
