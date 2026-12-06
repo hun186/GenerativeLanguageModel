@@ -143,20 +143,8 @@
 - [ ] CENTRAL-01 #397 fresh gates, CENTRAL-02 singleton/daemon/local IPC, 03 runtime adapter, 04 dashboard, 05 persistent PKI/ENV, 06 history. #393/#394 integration and #395 TLS review pending.
 - [ ] #398 fresh gates, then detached readiness candidate #400, authenticated registration IPC, producer adapter. Preserve operator config.
 - [ ] Physical scheduler/browser/resource/sink/SSE UAT; no rollout.
-- [ ] 05C1 gates; 05C2 operator CSR enrollment and trust policy, 05D daemon HTTPS, 05E renewal/backup/deployment; #395/#396 and 04E2 physical UAT.
-- [ ] 05C2 fresh CI/code/security and parent gates; then 05C3 revocation/renewal/authorization, 05D/05E.
-- [ ] 05C3A fresh gates; 05C3B renewal/history and live peer enforcement, then daemon/rollout.
-- [ ] 05C3B gates; 05C3C peer authorization and revocation enforcement; 05D/05E.
-- [ ] 05C3C fresh CI/code/security, latency/physical UAT; 05D daemon TLS integration; 05E rollout.
-- [ ] 05D1 fresh CI/code/security; 05D2 ENV/autostart and existing-daemon matching; 05E performance/security/rollout.
-- [ ] 05D2 CI/code/security; 05E latency/shutdown/renewal/backup/physical acceptance.
-- [ ] 05E1 fresh gates; 05E2 safe TLS context reload/lifecycle, then resource/backup/physical/security.
-- [ ] 05E security/physical; maintenance lifecycle, 16-gen stress and backup/recovery.
-- [ ] #437–451 security; recovery pending.
-- [ ] #448 controlled upgrade/physical UAT.
-- [ ] #451 paired receipt gates; approved restore/physical separate.
+- [x] CENTRAL-05 #423–456 core engineering accepted (main `13c8ad9f39188171e442001945118aa45b805814`); #456 4/4 Hosted jobs, 10/10 actual fixtures, scan and exact-head Code Review clean. No extra independent review blocker under scoped owner policy.
+- [ ] Physical CENTRAL scheduler/browser/LAN/TLS/operator credentials, resource/latency/shutdown/maintenance/16-generation stress, controlled upgrade, encrypted backup custody and authorized recovery/activation UAT remain separate; preserve #395/#396 and 04E2 unresolved physical acceptance, no live rollout.
+- [ ] Minimal policy/memory replacement for #457–468 requires own CI/review; preserve original history, no optional V1 tooling. No automatic closure before accepted replacement.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot backlog.md-20261203-recovery-index.md (2391268776859c6eab5cebe9bba9f0b8c8837e2a).
-- [ ] #452/#453 fresh CI/review/security; physical recovery/activation separately authorized.
-- [ ] Published new-store HTTPS fixture: exact-head CI/review/security pending; physical rollout remains separate.
-- [ ] CENTRAL-05 local fixture evidence CLI candidate; verify actual isolated execution, CI/review/security and physical delivery gates separately.
-- [ ] Dedicated Hosted exact-head fixture runner job; verify real invocation and receipt, retain full CI and independent review gates.
+- Exact pre-closeout archive backlog.md-20261206-central05-closeout.md (ee8bf238811bc1a577ebf5ffeb490a281d45d41d); old checklists retained there.
