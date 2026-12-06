@@ -11,13 +11,11 @@
 - [x] **Conservative JSON repair source integration:** #373 method counts, #371 dispatched receipt, #372 explicit opt-in source quote repair merged; strict one-shot provenance and stop/schema gates. No default activation.
 - [ ] Real provider A/B and explicit LLM repair method emission; verify provider completeness, semantic fidelity, actual savings and physical GUI/Worker behavior before deployment.
 - [ ] **#302 transport uncertainty (PENDING):** isolate verified failed Worker claim, preserve RUNNING, healthy refill; no automatic replay. Physical acceptance pending.
-- [ ] **#313 ledger seal recheck (PENDING):** transaction-local key/schema check and no implicit DB creation; no same-key rollback/multi-host proof or runtime activation.
-- [ ] **#313 input revision observation (PENDING):** compare exact projected inputs, reject ambiguity/overlap; bind observed revision only after actual dispatch provenance and sink reconciliation. No retry activation.
-- [ ] **#313 Output Profile observation (PENDING):** narrow built-in local validation, versioned contract; no provider/repair/sink ACK or retry activation. Hosted gates pending.
+- [x] **#350–353 accepted:** input revision, ledger seal, combined candidate rule, current execution rehash. Production provenance, ACK reconciliation, rollback/multi-host and actual operator acceptance remain open.
 - [ ] **#313 required-output rule version (PENDING):** observe canonical enabled checks and evaluator outcome without retry activation; full profile/execution identity and authenticated receipts remain separate.
 - [ ] **#313 concrete ES source lookup (PENDING):** strict read-only namespace and single-hit observation; no automatic replay/debit. Actual source/target, routing, TLS and immutable execution binding remain operator-gated.
 - [ ] **#313 auto fingerprint origin (PENDING):** distinguish successful computed binding from literal freshness override in real binder. Mandatory Hosted tests/Review; authenticated source, immutable execution, rule identity and sink evidence still required.
-- [ ] **#313 sink/quality exception boundary (PENDING):** Preserve terminal ES 400 behavior but distinguish ESBulkRequestRejected from local Output Profile validation. Require exact-head Hosted Linux/Windows, secret scan and formal Codex. No runtime budget or dispatch activation; verified identity and ACK reconciliation remain subsequent work.
+- [x] **#355 merged:** typed remote bulk failure distinguished from local schema rejection; no retry debit or activation.
 - [ ] **Windows live refill deadline rollover (PENDING):** Safe drained epoch must continue pending TODO instead of failing entire batch; retain fail-closed Worker/ACK/conflicting receipts. Exact-head Hosted Linux/Windows and Codex required; operator long batch UAT remains separate.
 - [ ] **#302 bounded Audit CSV trust hardening PR (PENDING):** No partial success/endpoint counters on invalid Audit timestamps, no ambiguous duplicate CSV fields or unknown Worker statuses; keep legacy blank return and independent Meter/Load/Quality evidence. Require Linux E2E, Hosted Windows 3.10/3.11, secret scan and exact-HEAD formal Codex 0 Findings before Merge. Does not establish active H100 GPU utilization or run identity.
 - [ ] **#293/#294 strict private NDJSON read-only parser (PENDING):** reject duplicate nested keys and non-JSON NaN/Infinity with whole-export UNAVAILABLE (no partial counts); preserve valid unique-key output and private source bytes. Hosted Linux E2E, Windows 3.10/3.11, Secret Scan and formal Codex zero-finding review required. This is not live ES readback or production rerun authorization.
@@ -138,7 +136,7 @@
 - [ ] WEB monitor: land #385 then #386/#387 and one SSE distribution consumer; verify Linux/ES and authenticated remote operation separately, implement large Audit incremental aggregation.
 - [ ] WEB-04B #386: fresh main CI/review, then #387/#390/#391; operator Linux/ES/SQL validation remains separate.
 - [ ] WEB-05A #387 fresh integration gates; then #390 SSE distributions, #391 incremental, #392 grouped comparisons, WEB-06 quality.
-- [ ] #390 fresh integration gates; then #391 incremental and #392/#393. Do not merge duplicate #389; native phases and live acceptance pending.
+- [x] #390–392 merged; #389 closed unmerged as superseded. Native phases and live acceptance remain pending; #393/#394 central quality increment to reconcile.
 - [ ] #391 fresh gates; then #392 groups/#393 quality/#394 repair. Larger exact/approximate aggregate and physical pressure tests pending.
 - [ ] #392 fresh gates; #393/#394, #395 TLS fixture, #396 central design. CENTRAL-01 registry, IPC, auto-start, runtime adapters, dashboard, PKI/history.
 - [ ] CENTRAL-01 #397 fresh gates, CENTRAL-02 singleton/daemon/local IPC, 03 runtime adapter, 04 dashboard, 05 persistent PKI/ENV, 06 history. #393/#394 integration and #395 TLS review pending.
@@ -146,6 +144,7 @@
 - [ ] Physical scheduler/browser/resource/sink/SSE UAT; no rollout.
 - [x] CENTRAL-05 #423–456 core engineering accepted (main `13c8ad9f39188171e442001945118aa45b805814`); #456 4/4 Hosted jobs, 10/10 actual fixtures, scan and exact-head Code Review clean. No extra independent review blocker under scoped owner policy.
 - [ ] Physical CENTRAL scheduler/browser/LAN/TLS/operator credentials, resource/latency/shutdown/maintenance/16-generation stress, controlled upgrade, encrypted backup custody and authorized recovery/activation UAT remain separate; preserve #395/#396 and 04E2 unresolved physical acceptance, no live rollout.
-- [ ] Minimal policy/memory replacement for #457–468 requires own CI/review; preserve original history, no optional V1 tooling. No automatic closure before accepted replacement.
+- [x] #469 accepted; #457–468 closed unmerged with original history retained; physical acceptance remains separate.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot backlog.md-20261203-recovery-index.md (2391268776859c6eab5cebe9bba9f0b8c8837e2a).
 - Exact pre-closeout archive backlog.md-20261206-central05-closeout.md (ee8bf238811bc1a577ebf5ffeb490a281d45d41d); old checklists retained there.
+- [ ] #354 disposable integrated inspection and CAS proof: fresh exact-head CI/review; no runtime dispatch, authenticated receipts or production ledger. Pre-compaction backlog: .codex/archive/backlog.md-20261206-102115.md.
