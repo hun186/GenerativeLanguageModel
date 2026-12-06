@@ -9,6 +9,13 @@ MAX_PACKET = 2048
 MAX_AGE = 8
 WRITE = b"quality-update-v1:"
 READ = b"quality-v1:"
+READ_EXTENDED = b"quality-v2:"
+
+
+def legacy_projection(data):
+    """Remove only the optional validated extension for legacy peers."""
+    validate_public(data)
+    return {key: data[key] for key in ("status", "counts", "incidents")}
 
 
 def _encode(data, prefix=b""):
@@ -46,14 +53,17 @@ def decode_update(packet):
         raise ValueError("invalid quality update") from None
 
 
-def encode_read(run_id):
-    return READ + _id(run_id).encode("ascii")
+def encode_read(run_id, *, extended=False):
+    return (READ_EXTENDED if extended else READ) + _id(run_id).encode("ascii")
 
 
 def decode_read(packet):
-    if type(packet) is not bytes or not packet.startswith(READ):
+    if type(packet) is not bytes:
         raise ValueError("invalid quality query")
-    return _id(packet[len(READ):].decode("ascii"))
+    for prefix in (READ, READ_EXTENDED):
+        if packet.startswith(prefix):
+            return _id(packet[len(prefix):].decode("ascii"))
+    raise ValueError("invalid quality query")
 
 
 def _validate_reply(data, run_id):

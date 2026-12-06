@@ -209,9 +209,12 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
                 status = registry.publish_quality(run_id, generation, sequence, data)
             except ValueError:
                 status = "invalid_request"
-        elif packet.startswith(quality.READ):
+        elif packet.startswith((quality.READ, quality.READ_EXTENDED)):
             try:
-                reply = quality.encode_reply(registry.quality_snapshot(quality.decode_read(packet)))
+                snapshot = registry.quality_snapshot(quality.decode_read(packet))
+                if packet.startswith(quality.READ) and snapshot["quality"] is not None:
+                    snapshot = {**snapshot, "quality": quality.legacy_projection(snapshot["quality"])}
+                reply = quality.encode_reply(snapshot)
                 return conn.send(reply) == len(reply)
             except ValueError:
                 status = "invalid_request"
