@@ -151,4 +151,5 @@
 - [x] Central Web repair methods #470 merged 07ead29, mixed-version fixtures; physical acceptance separate.
 - [x] Central repair analysis #471 merged 3dfbfea: bounded v3 compatibility, exact-head gates passed.
 - [x] #472 LLM-assisted success method attribution merged ea3ffe8; exact-head gates passed.
-- [ ] #473 document schema ratio: fresh gates. Retain #393/#394 until remaining requirements reconciled.
+- [x] #473 document schema ratio merged 4595052; exact-head gates passed. Retain #393/#394 until remaining requirements reconciled.
+- [ ] #474 terminal-history projection; fresh gates. Disposable storage/reopen and retention, privacy, nonblocking runtime integration, physical UAT remain separate.
