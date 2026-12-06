@@ -158,3 +158,4 @@
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot backlog.md-20261203-recovery-index.md (2391268776859c6eab5cebe9bba9f0b8c8837e2a).
 - [ ] #452/#453 fresh CI/review/security; physical recovery/activation separately authorized.
 - [ ] Published new-store HTTPS fixture: exact-head CI/review/security pending; physical rollout remains separate.
+- [ ] CENTRAL-05 local fixture evidence CLI candidate; verify actual isolated execution, CI/review/security and physical delivery gates separately.
