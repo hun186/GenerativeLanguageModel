@@ -1769,6 +1769,13 @@ def test_central_quality_protocol_registry_independent_freshness():
     widest_reply = {"schema":1,"run_id":a,"status":"reported","sequence":9007199254740991,
                     "age_seconds":7.999,"quality":widest["quality"]}
     assert len(q._encode(widest_reply)) <= q.MAX_PACKET
+    widest["quality"]["repair_analysis"] = {"classes":[50000]*5,"recent_classes":[50]*5,
+        "recent_errors":[50]*5,"metrics":{"literal_pct":[50,10000,10000,10000,10000],
+        "length_delta":[50,-100000000,-100000000,-100000000,-100000000],
+        "key_delta":[50,-100000000,-100000000,-100000000,-100000000],
+        "error_pos_pct":[50,10000,10000,10000,10000]}}
+    assert len(q._encode(widest,q.WRITE)) <= q.MAX_PACKET
+    assert len(q._encode(widest_reply)) <= q.MAX_PACKET
     now=[0.]
     reg=RunRegistry(clock=lambda:now[0])
     for rid in (a,b):
@@ -1838,6 +1845,11 @@ def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
             old_reply = q.decode_reply(_exchange(runtime,q.encode_read(reporter.run_id),
                                                 max_reply=q.MAX_PACKET),reporter.run_id)
             assert "repair_methods" not in old_reply["quality"]
+            assert "repair_analysis" not in old_reply["quality"]
+            v2_reply = q.decode_reply(_exchange(runtime,q.encode_read(reporter.run_id,extended=True),
+                                               max_reply=q.MAX_PACKET),reporter.run_id)
+            assert v2_reply["quality"]["repair_methods"] == data["quality"]["repair_methods"]
+            assert "repair_analysis" not in v2_reply["quality"]
             link=urlsplit(query_dashboard_link(runtime))
             def get(rid,auth=True):
                 conn=http.client.HTTPConnection(link.hostname,link.port,timeout=3)
@@ -1852,6 +1864,9 @@ def test_central_quality_real_producer_http_without_audit_csv(tmp_path):
             code,body=get(reporter.run_id)
             assert code==200 and json.loads(body)["quality"]["counts"]["events"]==4
             assert json.loads(body)["quality"]["repair_methods"] == {"RULE_BASED":1,"LLM_BASED":1,"UNMARKED":1}
+            analysis = json.loads(body)["quality"]["repair_analysis"]
+            assert analysis["classes"] == [2,0,0,0,0]
+            assert analysis["metrics"]["literal_pct"] == [2,10000,10000,10000,10000]
             assert b"PRIVATE" not in body and reporter.generation.encode() not in body
             assert get("f"*32)[0]==404
             with quality_event_path(audit).open("ab") as fp:
@@ -2128,6 +2143,7 @@ def test_central_repair_methods_real_events_and_legacy_fallback(tmp_path, monkey
         with pytest.raises(ValueError):
             validate_public(broken)
     validate_public(q.legacy_projection(data))
+    data = q.methods_projection(data)  # exercise the v2 producer independently
     rid, gen, config = "1"*32, "2"*32, "a"*64
     sent = []
     def exchange(_runtime, packet, **kwargs):
@@ -2154,8 +2170,59 @@ def test_central_repair_methods_real_events_and_legacy_fallback(tmp_path, monkey
                     "age_seconds":0,"quality":q.legacy_projection(data)}
     def old_daemon(_runtime, packet, **kwargs):
         sent.append(packet)
-        return (b'{"schema":1,"status":"invalid_request"}' if packet.startswith(q.READ_EXTENDED)
+        return (b'{"schema":1,"status":"invalid_request"}' if packet.startswith((q.READ_ANALYSIS,q.READ_EXTENDED))
                 else q.encode_reply(legacy_reply))
     monkeypatch.setattr(service,"_exchange",old_daemon)
     assert service.query_quality(tmp_path,rid) == legacy_reply
-    assert sent == [q.encode_read(rid,extended=True),q.encode_read(rid)]
+    assert sent == [q.encode_read(rid,analysis=True),q.encode_read(rid,extended=True),q.encode_read(rid)]
+
+
+def test_central_repair_analysis_bounded_recent_and_compatibility(tmp_path, monkeypatch):
+    from copy import deepcopy
+    from czjLLM.job_manager import central_quality_protocol as q, central_service as service
+    from czjLLM.job_manager.central_quality_reader import CentralQualityReader, validate_public
+    from czjLLM.job_manager.central_repair_analysis import CLASSES, project_analysis
+    from czjLLM.utilities.processing_quality import emit_quality_event
+    audit = str(tmp_path / "llm_call_audit_analysis.csv")
+    for i in range(55):
+        code = CLASSES[i % 5]
+        detail = {"repair_class":code,"error_kind":"OTHER","original_chars":10,
+                  "repaired_chars":8,"common_prefix_chars":0,"common_suffix_chars":0,
+                  "same_literal_pct":0,"before_key_patterns":2,"after_key_patterns":1,
+                  "error_pos_pct":i}
+        emit_quality_event(audit,event="slice_json_repair",code="JSON_REPAIR_SUCCEEDED",
+                           scope="slice",outcome="observed",slice_id="PRIVATE",detail=detail)
+    data = CentralQualityReader(audit).read()
+    a = data["repair_analysis"]
+    assert a["classes"] == [11]*5 and a["recent_classes"] == [10]*5
+    assert a["recent_errors"] == [0,0,0,0,50]
+    assert a["metrics"]["literal_pct"] == [30,0,0,0,0]
+    assert a["metrics"]["length_delta"] == [40,-200,-200,-200,-200]
+    assert a["metrics"]["key_delta"] == [40,-100,-100,-100,-100]
+    assert a["metrics"]["error_pos_pct"] == [50,500,2950,5155,5400]
+    assert "PRIVATE" not in str(data)
+    assert project_analysis({"repair_analysis_count":1,"repair_analysis_categories":{},
+                             "repair_analysis_recent":[]}) is None
+    for key,value in (("classes",[12]*5),("recent_classes",[11]*5),("recent_errors",[False]*5)):
+        bad = deepcopy(data);bad["repair_analysis"][key] = value
+        with pytest.raises(ValueError): validate_public(bad)
+    for row in ([50,0,0,0,0],[30,0,1.0,0,0],[30,0,10100,0,0]):
+        bad = deepcopy(data);bad["repair_analysis"]["metrics"]["literal_pct"] = row
+        with pytest.raises(ValueError): validate_public(bad)
+    rid,gen,config = "1"*32,"2"*32,"a"*64
+    sent=[]
+    def legacy(_runtime,packet,**kwargs):
+        sent.append(packet)
+        return b'{"schema":1,"status":"invalid_request"}' if len(sent)<3 else b'{"schema":1,"status":"accepted"}'
+    monkeypatch.setattr(service,"_exchange",legacy)
+    assert service.publish_quality(tmp_path,rid,gen,1,data,expected_config=config)=="accepted"
+    prefix=b"registry-detail-v1:"+config.encode("ascii")+b":"
+    assert len(sent)==3 and all(x.startswith(prefix) for x in sent)
+    assert [q.decode_update(x[len(prefix):])[3] for x in sent] == [data,q.methods_projection(data),q.legacy_projection(data)]
+    for status in (None,b'{"schema":1,"status":"configuration_mismatch"}'):
+        sent.clear()
+        def reject(_runtime,packet,**kwargs):
+            sent.append(packet);return status
+        monkeypatch.setattr(service,"_exchange",reject)
+        service.publish_quality(tmp_path,rid,gen,2,data,expected_config=config)
+        assert len(sent)==1

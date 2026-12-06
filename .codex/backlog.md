@@ -148,4 +148,5 @@
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot backlog.md-20261203-recovery-index.md (2391268776859c6eab5cebe9bba9f0b8c8837e2a).
 - Exact pre-closeout archive backlog.md-20261206-central05-closeout.md (ee8bf238811bc1a577ebf5ffeb490a281d45d41d); old checklists retained there.
 - [x] #354 disposable integrated inspection and CAS proof merged f6c4f7f; no runtime dispatch, authenticated receipts or production ledger. Pre-compaction backlog: .codex/archive/backlog.md-20261206-102115.md.
-- [ ] Central Web repair methods extension: exact-head gates, mixed-version fixture checks; retain #393/#394 until remaining class/recent analytics reconciled. Physical acceptance separate.
+- [x] Central Web repair methods #470 merged 07ead29, mixed-version fixtures; physical acceptance separate.
+- [ ] Central repair analysis candidate: exact-head CI/review, bounded v3 compatibility. Retain #393/#394 until remaining requirements reconciled.
