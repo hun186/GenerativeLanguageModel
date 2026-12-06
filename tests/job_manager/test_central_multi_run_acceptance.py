@@ -295,3 +295,64 @@ def test_central_terminal_history_projection_is_explicit_and_bounded():
     full_packet=project_terminal_history(encode_snapshot(full))
     assert len(full_packet)<=MAX_HISTORY_BATCH_BYTES
     assert len(decode_terminal_history(full_packet)["records"])==DEFAULT_MAX_RUNS
+
+
+def test_central_disposable_history_commit_reopen_and_conflicts(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history
+    from czjLLM.job_manager.central_terminal_history_store import (
+        initialize_disposable_history, read_disposable_history, append_disposable_history,
+    )
+    def batch(*items):
+        registry = RunRegistry(clock=lambda:0.)
+        for rid, state in items:
+            assert registry.publish(format(rid,"032x"),"f"*32,
+                RunObservation(1,10,10,8,state),register=True)=="accepted"
+        return project_terminal_history(encode_snapshot(registry))
+    path = tmp_path / "disposable-terminal-history.sqlite3"
+    first = batch((2,"completed"),(3,"failed"))
+    with closing(sqlite3.connect(path,timeout=0)) as db:
+        assert read_disposable_history(db) is None
+        assert append_disposable_history(db,first) is None
+        assert initialize_disposable_history(db)=="initialized"
+        assert read_disposable_history(db)["records"]==[]
+        assert initialize_disposable_history(db)=="not_empty"
+        assert append_disposable_history(db,first)=="accepted"
+        saved=read_disposable_history(db)
+        assert append_disposable_history(db,first)=="duplicate"
+        assert append_disposable_history(db,batch((1,"completed"),(2,"failed")))=="identity_conflict"
+        assert read_disposable_history(db)==saved
+        assert append_disposable_history(db,b"{}")=="invalid_request"
+        db.execute("BEGIN IMMEDIATE")
+        assert append_disposable_history(db,batch((1,"completed"))) is None
+        assert db.in_transaction
+        with closing(sqlite3.connect(path,timeout=0)) as contender:
+            assert append_disposable_history(contender,batch((1,"completed"))) is None
+        db.rollback()
+        assert read_disposable_history(db)==saved
+    with closing(sqlite3.connect(path,timeout=0)) as reopened:
+        assert read_disposable_history(reopened)==saved
+        assert append_disposable_history(reopened,batch((1,"interrupted"),(2,"completed")))=="accepted"
+        assert [row["run_id"] for row in read_disposable_history(reopened)["records"]]==[format(i,"032x") for i in (1,2,3)]
+        before=read_disposable_history(reopened)
+        assert append_disposable_history(reopened,batch(*[(i,"completed") for i in range(4,258)]))=="capacity_exceeded"
+        assert read_disposable_history(reopened)==before
+        assert append_disposable_history(reopened,batch(*[(i,"completed") for i in range(4,257)]))=="accepted"
+        assert len(read_disposable_history(reopened)["records"])==DEFAULT_MAX_RUNS
+        assert append_disposable_history(reopened,batch((257,"completed")))=="capacity_exceeded"
+        # Valid SQLite blob, invalid application contract: fail closed, do not repair.
+        reopened.execute("UPDATE terminal_history SET packet=? WHERE slot=1",(b"{}",))
+        reopened.commit()
+        assert read_disposable_history(reopened) is None
+        assert append_disposable_history(reopened,first) is None
+        assert initialize_disposable_history(reopened)=="not_empty"
+        assert reopened.execute("SELECT packet FROM terminal_history").fetchone()==(b"{}",)
+    with closing(sqlite3.connect(tmp_path/"unrelated.sqlite3")) as other:
+        other.execute("CREATE TABLE unrelated (value TEXT)")
+        other.execute("INSERT INTO unrelated VALUES ('preserve')")
+        other.commit()
+        assert initialize_disposable_history(other)=="not_empty"
+        assert read_disposable_history(other) is None
+        assert append_disposable_history(other,first) is None
+        assert other.execute("SELECT value FROM unrelated").fetchall()==[("preserve",)]
