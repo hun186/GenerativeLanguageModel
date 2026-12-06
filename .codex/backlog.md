@@ -143,7 +143,6 @@
 - [ ] CENTRAL-01 #397 fresh gates, CENTRAL-02 singleton/daemon/local IPC, 03 runtime adapter, 04 dashboard, 05 persistent PKI/ENV, 06 history. #393/#394 integration and #395 TLS review pending.
 - [ ] #398 fresh gates, then detached readiness candidate #400, authenticated registration IPC, producer adapter. Preserve operator config.
 - [ ] Physical scheduler/browser/resource/sink/SSE UAT; no rollout.
-- backlog.md-20261203-central05c1.md (a06dc4c0472b5cf0ed602d3fce0dbcb4c94b2cae); prior indexes retained.
 - [ ] 05C1 gates; 05C2 operator CSR enrollment and trust policy, 05D daemon HTTPS, 05E renewal/backup/deployment; #395/#396 and 04E2 physical UAT.
 - [ ] 05C2 fresh CI/code/security and parent gates; then 05C3 revocation/renewal/authorization, 05D/05E.
 - [ ] 05C3A fresh gates; 05C3B renewal/history and live peer enforcement, then daemon/rollout.
@@ -153,16 +152,7 @@
 - [ ] 05D2 CI/code/security; 05E latency/shutdown/renewal/backup/physical acceptance.
 - [ ] 05E1 fresh gates; 05E2 safe TLS context reload/lifecycle, then resource/backup/physical/security.
 - [ ] 05E security/physical; maintenance lifecycle, 16-gen stress and backup/recovery.
-- backlog.md-20261203-registry-hardening.md (f2fbd421d6001a2a50f2853a36234987dc2f801b).
 - [ ] #437–451 security; recovery pending.
-- backlog.md-20261203-measured-baseline.md (962d52149960ee5036f51c38e190c09189fe8ecb).
 - [ ] #448 controlled upgrade/physical UAT.
-- backlog.md-20261203-maint-policy.md (2c6add44a1df9e64a612c00c459af8fa1d20dbc4).
 - [ ] #451 paired receipt gates; approved restore/physical separate.
-- backlog.md-20261203-recovery-runbook.md (914d4f838ecabe05aa53c570714d023c732ead64).
-- backlog.md-20261203-capacity-16.md (7b8f58d67a348a65fba7762d6d956df6cd277c0c).
-- backlog.md-20261203-bound-ipc.md (5f43ad4c2ca6d0e55665d66fe829997f04a7f8f4).
-- backlog.md-20261203-bound-detail.md (34549f970bef501a709860c66b542c1522ec5c7c).
-- backlog.md-20261203-restored-https.md (d47943b5362f7407630a89bda5bb4471fa2e6839).
-- backlog.md-20261203-recovery-state.md (23471aae65d7624da207b3748f90eee98139ec66).
-- backlog.md-20261203-paired-receipt.md (b2ef8d078a911bd865431130d43cd308c8ca5b16).
+- Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot backlog.md-20261203-recovery-index.md (2391268776859c6eab5cebe9bba9f0b8c8837e2a).

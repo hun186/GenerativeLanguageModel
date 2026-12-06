@@ -470,3 +470,36 @@ def test_20261118_pr335_contract_archive_preserves_pretrim_git_blob():
     assert len(active.splitlines()) <= 200
     attributes = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
     assert f".codex/archive/{archived_name} -text" in attributes
+
+
+# Consolidate only December 3 archive references; old active contracts and
+# acceptance receipts continue to be checked by all original tests.
+_DEC3_INDEX_BLOBS = {
+    "memory": "9679a0b911b822ce8b367f3df08f98e3067afade",
+    "architecture": "49a21594589fc54235a91f00601db70b8ac2e8e3",
+    "api_contract": "21f00694155407cd6036e28239d82b6341b41cb3",
+    "known_issues": "d465fdcf6aa70d1ac176909b0377321440010c9f",
+    "decisions": "970ebb89de7129ef96d100b8a9df5adc9bd26ae4",
+    "backlog": "2391268776859c6eab5cebe9bba9f0b8c8837e2a"
+}
+
+
+@pytest.mark.parametrize("name,expected", sorted(_DEC3_INDEX_BLOBS.items()))
+def test_dec3_central_archive_index_preserves_exact_snapshots(name, expected):
+    import re
+    directory = _ROOT / ".codex" / "archive"
+    stem = f"{name}.md-20261203-recovery-index.md"
+    snapshot = directory / stem
+    index = (directory / "central-20261203-recovery-index.md").read_text(encoding="utf-8")
+    assert _git_blob_sha(snapshot.read_bytes()) == expected
+    assert stem in index and expected in index
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert "central-20261203-recovery-index.md" in active
+    assert stem in active and expected in active
+    for ref in re.findall(rf"{name}\.md-20261203-[\w-]+\.md", snapshot.read_text(encoding="utf-8")):
+        assert ref in active or ref in index
+        assert (directory / ref).is_file()
+    assert len(active.encode("utf-8")) < 40000
+    assert len(active.splitlines()) <= 200
+    attrs = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert f".codex/archive/{stem} -text" in attrs
