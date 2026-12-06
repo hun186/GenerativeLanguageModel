@@ -21,3 +21,11 @@ hostile edits and privileged rollback are outside the boundary.
 Exit 0 status exported, aggregate counts, archive_sha256,
 backup_created=true, restore_verified=false. Record digest independently.
 No automatic job, extraction, remote transfer or live restore.
+
+## Paired operator-state receipt
+Successful export also returns operator_state_sha256 from the exact registry
+bytes written to the archive, under the same lease, and freshness_proven=false.
+The format matches central_pki_recovery_state capture/verify. Retain both pins
+independently; a later enrollment/renewal/revocation invalidates the old state
+as a current reference. This is not an automatically updated receipt or a
+live restoration authorization. A failed publication emits no success receipt.

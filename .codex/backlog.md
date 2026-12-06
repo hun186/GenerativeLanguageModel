@@ -154,16 +154,15 @@
 - [ ] 05E1 fresh gates; 05E2 safe TLS context reload/lifecycle, then resource/backup/physical/security.
 - [ ] 05E security/physical; maintenance lifecycle, 16-gen stress and backup/recovery.
 - backlog.md-20261203-registry-hardening.md (f2fbd421d6001a2a50f2853a36234987dc2f801b).
-- [ ] #437–450 independent security; recovery pending.
-- [ ] #441/442 security.
-- [ ] #446 capacity CI/review PASS; security/physical pending.
+- [ ] #437–451 security; recovery pending.
 - backlog.md-20261203-measured-baseline.md (962d52149960ee5036f51c38e190c09189fe8ecb).
-- [ ] #448 detail IPC gates; controlled upgrade/physical UAT.
+- [ ] #448 controlled upgrade/physical UAT.
 - backlog.md-20261203-maint-policy.md (2c6add44a1df9e64a612c00c459af8fa1d20dbc4).
-- [ ] #449/450 CI, #450 review; approved restore/physical separate.
+- [ ] #451 paired receipt gates; approved restore/physical separate.
 - backlog.md-20261203-recovery-runbook.md (914d4f838ecabe05aa53c570714d023c732ead64).
 - backlog.md-20261203-capacity-16.md (7b8f58d67a348a65fba7762d6d956df6cd277c0c).
 - backlog.md-20261203-bound-ipc.md (5f43ad4c2ca6d0e55665d66fe829997f04a7f8f4).
 - backlog.md-20261203-bound-detail.md (34549f970bef501a709860c66b542c1522ec5c7c).
 - backlog.md-20261203-restored-https.md (d47943b5362f7407630a89bda5bb4471fa2e6839).
 - backlog.md-20261203-recovery-state.md (23471aae65d7624da207b3748f90eee98139ec66).
+- backlog.md-20261203-paired-receipt.md (b2ef8d078a911bd865431130d43cd308c8ca5b16).

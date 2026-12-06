@@ -1,4 +1,4 @@
-"""Explicit read-only PKI backup eligibility preflight; no export or restore."""
+"""Explicit PKI backup preflight and private export; no live restore."""
 import argparse
 from dataclasses import asdict, dataclass
 import hashlib
@@ -110,9 +110,28 @@ def inspect_backup_source(directory, host, expected_server_ca_sha256, expected_c
 
 
 @dataclass(frozen=True)
+class OperatorState:
+    sha256: str
+    operators: int
+    generations: int
+    revoked: int
+
+
+def _state_from_records(inventory, records, host, server_pin, client_pin):
+    """Canonical receipt shared by capture and exact archived-byte hashing."""
+    evidence = [1, "glm-operator-state", host, server_pin, client_pin,
+                inventory.operators, inventory.generations, inventory.revoked,
+                sorted(records)]
+    encoded = json.dumps(evidence, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    return OperatorState(hashlib.sha256(encoded).hexdigest(), inventory.operators,
+                         inventory.generations, inventory.revoked)
+
+
+@dataclass(frozen=True)
 class BackupExport:
     inventory: BackupEligibility
     archive_sha256: str
+    operator_state_sha256: str
 
 
 def _backup_destination(root, destination):
@@ -166,6 +185,7 @@ def export_backup(directory, host, expected_server_ca_sha256, expected_client_ca
                     with zipfile.ZipFile(fp, "w", compression=zipfile.ZIP_STORED,
                                          allowZip64=False) as archive:
                         written = 0
+                        records = []
                         for path in paths:
                             _private_file(path)
                             data = path.read_bytes()
@@ -174,7 +194,10 @@ def export_backup(directory, host, expected_server_ca_sha256, expected_client_ca
                             written += len(data)
                             if written > MAX_BACKUP_BYTES:
                                 raise PKIUnavailable("backup capacity exceeded")
-                            info = zipfile.ZipInfo(path.relative_to(root).as_posix())
+                            relative = path.relative_to(root)
+                            if relative.parts[0] == REGISTRY:
+                                records.append((relative.as_posix(), hashlib.sha256(data).hexdigest()))
+                            info = zipfile.ZipInfo(relative.as_posix())
                             info.create_system = 3
                             info.external_attr = 0o100600 << 16
                             archive.writestr(info, data)
@@ -184,10 +207,12 @@ def export_backup(directory, host, expected_server_ca_sha256, expected_client_ca
                     os.fsync(fp.fileno())
                 with stage.open("rb") as fp:
                     digest = _digest_stream(fp)
+                state = _state_from_records(inventory, records, host,
+                                            expected_server_ca_sha256, expected_client_ca_sha256)
                 os.link(stage, target, follow_symlinks=False)
                 stage.unlink()
                 _sync_dir(target.parent)
-                return BackupExport(inventory, digest)
+                return BackupExport(inventory, digest, state.sha256)
     except (OSError, ValueError, SingletonUnavailable, zipfile.BadZipFile, zipfile.LargeZipFile):
         raise PKIUnavailable("backup export unavailable") from None
 
@@ -209,6 +234,8 @@ def main(argv=None):
                         args.expected_client_ca_sha256, args.export_file, confirm_private_backup=True)
             print(json.dumps({"schema": 1, "status": "exported", **asdict(exported.inventory),
                               "archive_sha256": exported.archive_sha256,
+                              "operator_state_sha256": exported.operator_state_sha256,
+                              "freshness_proven": False,
                               "backup_created": True, "restore_verified": False}))
             return 0
         result = inspect_backup_source(args.directory, args.host,
