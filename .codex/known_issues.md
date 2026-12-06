@@ -1,12 +1,9 @@
 # Known Issues — Current / Operator-Gated
-
 ## Current Acceptance Reconciliation — 2026-10-28
-
 - PR **#240** (six-file archive compaction) was user-approved and merged `21ae2cb690031c6409fd05f5cf6e4109a21548e1`; formal Codex 0 Findings, 6/6 Threads resolved, PR/main Linux E2E passed.
 - PR **#241** (quality summary manifest export guard) was user-approved and merged `fb713365b173378ba8ca82e0557e4fdd5a415650`; Codex 0 Findings, 1/1 Thread resolved, PR/main Linux E2E passed.
 - PR **#242** (failure report cross-folder ledger guard) was user-approved and merged `e010a5e07c45016f8f0ab4094c30bcd33825d3b5`; Codex 0 Findings/Threads, PR Linux #40622149444 and main Linux `offline-e2e` #40623677955 SUCCESS. All old `pending` labels in dated findings below are historical *at the time of review*, not current outstanding engineering tasks.
 - Remaining issues: Windows self-hosted 3.10/3.11 still queued/operator-deferred, historical #231 status now merged, no real Windows/Ollama/ES readback, no crash-safe authenticated checkpoint/online shard retirement. These accepted PRs do not prove absence of filesystem races or malicious-tamper resilience.
-
 ## Environment and External Dependencies
 - **2026-11-25 JSON rule repair:** recurrent unescaped halfwidth quotes after prompt correction. Candidate is not semantic proof. Pure engine not wired to runtime; actual dispatched source binding, existing global fence-strip review and private A/B required.
 - **2026-11-25 #309 foreground jump:** operator reports JSON fullscreen viewer intermittently replaced by main. Loss of transient owner after #357 and main hover tooltips are plausible mechanisms, exact trigger not proven. Native Win32 owner relation with fallback to normal transient window, main-only hover guard proposed; Windows running-batch Z-order and maximize/restore acceptance remains open.
@@ -43,109 +40,125 @@
 - **2026-11-08 JSON array merge regression (PENDING PR):** legacy `robust_merge_json_lists` used a bracket counter unaware of JSON quoted strings and could truncate already-valid arrays or cause unnecessary local repair when output included literal `[`/`]`. Reuse existing quote-aware scanner and add no-repair-on-valid regression; formal first-head Codex P2 exposed an unfinished-quote case returning [] with no repair, so use opt-in fail-closed incomplete-array exception and validator fallback preserving raw text. New-head CI and Codex review pending; this does not establish provider JSON failure rates.
 - **2026-11-03 GUI vertical page-scroll operator acceptance pending:** Hosted headless regression can verify overflow threshold/section structure/mouse-wheel routing, but cannot validate physical Windows monitor work-area, DPI 100/125/150%, docking, touchpad input and real Tk redraw during all panels expanded. Issue #266 remains operator-deferred. The new outer scrollbar is separate from the existing Log Text, Treeview and popup scrolling; no physical GUI PASS claimed.
 - **2026-11-02 pending Worker dispatch UI acceptance:** headless Linux tests cover the local pre-call event and row join, but cannot establish real Windows DPI/NTFS/Junction, live Ollama/provider request reception, cancellation/crash liveness, HTTP retry count or SQL/ES readback. A crashed process may leave its last `calling` observation; GUI must say `最後觀測` rather than `currently confirmed running`. Max 256 call files/visible row is a fail-closed UI budget; older workloads with no explicit item_dir or no audit path remain unknown. Physical acceptance still Issue #266.
-
 - Windows 3.10 and 3.11 self-hosted runners remain **queued**; Linux Hosted `offline-e2e` is the operative independently reported test. Physical Windows PSAPI/GUI/LLM/SQL Server/ES operation remains operator-deferred. Do not label full workflow green.
 - Pinned `peft` dependencies may be blocked by proxy HTTP 403; clean offline Linux E2E uses `requirements-e2e.txt`. Local environments may lack YAML/OpenCC/tqdm. Do not treat such install limitations as working integration proof.
 - Historical ES persisted metadata might contain sensitive model specs or old API credentials. New allowlisting cannot retroactively redact history; operators must rotate and reindex in controlled deployment.
 - Windows legacy multiprocessing occasionally triggers `EOFError` or `WinError 5 DuplicateHandle`; thread fallback/reap mitigate but physical Windows tests remain unaccepted. `datetime.utcnow` warnings are nonfunctional technical debt.
-
 ## Semantics and User-visible Quality Boundaries
-
 - Per-run `processing_quality_events_*.jsonl` is an observational log, not a transactionally authoritative audited writeback record. Partial tails, corrupt complete lines, duplicate IDs, retention/cardinality overflow and generation changes have distinct fail-closed statuses. Manifest SHA256 ensures self-consistency *after sealing* only, not signature or retroactive trust.
 - Manual numbered shard rotation requires the operator to stop all writers/readers; there is no safe automatic online writer+GUI rotation, no automatic shard deletion, no authenticated checkpoint, and no crash-safe resume guarantee.
 - GUI reader budgets (50k events/4m retained identity characters/65536 bytes per line) are **capacity guardrails**, not a byte-precise memory ceiling. A failed generation may be cached for efficient repeat rejection, but no partial stale counts may be displayed as valid.
 - `consumer_orchestration_failure`, `row_merger_retryable_failure`, `producer_operational_failure`, `stage_orchestration_failure` and `worker_phase_failure` are fixed run-scoped catch-site observations; multiple may cover one incident. Do not sum them as distinct document failures. Typed SDK transport/timeouts are mechanistic classification only; `WORKER_LLM_CALL_EXCEPTION` does not establish provider fault. A worker may fail outside caught paths or without an exception.
 - Existing `llm_call_audit_*.csv` may retain raw `error` text; restrict filesystem access. No stable historical per-request UUID, so count of request rows is not a proven logical unique-attempt denominator. A post-call local failure can yield `ok=NO` even after successful provider response.
 - Explicit ES sink acknowledgement is required to claim confirmed durability. Only selected paths support it; non-acknowledging Excel/CSV or pending ES queue dispatch remain unknown, not failures/successes. Validate real stored ES writeback and reference IDs before bulk replay.
-
 ## Offline Quality Benchmark Limitations
-
 - Temporary SQLite exact identity keys persist briefly on a local private temp file; delete on normal/error cleanup, but abnormal crash remnants and storage privacy need operator care. It is not a persistent checkpoint or retention mechanism.
 - Full canonical report SHA256 parity and active/archive/manifest file stat-generation checks are required before a benchmark result; stat metadata is **not** an atomic content snapshot, lock or robust malicious timestamp/inode tamper detector. Stop writers and rotation before benchmarking.
 - `median_seconds` times worker report only, `median_subprocess_wall_seconds` times parent-observed one child lifecycle but excludes parent's guard/orchestration; `tracemalloc` alters both. OS high-water RSS includes interpreter/imports, Windows `PeakWorkingSetSize` is resident working set, **not** private committed RAM, and final SQLite main DB bytes are **not** total bytes written.
 - Worker/parent numeric data now fails closed on NaN/Infinity, malformed byte counts and invalid wall clocks in accepted PR #239. This does not prove real Windows DLL success, benchmark speedup, or available disk capacity.
 - 1–3 controlled real Windows/Ollama/ES samples with **independent stored readback** and representative Windows stopped-run benchmarking remain pending.
-
 ## Archived History
-
 - `.codex/archive/known_issues.md-20261103-113300.md` (exact original pre-2026-11-03 size repair Git blob `75331f0cee171fa8bb31d0ea9745b81f3079f189`) preserves the **complete, byte-identical 40,569-byte** prior known-issues document, including every dated P1/P2, production privacy, Windows, queue and ES/SQL finding. Superseded earlier pending labels are historical only.
-
 - `.codex/archive/known_issues.md-20261027-213700.md` (exact original Git blob `f6ac56a63f63f84b74cb6b5048c88086b70b0e4b`) retains all pre-compaction historical issues, older findings, privacy/capacity caveats and previous archives. Review it only for traceability; old “PR pending” labels are not current status.
 - `.codex/archive/known_issues.md-20261030-191600.md` (exact pre-phase-2f-compaction Git blob `e293b2406ffcbf1f48b119f566b52ebbe86854af`) preserves every intervening historical note, prior P1/P2 finding, security/operator warning, and older review-stage label. Active summaries are not a rewrite of historical evidence.
-
 ## Current Recovery, Credential, and Operator Boundaries
-
 - **Historical public credential exposure:** repository and branch history may contain previously committed provider keys, SQL/ES auth values and configuration secrets. Redacting current files alone does not revoke historical credentials. Operators must rotate or revoke keys, limit archive visibility, and perform explicit migration/reindex cleanup; never copy secrets into active memory or generated sidecars.
 - **Private production profile:** ES/SQL connection profiles belong in private/local-only protected paths; generic static checks cannot prove actual production endpoint auth, TLS identity or sink readback. Incomplete/anonymous ES preflight is an operator investigation, not permission for production writes. Protect operator credentials and audit logs.
 - **Queue/run recovery:** unfinished RUNNING/TODO names, interrupted source renames, existing Success, conflicting queue generations, or missing claims must **fail closed** and must not be auto-deleted or counted as durable completion. Untrusted filesystem edits, hardlinks, symlinks or Windows junctions require cautious recovery; historical retry count and source digest do not prove source-authenticated exactly-once semantics.
 - **Windows experimental scanner:** status marker `WINDOWS_EXPERIMENTAL_UNVERIFIED` remains a warning, not operator acceptance; hosted Windows NTFS checks and disposable local fixtures cannot establish SMB behavior, physical GUI accessibility, verified process liveness, filesystem-adversary protection or production SQL/ES writes. Physical acceptance Issue #266 remains operator-deferred.
 - **Stale Worker dispatch snapshots:** new per-call `assigned` / `calling` / `returned` / `failed` sidecar is a **last locally observed** phase, and a crashed/abandoned process may leave `calling` forever. The GUI cannot claim current provider request reception, transport retry count, actual output persistence, or sink ACK. Missing item_dir associations stay unknown. Multiple snapshots per row are bounded to 256.
 - **Production limits requiring separate authorization:** no unattended repair/replay, automatic archive shard retirement, forced shutdown of external calls, data deletion, production schema migration, or SQL/ES replay based only on observability. Keep owner-controlled Windows/SMB/live Ollama/SQL/ES readback work separate from Hosted CI.
-
 ## 2026-11-10 / PR #301 slot refill limitations
 - Offline refill scheduler is **not production dispatch**. It assumes caller obtains an authentic exclusive Queue receipt, checks real sink ACK and preserves RUNNING evidence. Provider throttling, workload-dependent GPU utilization, ES stages, and durable crash safety remain unproven until explicit integration and operator-run acceptance.
-
 ## 2026-11-10 — Operator Queue ghost receipts / Ctrl+C caveats (#302/#303)
 - Operator's two ES runs show 19/13 per-row running receipts after terminal row statuses, while ES pending-running console completed releases are a distinct bookkeeping scope. Root cause is a supported Row-Merger/Consumer cleanup race hypothesis, not an independently established provider or ES issue. Ctrl+C may leave work in flight but alone does not explain new-run meter drift.
 - PR #303 guard is preventative and cannot repair old Run meters. When Consumer remains alive but HTTP work stalls, a pending receipt is still unresolved; cannot auto-subtract, replay or claim sink success from stale age, terminal row status, or empty endpoint lease. Physical H100/Windows and independent ES readback pending #266.
 - Hosted success and formal review are still required before merging. New `queue_integrity` status is diagnostic; no authoritative repair occurs.
-
 ## 2026-11-11 — Explicit-run receipt inventory limits (proposed PR, pending review)
 - A per-run Meter is an unauthenticated, non-atomic snapshot; zero counts, a terminal `merged` label or global-versus-row imbalance do not prove Queue ACK, durable SQL/ES writeback, actual Worker shutdown or GPU utilization. File size/mtime checks cannot eliminate metadata-preserving races.
 - The read-only inventory intentionally requires an exact operator-selected Meter file; never auto-chooses latest `./logs`, crosses Run IDs, reads source/prompt, discloses row IDs/paths, or touches Queue/ES. Existing GUI strict Meter reader caps files at 12 MiB; oversize/corrupt/linked evidence fails closed as UNAVAILABLE and requires operator assessment. Hosted regression/Review PENDING; physical H100 Windows acceptance remains #266.
-
 ## 2026-11-11 — #293 offline time audit limitations
 - Existing strict Event/Timeline output-profile field validation does **not** prove dates agree with original articles, Event/Evidence ID joins, persisted ES readback or complete prior pipeline processing. The new exported-NDJSON audit is a conservative, source-blind snapshot, not an authoritative classification of truly undated sources.
 - The audit can count candidate `Event` dated / empty Timeline outputs which old Timeline-min=1 would reject, but it does not inspect current private effective rerun policy, any force/pipeline-hash triggers, or write to ES. File metadata checks cannot prevent all writer races. Hosted CI and formal review PENDING; real-data/operator approval required for live diagnosis and any eventual repair.
-
 ## 2026-11-11 — Hypothetical time-rule preview is not an ES rerun decision
 - New opt-in read-only preview compares **only** the isolated old Timeline-date minimum=1 check with an Event/Timeline date-validation triage; no private effective configuration, existing metadata identity, force flags, original source truth or other required checks are evaluated. `NO_RELIABLE_DATE` is *source-unverified*, not evidence the article lacked a date. Invalid/missing structure is explicitly indeterminate rather than misreported as passing or safely skippable. No automatic remediation, writeback or live reprocessing. CI/Review PENDING.
-
 ## 2026-11-11 — JSON repair GUI identity and raw-content boundary
 - Existing `emit_quality_event` serializes only `Path(slice_id).name` and GUI hashed that name to 8 hex chars. Distinct source paths can therefore collide even without an SHA-prefix collision; enlarging hash alone does NOT provide unique slice lineage. The new popup pairs run_id with distinct event_id; neither is proof of per-document sink ACK or original source ID.
 - Existing quality JSONL intentionally excludes before/after raw JSON. New change bars rely on lexical prefix/suffix lengths only, NOT semantic diff or actual raw comparison. Any future full-content capture must be opt-in, local-private, bounded/secured and independently reviewed, with no default content logging and no false claim of backfilling historical jobs. Hosted/physical GUI pending.
-
 ## 2026-11-11 — Legacy basename-only TODO slice hints are ambiguous
 - Existing Quality JSONL slice_id was reduced to Path(...).name; different item roots with TODO/1.txt all hashed identically, and longer SHA cannot fix information already lost. New optional item-root+basename fingerprints fix current-path diagnostic collisions only (not original document lineage): moves/renames, path aliases, same-name overwrites and dictionary guessing of predictable paths remain limitations. Historical records continue labeled `BASENAME_ONLY`; no false recovery. Review/Hosted CI and operator physical GUI pending.
-
 ## 2026-11-11 / #293 Event-time rule operator limitation
 - The new grouped date validator cannot verify whether the original article contained an extractable date; a declared unknown is syntactic completion only, and existing pipeline_hash/force_if_missing_meta can still mark data pending. Private effective configuration and real-index impact remain unverified. Do not roll out as an automatic bulk replay.
-
 ## 2026-11-15 — Offline ES rerun policy static preflight limitation (#312 Draft)
 - Static AST + YAML two-file preview cannot prove the runtime selected these exact profiles, dynamic injected policy, concurrent malicious writer, actual stored ES data, output fidelity or effective server permissions. Nonliteral rerun assignments and unsafe/unknown inputs fail closed `UNAVAILABLE`. A result with no force/historical Timeline codes must NEVER authorize bulk replay. Hosted Linux/Windows CI, exact-head formal review, private workstation confirmation and explicit high-risk activation remain pending.
-- **2026-11-15 #312 Codex Review corrections (P1/P2):** P1 malformed fixture newline corrected; first real Hosted Windows 3.11 gate exposed the failure. Two P2 findings: wildcard import/indirect dynamic Python could invalidate literal rerun, and `execution_fingerprint` may trigger ES rerun despite `enable:false`. Static inspector now fails closed for wildcard/indirect exec and analyzes fingerprint as independent gate, with offline tests. Latest-head CI and formal re-review pending. Private operator ES policy and stored data STILL NOT_VERIFIED.
-- **2026-11-15 additional #312 Codex P2 alias escape:** `from builtins import exec as alias` and binding `alias=builtins.exec` could bypass the earlier dangerous-call names. Replaced blacklist-only approach with a strict top-level AST statement/value allowlist: only literal config or ordered stdlib `os.environ.get/os.getenv` reads; other imports/calls/flow fail closed. Added positive env-read and negative alias, star-import, dynamic-call and import-order regressions. Latest-head CI/review PENDING; complex operator profiles may conservatively return `UNAVAILABLE`.
-
-- **2026-11-15 #312 Codex P2 annotation bypass:** Python `AnnAssign` annotation expressions can execute/mutate rerun while value is a literal, on supported interpreter semantics. Static preflight now refuses *all* annotated assignments; added annotation-side-effect and typed-literal regressions. Conservative `UNAVAILABLE` is not an ES runtime failure. Exact-head Hosted CI + re-review pending.
-
+- #312 historical review fixes: fixture newline; fail closed on wildcard/indirect exec, aliases, dynamic calls, non-allowlisted AST and annotations; only literal config/ordered stdlib env reads. Fingerprint is independent rerun gate. Complex profiles may return UNAVAILABLE; private ES policy/data unverified; explicit activation gate retained. Exact findings/tests archived.
 ## 2026-11-15 — Issue #294 stored Output Profile diagnostic limitations (Phase A)
-- Existing date-only audit may classify a dated Event with empty Timeline while current Output Profile rejects broken linked `event_ids` or other schema fields; this is an observation gap, not evidence that real ES rerun is needed. New offline aggregate audit reuses current Profile against saved NDJSON; old documents may have been written under different Profile versions. Profile acceptance does not guarantee source accuracy, extract completeness, live ES sink ACK, SRAF retrievability, or effective private rerun policy. Hosted Linux/Windows/Secret CI PASS and Codex 0 Findings on reviewed PR #314; no live source or ES data accessed.
-
+- Date-only audit can classify dated Event/empty Timeline while current Profile rejects broken event_ids/schema; offline NDJSON aggregate reuses current Profile; historical version may differ. Not rerun need, source accuracy, completeness, sink ACK, SRAF retrieval or private policy proof; #314 hosted/review PASS, no live ES/source.
 ## 2026-11-15 — #302 split-root diagnostic merged, real H100 root cause pending
 - One-folder log assumptions previously returned missing Meter/Audit for legitimate runs using separate roots. #315 safely reads three explicitly selected roots separately with no path/private values; `cross_source_run_identity=NOT_VERIFIED` and no causal inference. Hosted verification passed, but operator H100/LLM receipt correlation not established and runtime Queue/ES changes remain gated.
-
 ## 2026-11-15 — #302 Phase 2 Quality incident diagnostic merged
 - #316 reports only active run-scope JSONL incidents paired by latest Audit basename, deduplicating IDs with the producer QualityAccumulator and refusing corrupt/non-v1 rows without partial counts. File pairing cannot verify same Run; older archive history and real H100/Ollama cause unverified. Hosted CI/Code Review clean after 2 P2 fixes; no Queue, LLM or ES runtime changes.
-
 ## 2026-11-16 — #317 offline Quality retry contract accepted, not ES runtime policy
 - Pure opt-in-off `quality_retry_contract.py` models max two completed rejected repairs, valid unknown and policy downgrades. It does NOT persist attempts, verify source/pipeline, provide cross-process CAS, alter private task YAML `.py`, or authorize production ES reindex/replay. Draft #312 remains P0 operator-gated.
-
-
 ## 2026-11-17 — #310 raw JSON remains privacy-gated after source reconciliation
-- Draft branch carries an on-demand GUI original/repair text comparison. The Linux mount allowlist and Windows fixed-volume classifier do not verify native workstation ACL, sync/backup, threat model, or true secure deletion. No automated TTL. The GUI selects by exact run/event; this does not validate source semantic fidelity or sink ACK. Latest CI/Code Review and independent privacy/security acceptance remain prerequisites; do not infer production availability from a merged branch tree.
-
+- Draft GUI original/repair comparison: mount/fixed-volume classifier not native ACL/sync/backup/threat model/secure deletion proof. No auto TTL; exact run/event selection not semantic fidelity or sink ACK. Latest CI/review and independent privacy/security required; no production availability inference.
 ## 2026-11-17 — Windows Consumer live-refill 尚未實機驗收
-
 此次改動僅有程式碼及離線 Queue/ACK fixture；沒有 Windows 執行主機、
 兩張 H100 的長時負載、Ollama HTTP 超時／取消驗證，亦未驗證大量 ES/SQL
 Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終止
 仍在跑的 HTTP Worker；失聯 Worker 將保留未結算證據並停止補位，
 不應將 GUI 的 Success 計數視為 sink 寫回。原始日誌 `combined=N`
 是 debug snapshot 猜測路徑，不能作為合併完成與否的權威訊號。
-
 - 本 PR 已修正背壓快照把猜測檔名不存在誤報為 `combined=N`；
   無 Registry `CombBackFN` 時顯示 `UNKNOWN`。該值僅是檔案存在性，
   不能推論 Row Merger 或 ES/SQL sink 是否已持久完成。等待 CI 與正式驗收。
-
 ## 2026-11-17 — automatic JSON repair cache safety limitations
 - Source follow-up PR includes Win32 protected ACL validation and Linux local-fs 0700 check, but Hosted acceptance and actual physical workstation/scheduled-service ACL checks remain pending. Cache is plaintext, not secure erasure or at-rest encryption; other local administrator processes, remote block devices, backup/sync and hostile parent-directory modification are outside the guarantee. 72h expiry is opportunistically cleaned on GLM launch/repair/GUI entry; idle deployment may retain expired disk bytes. No automatic Windows↔Linux sync, and no historical raw JSON backfill. Any unsafe path fails closed without affecting ordinary JSON repair or sink ACK.
+- WEB-04A: Hosted synthetic HTTP/Meter tests are not live Linux/GPU or sink readback; use a fresh operator test run with Web mode and compare document stages with local Meter, no production replay. Remote auth/TLS and ES entrypoint acceptance remain open.
+- WEB-04B: sidecars are last-observed Worker evidence, not proof of GPU phase/occupancy or sink writes; remote and physical Linux/GPU acceptance remain pending.
+- WEB-05A: 8 MiB/20k bound and full snapshot reparse limit; large Audit incremental #391 pending. Actual Linux/GPU/ES/SQL acceptance not established.
+- WEB-05B2: no provider-native prefill/decode, no GPU inference, no physical long-context timing acceptance; coverage of all calls is not SSE success rate.
+- WEB-05C1: exact retained samples/sorting are bounded, not constant memory/time; >200k rows/512 MiB or group limit fail closed. Physical stress test and continuous-writer behavior remain unverified.
+- WEB-05D1: first 32 groups, aliases generation-scoped; physical measurements unverified. #395 TLS test escaped newline fixed separately; fresh gates pending.
+- CENTRAL-01: registry is volatile, capacity includes terminal entries, lost contact prevents idle close until reconciled. No cross-process auth, persisted tombstone or atomic shutdown/registration yet. Real Linux scheduler acceptance pending.
+- CENTRAL-02A same UID and trusted parent filesystem required, no fork while holding lease; actual daemon/IPC and scheduler acceptance pending.
+- Detached session cannot escape container/cgroup scheduler cleanup. Candidate has fixed lifetime and readiness only, not production monitor; no actual operator deployment acceptance. No credentials or raw payload.
+- CENTRAL-02C1 no durable replay protection, same-UID malicious processes outside trust; registry handler not integrated into listener. No real scheduler acceptance.
+- Old per-run monitor disappears on Ctrl+C; observed interruption is not guaranteed server cancellation/sink ACK. Unreported interruption remains lost contact; service restarts can lose history. Actual scheduler UAT pending.
+- CENTRAL-03A1 source-only: caller must run off computation thread and own identity/sequence; bounded socket probes may extend startup deadline. Hosted CI and real GLM scheduler UAT pending; restart restores only reported snapshots, not historical runs.
+- CENTRAL-03A2 Linux opt-in only; per-UID /tmp lifetime, console counters not sink readback, terminal best effort (2s join). Exceptional unwind stops reporter without guessing terminal state; Ctrl+C explicit report pending. Hosted CI and physical scheduler UAT pending.
+- CENTRAL-03B delivery is best effort, not a guarantee on repeated Ctrl+C/SIGKILL, blocked IPC, pre-registration interruption or process exit. Lost contact stays nonterminal; no remote cancel or durable ACK. Physical scheduler UAT pending.
+- #405 cold subprocess readiness cause unverified; bounded startup window, no production IPC timeout change.
+- 04A read failure unknown, volatile single service lifetime; no durable history.
+- 04B1 private interactive link, no remote/TLS/browser UAT.
+- 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.
+- 04C1 clears absent/unknown selection; browser UAT pending.
+- 04D2 numeric visible-page coverage, not individual calls or whole-run activity; unavailable -> null; live UAT pending.
+- 04D3 CSV observations not provider attempts/sink proof; incomplete/unsafe hides counts.
+- 04D4A invalid metrics/unsafe totals unknown; no GPU phase inference.
+- 04D4B aliases scoped to scan generation; unsafe context or malformed coverage hides groups.
+- 04D4B transient unreported; stale/terminal/lost hidden.
+- 04D5A incomplete/unsealed/corrupt/IO/capacity unknown; archive checks not live tamper proof.
+- 04D5B independent Quality; no sink/provider proof.
+- 04D6B visible-page only, transient unknown, no GPU/process identity.
+- 04D6C local fixtures only; no production performance threshold.
+- 11/30 web UAT nonstream only, not central/browser/sink proof.
+- 04E1 samples not atomic; no physical certification.
+- 05A manual mTLS; existing daemon unchanged; no RBAC/revocation/hot reload. #395/#396 unmerged.
+- 05B1/2 Linux/OpenSSL; reject missing key/CA or invalid root, no hot reload; post-rename fsync failure ambiguous. Backup/rotation pending.
+- 05C1 client-only CA; reject invalid roots; backup/physical UAT.
+- 05C2/3A trusted admin/same UID/clock, OpenSSL 3, no rollback defense; physical UAT pending.
+- 05C3B max16; privileged rollback/post-rename ambiguity; UAT pending.
+- 05C3C per-GET chain/lease cost, admission race; manual TLS unchanged; UAT/security pending.
+- Base/detail binding not TLS health; legacy unbound same-UID retained.
+- Auto-renew valid leaf only; invalid/missing/expired explicit recovery.
+- 05E2 periodic; no maintenance cancellation.
+- Revoked status not durable ACK; post-rename ambiguity until successful retry.
+- Plaintext backup encrypted offline custody; post-link ambiguity.
+- Cleanup not erasure; rollback possible.
+- Child cancel not latency guarantee.
+- v1/old v2 need coordinated upgrade.
+- Paired receipt not freshness; stale pin matches old backup; no live restore.
+- Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot known_issues.md-20261203-recovery-index.md (d465fdcf6aa70d1ac176909b0377321440010c9f).
+- 05E4G renameat2 support required; post-publication fsync ambiguity; same-UID/clock trust and independent latest pin remain; no activation.
+- CENTRAL-05 #423–456 engineering accepted; disposable fixtures are not a sandbox or physical LAN/browser, encrypted backup, maintenance, resource or deployment approval. Actual operator UAT and unrelated mandatory privacy/security gates remain open.

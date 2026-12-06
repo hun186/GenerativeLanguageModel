@@ -419,3 +419,8 @@ python -m row_processors.json_flatten_export_cli --help
 - 修改多階段 pipeline 時，注意 `pipeline/pipeline_types.py` 的資料型別與各 `pipeline/steps/` 的輸入輸出契約。
 - 修改 SQL / ES 模式時，不要假設外部服務在本機可用；若無法連線驗證，需提供不依賴外部服務的替代檢查。
 - 若任務涉及 LLM 服務，預設外部模型端點可能不可用；優先驗證 prompt 組裝、設定解析、錯誤處理與純函式邏輯。
+
+## CENTRAL-05 delivery policy (2026-12-06)
+
+CENTRAL-05 #423–456: require exact-head applicable Hosted CI (including the ten-case fixture receipt), changed-line secret scan, clean formal Codex Code Review, resolved findings/threads, accepted parents, branch rules and applicable owner-risk gates. Extra independent Security Review is optional unless explicitly required for a particular change; missing is not PASS. Never waive known adverse findings, unrelated privacy/security requirements or physical UAT/activation gates. No production rollout without authorization.
+The owner narrowed #457–468 to a documentation-only replacement; preserve their original PR/branch history without importing optional V1 tools or reviewer ceremonies. Decision and evidence: https://github.com/hun186/GenerativeLanguageModel/pull/468#issuecomment-7441083556.
