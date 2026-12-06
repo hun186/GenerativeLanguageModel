@@ -540,3 +540,78 @@ def test_central_history_offline_readback_is_read_only(tmp_path):
     unrelated=path.read_bytes()
     assert read_page(root) is None
     assert path.read_bytes()==unrelated
+
+def test_central_history_offline_append_existing_only(tmp_path, monkeypatch):
+    import fcntl
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history
+
+    def batch(*items):
+        reg=RunRegistry(clock=lambda:0.)
+        for n,state in items:
+            assert reg.publish(format(n,"032x"),"f"*32,
+                RunObservation(1,1,1,1,state),register=True)=="accepted"
+        return project_terminal_history(encode_snapshot(reg))
+
+    root=tmp_path/"private history append # test"
+    root.mkdir(mode=0o700)
+    path=root/access.HISTORY_FILENAME
+    packet=batch((1,"completed"),(2,"failed"))
+    assert access.append_offline_history(root,b"{}")=="invalid_request"
+    assert access.append_offline_history(root,packet) is None
+    assert not path.exists()
+    with closing(sqlite3.connect(path)) as db:
+        assert initialize_disposable_history(db)=="initialized"
+    path.chmod(0o600)
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        assert access.append_offline_history(root,packet) is None
+    finally:
+        os.close(fd)
+    assert access.read_offline_history_page(root)["records"]==[]
+    assert access.append_offline_history(root,packet)=="accepted"
+    saved=access.read_offline_history_page(root)
+    assert [r["run_id"] for r in saved["records"]]==[format(n,"032x") for n in (1,2)]
+    before=path.read_bytes()
+    assert access.append_offline_history(root,packet)=="duplicate"
+    assert access.append_offline_history(root,batch((1,"failed"),(3,"completed")))=="identity_conflict"
+    assert path.read_bytes()==before
+    sidecar=root/(access.HISTORY_FILENAME+"-journal")
+    sidecar.write_bytes(b"preserve")
+    assert access.append_offline_history(root,batch((3,"completed"))) is None
+    assert sidecar.read_bytes()==b"preserve" and path.read_bytes()==before
+    sidecar.unlink()
+    # Exercise real SQLITE_FULL rollback by limiting the existing main file
+    # to its current size, then attempting enough new records to need pages.
+    with monkeypatch.context() as patch:
+        patch.setattr(access,"MAX_DATABASE_BYTES",path.stat().st_size)
+        assert access.append_offline_history(root,batch(*[(n,"completed") for n in range(3,259)])) is None
+        assert access.read_offline_history_page(root)==saved
+    # A successful commit followed by a failed path recheck is uncertain,
+    # not a success acknowledgement. Reconcile from the actual database.
+    from czjLLM.job_manager import central_terminal_history_store as store
+    real_append=store.append_disposable_history
+    third=batch((3,"interrupted"))
+    with monkeypatch.context() as patch:
+        # Bind both temporary substitutions to the same context.
+        def intercepted(db,payload):
+            result=real_append(db,payload)
+            assert result=="accepted"
+            patch.setattr(access,"preflight_history_directory",lambda _: "unavailable")
+            return result
+        patch.setattr(store,"append_disposable_history",intercepted)
+        assert access.append_offline_history(root,third) is None
+    assert len(access.read_offline_history_page(root)["records"])==3
+    assert access.append_offline_history(root,third)=="duplicate"
+    assert list(root.iterdir())==[path]
+    assert path.stat().st_mode & 0o077 == 0
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone()==("wal",)
+    before=path.read_bytes()
+    assert access.append_offline_history(root,batch((4,"completed"))) is None
+    assert path.read_bytes()==before
+    assert list(root.iterdir())==[path]
