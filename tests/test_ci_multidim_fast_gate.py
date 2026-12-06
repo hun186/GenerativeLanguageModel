@@ -67,3 +67,23 @@ def test_multidim_fast_gate_precedes_full_e2e_without_removing_it():
             assert (REPO / path).is_file(), path
     # Same job and environment; no unreviewed self-hosted/privileged shortcut.
     assert job["runs-on"] == "ubuntu-latest"
+
+
+def test_central_security_fixture_job_checks_exact_head_without_privileged_shortcut():
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    job = data["jobs"]["central-security-fixture"]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["permissions"] == {"contents": "read"}
+    assert job["timeout-minutes"] == 45
+    assert not job.get("if") and not job.get("continue-on-error")
+    checkout = job["steps"][0]
+    ref = "${{ github.event.pull_request.head.sha || github.sha }}"
+    assert checkout["uses"] == "actions/checkout@v4"
+    assert checkout["with"] == {"ref": ref, "persist-credentials": False}
+    steps = [s for s in job["steps"] if s.get("name") == "Execute exact-head CENTRAL-05 security fixtures"]
+    assert len(steps) == 1
+    step = steps[0]
+    assert not step.get("if") and not step.get("continue-on-error")
+    assert step["env"]["EXPECTED_HEAD"] == ref
+    assert step["run"] == 'python -m czjLLM.cli_tools.central_security_fixture_acceptance --expected-head "$EXPECTED_HEAD" --confirm-disposable-fixtures'
+    assert "offline-e2e" in data["jobs"]
