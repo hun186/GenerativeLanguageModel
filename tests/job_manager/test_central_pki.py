@@ -2190,3 +2190,83 @@ def test_bound_detail_preserves_individual_size_and_operation_limits():
     for wire in (b"ping",comparison.READ+b"a"*32,BOUND_DETAIL_PREFIX+b"a"*64+b":ping"):
         with pytest.raises(ValueError):
             bind_detail_update(wire,"a"*64)
+
+
+def test_verified_backup_stage_real_https_admission(enrollment_store, tmp_path):
+    """A verified disposable stage must enforce the restored operator history."""
+    import http.client
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager import central_operator_management as manage
+    from czjLLM.job_manager import central_operator_renewal as renew
+    from czjLLM.job_manager import central_pki_backup as backup
+    from czjLLM.job_manager import central_pki_backup_verify as verify
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    root, server, ca, work = enrollment_store
+    pins = (server.ca_sha256, ca.ca_sha256)
+    old = enroll.enroll_operator(root, "operator-1", (work/"device.csr").read_bytes(), *pins)
+    current = renew.renew_operator(root, "operator-1", _new_operator_csr(work, "restored-current"),
+                                   *pins, old.certificate_sha256)
+    revoked = enroll.enroll_operator(root, "operator-2", _new_operator_csr(work, "restored-revoked"), *pins)
+    assert manage.manage_operator(root, "operator-2", *pins,
+                          revoke_sha256=revoked.certificate_sha256).status == "revoked"
+    source_before = {p.relative_to(root).as_posix(): p.read_bytes()
+                     for p in root.rglob("*") if p.is_file()}
+    offline = tmp_path/"offline"
+    offline.mkdir(mode=0o700)
+    workspace = tmp_path/"verify"
+    workspace.mkdir(mode=0o700)
+    archive = offline/"backup.zip"
+    exported = backup.export_backup(root, "127.0.0.1", *pins, archive,
+                                    confirm_private_backup=True)
+    archive_before = archive.read_bytes()
+
+    def client_context(cert, key):
+        ctx = ssl.create_default_context(cafile=str(server.ca))
+        ctx.load_cert_chain(str(cert),str(key))
+        return ctx
+    contexts = (
+        (client_context(old.certificate, work/"device.key"),403),
+        (client_context(current.certificate, work/"restored-current.key"),200),
+        (client_context(revoked.certificate, work/"restored-revoked.key"),403),
+    )
+    with verify._verified_backup_stage(archive, workspace, "127.0.0.1", *pins,
+            exported.archive_sha256, confirm_private_workspace=True) as (stage, inventory):
+        assert stage != root and workspace in stage.parents
+        assert inventory == exported.inventory
+        assert (inventory.operators, inventory.generations, inventory.revoked) == (2,3,1)
+        gate = OperatorRegistryTLS(str(stage),"127.0.0.1",*pins)
+        dashboard = DashboardServer(str(workspace),0,operator_registry=gate,
+                                    snapshot_provider=lambda: {"runs":[]})
+        dashboard.start_managed()
+        try:
+            url = urlsplit(dashboard.operator_url)
+            def request(ctx, path, expected, bearer=True):
+                conn = http.client.HTTPSConnection(url.hostname,url.port,context=ctx,timeout=30)
+                try:
+                    conn.connect()
+                    assert hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest() == (
+                        hashlib.sha256(ssl.PEM_cert_to_DER_cert(server.cert.read_text())).hexdigest())
+                    headers = {"Authorization":"Bearer "+url.fragment} if bearer else {}
+                    conn.request("GET",path,headers=headers)
+                    response = conn.getresponse()
+                    response.read()
+                    assert response.status == expected
+                finally:
+                    conn.close()
+            for ctx, expected in contexts:
+                request(ctx,"/",expected)
+                request(ctx,"/api/runs",expected)
+            request(contexts[1][0],"/api/runs",401,bearer=False)
+            # Revoke only the restored current leaf, not the source store.
+            assert manage.manage_operator(stage,"operator-1",*pins,
+                              revoke_sha256=current.certificate_sha256).status == "revoked"
+            request(contexts[1][0],"/api/runs",403)
+        finally:
+            dashboard.close_managed()
+    assert not list(workspace.iterdir())
+    assert archive.read_bytes() == archive_before
+    assert source_before == {p.relative_to(root).as_posix(): p.read_bytes()
+                             for p in root.rglob("*") if p.is_file()}
+    assert manage.manage_operator(root,"operator-1",*pins).status == "valid"
