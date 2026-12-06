@@ -4213,8 +4213,11 @@ class PromptAPIPipeline:
                 repair_detail = self._json_repair_comparison_detail(
                     retMES, retMES_rep, parse_error,
                 )
-                if candidate is not None and isinstance(repair_detail, dict):
-                    repair_detail = dict(repair_detail, repair_method="RULE_BASED")
+                if isinstance(repair_detail, dict):
+                    # Attribute only the successful path just executed. A
+                    # missing comparison remains a detail-less success.
+                    method = "RULE_BASED" if candidate is not None else "LLM_BASED"
+                    repair_detail = dict(repair_detail, repair_method=method)
                 # One exact Quality event UUID joins only this Worker pair.
                 # Default Windows diagnostic: bounded private IPC to a
                 # GUI-owned in-memory ring. Linux/headless: no GUI sink, no

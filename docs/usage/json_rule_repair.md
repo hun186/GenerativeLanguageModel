@@ -9,7 +9,7 @@ The two pure candidate functions are available through explicit Worker opt-in. B
 
 Return immutable candidate (text omitted from repr, fixed rule labels and edit count) or None. No I/O, logging, extra model call, pretty-print, or writeback. Strict final decoder rejects duplicates and non-finite values. Size 262144 chars, nesting 64, edits 32, per-evidence boundary search 4096 chars. Candidate is not proof of semantic intent or completeness.
 
-The Worker preserves the invalid output for existing LLM repair on refusal, checks provider completion, applies the explicit slice validator and retains downstream document validation. The existing quality event can identify RULE_BASED repairs. GUI method totals and actual provider A/B remain follow-up work. No default behavior change.
+The Worker preserves the invalid output for existing LLM repair on refusal, checks provider completion, applies the explicit slice validator and retains downstream document validation. The existing successful quality event identifies RULE_BASED or LLM_BASED when comparison detail is available. LLM_BASED means the existing model-assisted json_format_caller path (which also performs local combining), not a provider-only semantic proof. A detail-less success remains UNMARKED; historical records are never inferred. Windows and central Web aggregate these successful events, not method-specific success rates. Actual provider A/B remains separate. No default behavior change.
 
 Run `python -m pytest -q tests/test_json_rule_repair.py` with project requirements installed. Synthetic fixtures; no production ES/SQL/Ollama or private source.
 
