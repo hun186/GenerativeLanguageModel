@@ -10,6 +10,13 @@ MAX_AGE = 8
 WRITE = b"quality-update-v1:"
 READ = b"quality-v1:"
 READ_EXTENDED = b"quality-v2:"
+READ_ANALYSIS = b"quality-v3:"
+
+
+def methods_projection(data):
+    """Preserve v2 method extension, remove only v3 analysis."""
+    validate_public(data)
+    return {key: value for key, value in data.items() if key != "repair_analysis"}
 
 
 def legacy_projection(data):
@@ -53,14 +60,15 @@ def decode_update(packet):
         raise ValueError("invalid quality update") from None
 
 
-def encode_read(run_id, *, extended=False):
-    return (READ_EXTENDED if extended else READ) + _id(run_id).encode("ascii")
+def encode_read(run_id, *, extended=False, analysis=False):
+    prefix = READ_ANALYSIS if analysis else READ_EXTENDED if extended else READ
+    return prefix + _id(run_id).encode("ascii")
 
 
 def decode_read(packet):
     if type(packet) is not bytes:
         raise ValueError("invalid quality query")
-    for prefix in (READ, READ_EXTENDED):
+    for prefix in (READ, READ_EXTENDED, READ_ANALYSIS):
         if packet.startswith(prefix):
             return _id(packet[len(prefix):].decode("ascii"))
     raise ValueError("invalid quality query")
