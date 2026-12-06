@@ -153,4 +153,5 @@
 - [x] #472 LLM-assisted success method attribution merged ea3ffe8; exact-head gates passed.
 - [x] #473 document schema ratio merged 4595052; exact-head gates passed. Retain #393/#394 until remaining requirements reconciled.
 - [x] #474 terminal-history projection merged 190d863; exact-head gates passed.
-- [ ] #475 disposable SQLite reopen/atomicity candidate, fresh gates; #476 indexed capacity/process-exit Draft. Retention, private path, nonblocking runtime and physical UAT remain separate.
+- [x] #475 disposable SQLite reopen/atomicity merged 5303ccc; exact-head gates passed.
+- [ ] #476 indexed capacity/process-exit candidate, fresh gates. Retention, private path, nonblocking runtime and physical UAT remain separate.
