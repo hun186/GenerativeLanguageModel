@@ -714,3 +714,73 @@ def test_central_history_bounded_writer_drain_and_uncertainty(tmp_path, monkeypa
     finally:
         os.close(fd)
     assert len(access.read_offline_history_page(root)["records"])==2
+
+def test_central_history_metrics_preserve_preterminal_observation_provenance():
+    from copy import deepcopy
+    from czjLLM.job_manager.central_quality_reader import COUNTS, INCIDENT_CODES
+    from czjLLM.job_manager.central_audit_performance import METRICS
+    from czjLLM.job_manager.central_history_metrics import (
+        project_history_metrics, decode_history_metrics, MAX_METRIC_RECORD_BYTES,
+    )
+    rid="1"*32
+    gen="f"*32
+    counts=dict.fromkeys(COUNTS,0)
+    counts.update(events=17,slice_validation_attempts=10,slice_initial_invalid=3,
+                  repair_attempts=3,repair_succeeded=2,documents_decided=4,
+                  documents_schema_pending=1,documents_writeback_confirmed=3)
+    q={"status":"observed","counts":counts,"incidents":dict.fromkeys(INCIDENT_CODES,0),
+       "repair_methods":{"RULE_BASED":1,"LLM_BASED":1,"UNMARKED":0}}
+    metrics=tuple((5,2.,3.,4.) if name=="elapsed_seconds" else
+                  (5,100.,200.,300.) if name=="total_tok_per_s" else None
+                  for name in METRICS)
+    perf=(metrics,(5,4,400,200),None,None)
+    obs=DiagnosticObservation(7,audit=("observed",5,1,None,None),performance=perf)
+    qp=quality.encode_update(rid,gen,9,q)
+    dp=encode_update(rid,gen,obs)
+    now=[10.]
+    reg=RunRegistry(clock=lambda:now[0])
+    assert reg.publish(rid,gen,RunObservation(1,5,5,4),register=True)=="accepted"
+    assert reg.publish_quality(rid,gen,9,q)=="accepted"
+    assert reg.publish_diagnostic(rid,gen,obs)=="accepted"
+    now[0]=11.25
+    terminal=RunObservation(2,5,5,5,"completed")
+    assert reg.publish(rid,gen,terminal)=="accepted"
+    assert reg.quality_snapshot(rid)["status"]=="terminal"
+    assert reg.diagnostic_snapshot(rid)["status"]=="terminal"
+    packet=project_history_metrics(rid,gen,terminal,now[0],
+                                   quality_sample=(qp,10.),diagnostic_sample=(dp,10.))
+    assert packet is not None and len(packet)<=MAX_METRIC_RECORD_BYTES
+    data=decode_history_metrics(packet)
+    assert data["scope"]=="pre_terminal_observed_not_final"
+    assert data["terminal_sequence"]==2 and data["quality"]["sequence"]==9
+    assert data["quality"]["age_ms"]==data["audit"]["age_ms"]==1250
+    assert data["quality"]["observation"]==q
+    assert data["audit"]["performance"]["metrics"]["elapsed_seconds"]["p95"]==3
+    assert data["audit"]["performance"]["cache"]["observed_cached_tokens"]==200
+    assert data["audit"]["calls"]==5 and data["audit"]["failures"]==1
+    assert gen.encode() not in packet and b"generation" not in packet
+    assert b"model_alias" not in packet and b"endpoint_alias" not in packet
+    # Separate clocks/sequences and independent unknown sections.
+    for sample in ((qp,3.25),(qp,12.),(b"bad",10.),
+                   (quality.encode_update("2"*32,gen,9,q),10.),
+                   (quality.encode_update(rid,"e"*32,9,q),10.),
+                   (quality.encode_update(rid,gen,9,unknown("stale")),10.)):
+        result=decode_history_metrics(project_history_metrics(
+            rid,gen,terminal,11.25,quality_sample=sample,diagnostic_sample=(dp,10.)))
+        assert result["quality"] is None and result["audit"]==data["audit"]
+    for sample in ((dp,3.25),(dp,12.),(b"bad",10.),
+                   (encode_update(rid,"e"*32,obs),10.),
+                   (encode_update(rid,gen,DiagnosticObservation(7)),10.)):
+        result=decode_history_metrics(project_history_metrics(
+            rid,gen,terminal,11.25,quality_sample=(qp,10.),diagnostic_sample=sample))
+        assert result["audit"] is None and result["quality"]==data["quality"]
+    unknown_record=decode_history_metrics(project_history_metrics(rid,gen,terminal,11.25))
+    assert unknown_record["quality"] is None and unknown_record["audit"] is None
+    assert project_history_metrics(rid,gen,RunObservation(1,5,5,4),11.25) is None
+    assert project_history_metrics(rid,gen,terminal,float("nan")) is None
+    for section,key,value in (("quality","age_ms",8001),("audit","calls",0),
+                              ("audit","generation",gen),("quality","sequence",True)):
+        bad=deepcopy(data);bad[section][key]=value
+        assert decode_history_metrics(json.dumps(bad).encode()) is None
+    assert decode_history_metrics(b" "*(MAX_METRIC_RECORD_BYTES+1)) is None
+    assert decode_history_metrics(b'{"schema":1,"schema":1}') is None
