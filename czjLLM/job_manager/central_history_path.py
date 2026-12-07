@@ -1,7 +1,7 @@
-"""CENTRAL-06C2: read-only offline history directory preflight, Linux only.
+"""CENTRAL-06C: explicit offline history directory access, Linux only.
 
-No SQLite open, creation, chmod, unlink, lease, or runtime authorization.
-The caller must still establish a safe open/lease and revalidate before use.
+Trusted, quiescent, disposable databases only. No automatic provisioning,
+recovery, deletion, retention or runtime integration.
 """
 import os
 from pathlib import Path
@@ -75,10 +75,29 @@ def read_offline_history_page(directory, *, after=None):
     cooperating offline readers/future writers; unrelated SQLite connections
     and same-UID mutations remain outside this contract. No runtime API.
     """
+    return _offline_operation(directory, after=after)
+
+
+def append_offline_history(directory, packet):
+    """Explicit append to an existing initialized disposable history store.
+
+    None means unavailable/uncertain, including a failed post-commit check.
+    Reconcile by readback before retry; no creation or automatic recovery.
+    A cooperating directory lock is not a defense against same-UID actors.
+    """
+    from .central_terminal_history import decode_terminal_history
+    if decode_terminal_history(packet) is None:
+        return "invalid_request"
+    return _offline_operation(directory, packet=packet, write=True)
+
+
+def _offline_operation(directory, *, after=None, packet=None, write=False):
     if preflight_history_directory(directory) != "existing_database":
         return None
     import fcntl
-    from .central_terminal_history_store import read_disposable_history
+    from .central_terminal_history_store import (
+        read_disposable_history, append_disposable_history,
+    )
 
     path = Path(directory)
     dir_fd = file_fd = None
@@ -95,14 +114,15 @@ def read_offline_history_page(directory, *, after=None):
         if not _private_file(original_file) or not 0 < original_file.st_size <= MAX_DATABASE_BYTES:
             return None
 
-        def still_current():
+        def still_current(*, allow_write=False):
             current_dir = path.lstat()
             current_file = (path / HISTORY_FILENAME).lstat()
             return (preflight_history_directory(path) == "existing_database"
                     and _identity(current_dir) == _identity(original_dir)
                     and _identity(current_file) == _identity(original_file)
-                    and (current_file.st_size, current_file.st_mtime_ns, current_file.st_ctime_ns)
-                    == (original_file.st_size, original_file.st_mtime_ns, original_file.st_ctime_ns))
+                    and (allow_write or
+                         (current_file.st_size, current_file.st_mtime_ns, current_file.st_ctime_ns)
+                         == (original_file.st_size, original_file.st_mtime_ns, original_file.st_ctime_ns)))
 
         # WAL header versions are 2. Do not open WAL or attempt hot-journal
         # recovery; the preflight already refuses all sidecars.
@@ -110,16 +130,37 @@ def read_offline_history_page(directory, *, after=None):
         if (len(header) != 100 or header[:16] != b"SQLite format 3\x00"
                 or header[18:20] != b"\x01\x01" or not still_current()):
             return None
-        connection = sqlite3.connect((path / HISTORY_FILENAME).as_uri() + "?mode=ro",
+        mode = "rw" if write else "ro"
+        connection = sqlite3.connect((path / HISTORY_FILENAME).as_uri() + "?mode=" + mode,
                                      uri=True, timeout=0)
-        connection.execute("PRAGMA query_only=ON")
         connection.execute("PRAGMA trusted_schema=OFF")
+        if write:
+            # Do not change journal mode or recover unexpected sidecars.
+            if connection.execute("PRAGMA journal_mode").fetchone() != ("delete",):
+                return None
+            connection.execute("PRAGMA synchronous=FULL")
+            if connection.execute("PRAGMA synchronous").fetchone() != (2,):
+                return None
+            # Limit the main database only, not journal or filesystem usage.
+            page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+            if type(page_size) is not int or page_size <= 0:
+                return None
+            max_pages = MAX_DATABASE_BYTES // page_size
+            if max_pages < 1 or connection.execute(
+                    f"PRAGMA max_page_count={max_pages}").fetchone() != (max_pages,):
+                return None
+        else:
+            connection.execute("PRAGMA query_only=ON")
         if not still_current():
             return None
-        page = read_disposable_history(connection, after=after)
+        result = (append_disposable_history(connection, packet) if write else
+                  read_disposable_history(connection, after=after))
         connection.close()
         connection = None
-        return page if still_current() else None
+        # After a successful append, mtime/size may legitimately change.
+        # If identity, private-file policy or sidecar checks fail, the result
+        # is uncertain; never report accepted or attempt another write here.
+        return result if still_current(allow_write=write and result == "accepted") else None
     except (OSError, ValueError, TypeError, sqlite3.Error, PKIUnavailable):
         return None
     finally:
