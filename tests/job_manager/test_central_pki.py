@@ -2765,3 +2765,43 @@ def test_lan_access_assets_are_separate_and_preserve_bearer():
     assert 'if(lanForm.hidden)return;' in LAN_JS
     assert LAN_JS.count('Authorization:"Bearer "+key') == JS.count('Authorization:"Bearer "+key')
     assert "localStorage" not in LAN_JS and "sessionStorage" not in LAN_JS
+
+
+def test_lan_diagnostics_no_start_no_bearer_and_config_match(tmp_path, monkeypatch):
+    from czjLLM.cli_tools import central_lan_diagnostics as diag
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    from czjLLM.job_manager.central_managed_config import registry_config_digest
+    root, runtime = tmp_path/"lan-pki", tmp_path/"runtime"
+    env = {"GLM_UI_MODE":"central","GLM_WEB_REMOTE":"lan",
+           "GLM_WEB_HOST":"127.0.0.1","GLM_WEB_PORT":"9010",
+           "GLM_CENTRAL_LAN_PKI_DIR":str(root)}
+    monkeypatch.setattr(diag,"probe_service",lambda _:False)
+    result = diag.collect(runtime,env)
+    assert result["status"] == "registry_unavailable"
+    assert not root.exists() and not runtime.exists()
+    assert diag.collect(runtime,{**env,"GLM_WEB_HOST":"0.0.0.0"})["status"] == "invalid_configuration"
+    monkeypatch.setattr(diag,"probe_service",lambda _:True)
+    monkeypatch.setattr(diag,"query_registry_config",lambda _:"0"*64)
+    assert diag.collect(runtime,env)["status"] == "configuration_mismatch"
+    assert not root.exists()
+    cfg = LanMonitorTLS("127.0.0.1",root)
+    with DashboardServer(runtime,0,tls=cfg) as server:
+        server.start_managed()
+        try:
+            env["GLM_WEB_PORT"] = str(server.server_port)
+            monkeypatch.setattr(diag,"query_registry_config",
+                                lambda _:registry_config_digest(cfg,server.server_port))
+            result = diag.collect(runtime,env)
+            assert result["status"] == "local_https_verified"
+            assert result["https"] == "verified_api_denied"
+            assert not result["windows_reachability_verified"]
+            assert not result["browser_trust_verified"]
+            serialized = json.dumps(result)
+            assert server.access not in serialized and str(root) not in serialized
+            monkeypatch.setattr(diag,"_local_bind",lambda _:False)
+            result = diag.collect(runtime,env)
+            assert result["status"] == "namespace_bind_unavailable"
+            assert result["https"] == "not_checked"
+        finally:
+            server.close_managed()
