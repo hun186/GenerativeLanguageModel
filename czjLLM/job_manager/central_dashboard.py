@@ -39,7 +39,10 @@ class DashboardServer(HTTPServer):
                     or not 1 <= maintenance_days <= 90))):
             raise ValueError("invalid explicit TLS maintenance policy")
         self._operator_registry = operator_registry
-        self._maintenance_days = maintenance_days
+        self._lan_tls = tls if type(tls) is LanMonitorTLS else None
+        self._lan_ca_pin = None
+        # LAN uses a fixed automatic policy; existing mTLS policy is unchanged.
+        self._maintenance_days = 30 if self._lan_tls is not None else maintenance_days
         self._maintenance_interval = maintenance_interval
         self._maintenance_thread = None
         self._refresh_lock = threading.Lock()
@@ -49,6 +52,9 @@ class DashboardServer(HTTPServer):
         transport = operator_registry if operator_registry is not None else tls
         if operator_registry is not None:
             self._tls_context, self._leaf_pin, self._leaf_expiry = operator_registry.context_state()
+        elif self._lan_tls is not None:
+            (self._tls_context, self._leaf_pin, self._leaf_expiry,
+             self._lan_ca_pin) = self._lan_tls.context_state()
         else:
             self._tls_context = transport.context() if transport is not None else None
         self._bind_host = transport.host if transport is not None else "127.0.0.1"
@@ -121,9 +127,46 @@ class DashboardServer(HTTPServer):
                 self._tls_ready = True
                 return True
 
+    def refresh_lan_tls(self):
+        """Renew valid near-expiry leaf; preserve trust and never recreate a CA."""
+        if self._lan_tls is None or self._stop.is_set():
+            return False
+        with self._refresh_lock:
+            if self._stop.is_set():
+                return False
+            try:
+                lan = self._lan_tls
+                maintain_server_identity(lan.directory, lan.host, self._lan_ca_pin,
+                                         renewal_days=30)
+                context, pin, expiry, _ = lan.context_state(expected_ca=self._lan_ca_pin)
+            except (PKIUnavailable, OSError, ValueError):
+                with self._active_lock:
+                    self._tls_ready = False
+                return False
+            with self._active_lock:
+                if self._stop.is_set():
+                    return False
+                if pin != self._leaf_pin or not self._tls_ready:
+                    self._tls_context = context
+                    self._leaf_pin = pin
+                    self._leaf_expiry = expiry
+                self._tls_ready = True
+                return True
+
     def _maintain_managed(self):
+        if self._lan_tls is not None:
+            self.refresh_lan_tls()
         while not self._stop.wait(self._maintenance_interval):
-            self.refresh_registry_tls()
+            if self._lan_tls is not None:
+                self.refresh_lan_tls()
+            else:
+                self.refresh_registry_tls()
+
+    def _start_tls_maintenance(self):
+        if self._maintenance_days is not None and self._maintenance_thread is None:
+            self._maintenance_thread = threading.Thread(target=self._maintain_managed,
+                name="glm-central-tls-maintenance", daemon=True)
+            self._maintenance_thread.start()
 
     def get_request(self):
         conn, addr = super().get_request()
@@ -167,10 +210,7 @@ class DashboardServer(HTTPServer):
         self._thread = threading.Thread(target=self._serve_managed,
                                         name="glm-central-http", daemon=True)
         self._thread.start()
-        if self._maintenance_days is not None:
-            self._maintenance_thread = threading.Thread(target=self._maintain_managed,
-                name="glm-central-tls-maintenance", daemon=True)
-            self._maintenance_thread.start()
+        self._start_tls_maintenance()
 
     def _serve_managed(self):
         while not self._stop.is_set():
@@ -362,10 +402,15 @@ def main():
                 print("LAN public CA certificate:", tls.directory / "identity-v1" / "ca.pem", flush=True)
                 print("Distribute only to authorized users after verifying the CA fingerprint.", flush=True)
             print("Private local access URL (do not share):", server.operator_url, flush=True)
+            if args.lan:
+                server._start_tls_maintenance()
             try:
                 server.serve_forever(poll_interval=0.2)
             except KeyboardInterrupt:
                 pass
+            finally:
+                if args.lan:
+                    server.close_managed()
     except (OSError, ValueError, PKIUnavailable):
         print("Dashboard unavailable", file=sys.stderr)
         return 3
