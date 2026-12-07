@@ -1204,3 +1204,84 @@ def test_central_history_explicit_ipc_admission_keeps_live_ack_independent(tmp_p
     assert all(row["sink_readback_verified"] is False for row in records)
     assert len(view["metric_packets"])==1
     assert history.decode_history_metrics(view["metric_packets"][0])["audit"]["calls"]==4
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux disposable service lifecycle")
+def test_central_disposable_history_service_lifecycle(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager.central_terminal_history import decode_terminal_history
+    from czjLLM.job_manager.central_history_metrics import aggregate_history_metrics
+    from czjLLM.job_manager.central_terminal_history_store import (
+        initialize_disposable_history_v2, initialize_disposable_history,
+    )
+    from czjLLM.job_manager.central_service import (
+        probe_service, publish_service, publish_diagnostic, query_service_snapshot,
+    )
+
+    def make(name, init):
+        root=tmp_path/name
+        root.mkdir(mode=0o700)
+        db=root/access.HISTORY_FILENAME
+        with closing(sqlite3.connect(db)) as con:
+            assert init(con)=="initialized"
+        db.chmod(0o600)
+        return root
+
+    valid=make("service v2",initialize_disposable_history_v2)
+    legacy=make("service v1",initialize_disposable_history)
+    absent=tmp_path/"not provisioned"
+    old_bytes=(legacy/access.HISTORY_FILENAME).read_bytes()
+    source=(
+        "import json,sys\n"
+        "from czjLLM.job_manager.central_history_fixture import DisposableHistorySession\n"
+        "from czjLLM.job_manager.central_service import run_service\n"
+        "fixture=DisposableHistorySession(sys.argv[2])\n"
+        "status=run_service(sys.argv[1],idle_timeout=2,heartbeat_timeout=20,"
+        "_history_fixture=fixture)\n"
+        "print(json.dumps({'service_status':status,'history':fixture.receipt()}))\n"
+    )
+    def exercise(directory, n):
+        with tempfile.TemporaryDirectory(prefix="glm-hist-svc-") as parent:
+            runtime=Path(parent)/"run"
+            proc=subprocess.Popen([sys.executable,"-c",source,str(runtime),str(directory)],
+                                  stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            rid=format(n,"032x");gen="f"*32
+            try:
+                _until(lambda:probe_service(runtime))
+                assert publish_service(runtime,rid,gen,RunObservation(1,2,2,1),register=True)=="accepted"
+                assert publish_diagnostic(runtime,rid,gen,DiagnosticObservation(
+                    1,audit=("observed",4,1,None,None)))=="accepted"
+                final=RunObservation(2,2,2,2,"completed")
+                assert publish_service(runtime,rid,gen,final)=="accepted"
+                assert publish_service(runtime,rid,gen,final)=="duplicate"
+                view=query_service_snapshot(runtime)
+                assert view["counts"]["completed"]==1
+                output,err=proc.communicate(timeout=12)
+                assert proc.returncode==0,err
+                result=json.loads(output)
+                assert result["service_status"]==0
+                assert not (runtime/"central-service.sock").exists()
+                return result["history"]
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate(timeout=5)
+    receipt=exercise(valid,1)
+    assert receipt["status"]=="worker_stopped"
+    assert receipt["admission"]["terminal_accepted"]==1
+    # Nonblocking busy is permitted under the actual IPC contract, but this
+    # isolated single-terminal fixture must observe successful queue/write.
+    assert receipt["admission"]["admission"]["queued"]==1
+    assert receipt["writer"]["results"]["accepted"]==1
+    assert receipt["writer"]["queued"]==receipt["writer"]["in_flight"]==0
+    page=access.read_offline_history_page_v2(valid)
+    assert len(decode_terminal_history(page["terminal_packet"])["records"])==1
+    view=aggregate_history_metrics(page["terminal_packet"],page["metric_packets"])
+    assert view["audit_counts"]=={"calls":4,"failures":1}
+    for n,directory in ((2,legacy),(3,absent)):
+        refused=exercise(directory,n)
+        assert refused=={"status":"unavailable","admission":None,"writer":None}
+    assert not absent.exists()
+    assert (legacy/access.HISTORY_FILENAME).read_bytes()==old_bytes
