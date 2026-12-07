@@ -2571,3 +2571,237 @@ def test_central_security_fixture_receipt_rejects_incomplete_or_skipped():
     assert not acceptance._complete_report(b"<!DOCTYPE a><a/>")
     assert not acceptance._complete_report(b"x" * (acceptance.MAX_REPORT + 1))
     assert not acceptance.collect("not-a-revision")
+
+
+def test_standalone_lan_https_auto_identity_and_bearer(tmp_path):
+    import http.client
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+    env = {"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":"127.0.0.1"}
+    runtime = tmp_path/"runtime"
+    root = tmp_path/"lan-pki"
+    config = lan_from_environment(env,runtime,root)
+    assert not root.exists()
+    with DashboardServer(runtime,0,tls=config,
+                         snapshot_provider=lambda: {"schema":1,"runs":[]}) as server:
+        server.start_managed()
+        identity = pki.ensure_server_identity(root,"127.0.0.1")
+        original = _bytes(identity.directory)
+        assert server.origin.startswith("https://127.0.0.1:")
+        assert not (root/"client-ca-v1").exists()
+        context = ssl.create_default_context(cafile=str(identity.ca))
+        def get(path, headers=None, method="GET"):
+            conn = http.client.HTTPSConnection("127.0.0.1",server.server_port,
+                                               context=context,timeout=5)
+            try:
+                conn.request(method,path,headers=headers or {})
+                response = conn.getresponse()
+                return response.status,response.read()
+            finally:
+                conn.close()
+        status, page = get("/")
+        assert status == 200 and b'id="lan-access"' in page
+        assert b'type="password"' in page and server.access.encode() not in page
+        status, script = get("/dashboard.js")
+        assert status == 200 and b"requestAccess" in script
+        assert server.access.encode() not in script
+        assert b"localStorage" not in script and b"sessionStorage" not in script
+        assert b"history.replaceState" in script and b"event.preventDefault()" in script
+        assert get("/api/runs")[0] == 401
+        assert get("/api/runs",{"Authorization":"Bearer invalid"})[0] == 401
+        auth = {"Authorization":"Bearer "+server.access}
+        assert get("/api/runs",auth)[0] == 200
+        assert get("/api/runs",{**auth,"Origin":"https://example.invalid"})[0] == 403
+        assert get("/api/runs",{**auth,"Host":"example.invalid"})[0] == 403
+        assert get("/api/runs",auth,method="POST")[0] == 405
+        untrusted = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        conn = http.client.HTTPSConnection("127.0.0.1",server.server_port,
+                                           context=untrusted,timeout=5)
+        try:
+            with pytest.raises(ssl.SSLCertVerificationError):
+                conn.request("GET","/")
+        finally:
+            conn.close()
+    with DashboardServer(runtime,0,tls=config) as second:
+        assert _bytes(identity.directory) == original
+        assert second.origin.startswith("https://")
+    for bad in ("0.0.0.0","8.8.8.8","::"):
+        with pytest.raises(ValueError):
+            lan_from_environment({**env,"GLM_WEB_HOST":bad},runtime,tmp_path/"other")
+    for bad in ({"GLM_WEB_REMOTE":"on"},{"GLM_WEB_TLS_KEY":"conflict"},
+                {"GLM_CENTRAL_OPERATOR_PKI_DIR":"conflict"}):
+        with pytest.raises(ValueError):
+            lan_from_environment({**env,**bad},runtime,tmp_path/"other")
+    with pytest.raises(ValueError):
+        lan_from_environment(env,runtime,runtime/"keys")
+    assert not (tmp_path/"other").exists()
+
+
+def test_managed_lan_autostart_and_bound_registration(tmp_path):
+    import http.client
+    import socket
+    import tempfile
+    import time
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    from czjLLM.job_manager.central_managed_config import lan_managed_from_environment, registry_config_digest
+    from czjLLM.job_manager.central_service_client import ensure_service, publish_reconnecting
+    from czjLLM.job_manager.central_service import probe_service, query_dashboard_link, query_registry_config
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    root = tmp_path/"lan-pki"
+    with tempfile.TemporaryDirectory(prefix="glm-lan-") as short:
+        runtime = Path(short)/"run"
+        env = {"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1",
+               "GLM_CENTRAL_LAN_PKI_DIR":str(root),"GLM_WEB_PORT":"9010"}
+        config, port = lan_managed_from_environment(env,runtime)
+        assert type(config) is LanMonitorTLS and port == 9010 and not root.exists()
+        for bad in ({"GLM_WEB_PORT":"0"},{"GLM_WEB_HOST":"0.0.0.0"},
+                    {"GLM_CENTRAL_OPERATOR_PKI_DIR":"conflict"}):
+            with pytest.raises(ValueError):
+                lan_managed_from_environment({**env,**bad},runtime)
+        # Port 0 is allowed only for internal fixture, not user ENV.
+        try:
+            assert ensure_service(runtime,idle_timeout=4,startup_timeout=10,
+                                  dashboard_port=0,operator_registry=config)
+            assert query_registry_config(runtime) == registry_config_digest(config,0)
+            link = query_dashboard_link(runtime)
+            assert link.startswith("https://127.0.0.1:")
+            from urllib.parse import urlsplit
+            url = urlsplit(link)
+            ctx = ssl.create_default_context(cafile=str(root/"identity-v1"/"ca.pem"))
+            rid, gen = "1"*32, "f"*32
+            assert publish_reconnecting(runtime,rid,gen,RunObservation(1,5,5,5,"completed"),
+                                        dashboard_port=0,operator_registry=config) == "accepted"
+            conn = http.client.HTTPSConnection(url.hostname,url.port,context=ctx,timeout=5)
+            try:
+                conn.request("GET","/api/runs",headers={"Authorization":"Bearer "+url.fragment})
+                resp = conn.getresponse()
+                assert resp.status == 200
+                assert json.loads(resp.read())["runs"][0]["run_id"] == rid
+            finally:
+                conn.close()
+            other = LanMonitorTLS(config.host,tmp_path/"other")
+            assert not ensure_service(runtime,dashboard_port=0,operator_registry=other)
+            assert not (tmp_path/"other").exists()
+            assert query_registry_config(runtime) == registry_config_digest(config,0)
+            assert not (root/"client-ca-v1").exists()
+        finally:
+            deadline = time.monotonic()+20
+            while probe_service(runtime) and time.monotonic()<deadline:
+                time.sleep(0.1)
+            assert not probe_service(runtime)
+        # A plaintext listener must not be mistaken for LAN HTTPS.
+        try:
+            assert ensure_service(runtime,idle_timeout=2,dashboard_port=0)
+            assert not ensure_service(runtime,dashboard_port=0,operator_registry=config)
+            assert query_registry_config(runtime) is None
+        finally:
+            deadline = time.monotonic()+10
+            while probe_service(runtime) and time.monotonic()<deadline:
+                time.sleep(0.1)
+            assert not probe_service(runtime)
+
+
+def test_lan_automatic_renewal_preserves_ca_and_bearer(tmp_path, monkeypatch):
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    import http.client
+    import time
+    root = tmp_path/"lan-pki"
+    runtime = tmp_path/"runtime"
+    identity = pki.ensure_server_identity(root,"127.0.0.1")
+    original = _bytes(identity.directory)
+    with monkeypatch.context() as m:
+        m.setattr(pki,"SERVER_DAYS",7)
+        pki.renew_server_identity(root,"127.0.0.1",identity.ca_sha256)
+    short = _bytes(identity.directory)
+    config = LanMonitorTLS("127.0.0.1",root)
+    with DashboardServer(runtime,0,tls=config,snapshot_provider=lambda:{"schema":1,"runs":[]}) as server:
+        token, old_pin, old_expiry = server.access, server._leaf_pin, server._leaf_expiry
+        try:
+            server.start_managed()
+            deadline = time.monotonic()+20
+            while server._leaf_pin == old_pin and time.monotonic()<deadline:
+                time.sleep(0.05)
+            assert server._leaf_pin != old_pin and server._leaf_expiry > old_expiry
+            final = _bytes(identity.directory)
+            assert final["server.pem"] != short["server.pem"]
+            assert all(final[name] == original[name] for name in ("ca.pem","ca.key","server.key"))
+            assert server.access == token
+            context = ssl.create_default_context(cafile=str(identity.ca))
+            conn = http.client.HTTPSConnection("127.0.0.1",server.server_port,context=context,timeout=5)
+            try:
+                conn.request("GET","/api/runs",headers={"Authorization":"Bearer "+token})
+                response = conn.getresponse()
+                assert response.status == 200
+                response.read()
+            finally:
+                conn.close()
+            # Existing invalid identity blocks discovery/admission, no new CA.
+            identity.cert.write_bytes(b"invalid")
+            assert not server.refresh_lan_tls()
+            assert server.available_operator_url is None
+            assert identity.cert.read_bytes() == b"invalid"
+            assert identity.ca.read_bytes() == original["ca.pem"]
+            identity.cert.write_bytes(final["server.pem"])
+            assert server.refresh_lan_tls()
+            assert server.available_operator_url.endswith("#"+token)
+            # A disappeared store must not be provisioned during refresh.
+            root.rename(tmp_path/"saved-pki")
+            assert not server.refresh_lan_tls()
+            assert not root.exists()
+            assert server.available_operator_url is None
+        finally:
+            server.close_managed()
+
+
+def test_lan_access_assets_are_separate_and_preserve_bearer():
+    from czjLLM.job_manager.central_dashboard_assets import HTML, JS, LAN_HTML, LAN_JS
+    assert 'id="lan-access"' not in HTML and "requestAccess" not in JS
+    assert 'id="lan-access"' in LAN_HTML and 'type="password"' in LAN_HTML
+    assert 'history.replaceState(null,"",location.pathname)' in LAN_JS
+    assert 'if(res.status===401){requestAccess(' in LAN_JS
+    assert 'event.preventDefault()' in LAN_JS
+    assert 'key=value;lanForm.hidden=true' in LAN_JS
+    assert 'key="";selected="";clear(message)' in LAN_JS
+    assert 'if(lanForm.hidden)return;' in LAN_JS
+    assert LAN_JS.count('Authorization:"Bearer "+key') == JS.count('Authorization:"Bearer "+key')
+    assert "localStorage" not in LAN_JS and "sessionStorage" not in LAN_JS
+
+
+def test_lan_diagnostics_no_start_no_bearer_and_config_match(tmp_path, monkeypatch):
+    from czjLLM.cli_tools import central_lan_diagnostics as diag
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    from czjLLM.job_manager.central_managed_config import registry_config_digest
+    root, runtime = tmp_path/"lan-pki", tmp_path/"runtime"
+    env = {"GLM_UI_MODE":"central","GLM_WEB_REMOTE":"lan",
+           "GLM_WEB_HOST":"127.0.0.1","GLM_WEB_PORT":"9010",
+           "GLM_CENTRAL_LAN_PKI_DIR":str(root)}
+    monkeypatch.setattr(diag,"probe_service",lambda _:False)
+    result = diag.collect(runtime,env)
+    assert result["status"] == "registry_unavailable"
+    assert not root.exists() and not runtime.exists()
+    assert diag.collect(runtime,{**env,"GLM_WEB_HOST":"0.0.0.0"})["status"] == "invalid_configuration"
+    monkeypatch.setattr(diag,"probe_service",lambda _:True)
+    monkeypatch.setattr(diag,"query_registry_config",lambda _:"0"*64)
+    assert diag.collect(runtime,env)["status"] == "configuration_mismatch"
+    assert not root.exists()
+    cfg = LanMonitorTLS("127.0.0.1",root)
+    with DashboardServer(runtime,0,tls=cfg) as server:
+        server.start_managed()
+        try:
+            env["GLM_WEB_PORT"] = str(server.server_port)
+            monkeypatch.setattr(diag,"query_registry_config",
+                                lambda _:registry_config_digest(cfg,server.server_port))
+            result = diag.collect(runtime,env)
+            assert result["status"] == "local_https_verified"
+            assert result["https"] == "verified_api_denied"
+            assert not result["windows_reachability_verified"]
+            assert not result["browser_trust_verified"]
+            serialized = json.dumps(result)
+            assert server.access not in serialized and str(root) not in serialized
+            monkeypatch.setattr(diag,"_local_bind",lambda _:False)
+            result = diag.collect(runtime,env)
+            assert result["status"] == "namespace_bind_unavailable"
+            assert result["https"] == "not_checked"
+        finally:
+            server.close_managed()

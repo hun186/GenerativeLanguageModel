@@ -11,10 +11,13 @@ import threading
 import sys
 import time
 
-from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
+from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS, LAN_HTML, LAN_CSS, LAN_JS
 from czjLLM.job_manager.web_monitor_tls import MonitorTLS, tls_from_environ
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
 from czjLLM.job_manager.central_pki import PKIUnavailable, maintain_server_identity
+
+
+from czjLLM.job_manager.central_lan_tls import LanMonitorTLS, lan_from_environment
 
 
 class DashboardServer(HTTPServer):
@@ -26,7 +29,7 @@ class DashboardServer(HTTPServer):
                  tls=None, operator_registry=None, maintenance_days=None, maintenance_interval=3600):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux dashboard only")
-        if tls is not None and type(tls) is not MonitorTLS:
+        if tls is not None and type(tls) not in (MonitorTLS, LanMonitorTLS):
             raise ValueError("invalid TLS configuration")
         if operator_registry is not None and (type(operator_registry) is not OperatorRegistryTLS or tls is not None):
             raise ValueError("registry TLS and manual TLS are mutually exclusive")
@@ -36,7 +39,10 @@ class DashboardServer(HTTPServer):
                     or not 1 <= maintenance_days <= 90))):
             raise ValueError("invalid explicit TLS maintenance policy")
         self._operator_registry = operator_registry
-        self._maintenance_days = maintenance_days
+        self._lan_tls = tls if type(tls) is LanMonitorTLS else None
+        self._lan_ca_pin = None
+        # LAN uses a fixed automatic policy; existing mTLS policy is unchanged.
+        self._maintenance_days = 30 if self._lan_tls is not None else maintenance_days
         self._maintenance_interval = maintenance_interval
         self._maintenance_thread = None
         self._refresh_lock = threading.Lock()
@@ -46,6 +52,9 @@ class DashboardServer(HTTPServer):
         transport = operator_registry if operator_registry is not None else tls
         if operator_registry is not None:
             self._tls_context, self._leaf_pin, self._leaf_expiry = operator_registry.context_state()
+        elif self._lan_tls is not None:
+            (self._tls_context, self._leaf_pin, self._leaf_expiry,
+             self._lan_ca_pin) = self._lan_tls.context_state()
         else:
             self._tls_context = transport.context() if transport is not None else None
         self._bind_host = transport.host if transport is not None else "127.0.0.1"
@@ -118,9 +127,46 @@ class DashboardServer(HTTPServer):
                 self._tls_ready = True
                 return True
 
+    def refresh_lan_tls(self):
+        """Renew valid near-expiry leaf; preserve trust and never recreate a CA."""
+        if self._lan_tls is None or self._stop.is_set():
+            return False
+        with self._refresh_lock:
+            if self._stop.is_set():
+                return False
+            try:
+                lan = self._lan_tls
+                maintain_server_identity(lan.directory, lan.host, self._lan_ca_pin,
+                                         renewal_days=30)
+                context, pin, expiry, _ = lan.context_state(expected_ca=self._lan_ca_pin)
+            except (PKIUnavailable, OSError, ValueError):
+                with self._active_lock:
+                    self._tls_ready = False
+                return False
+            with self._active_lock:
+                if self._stop.is_set():
+                    return False
+                if pin != self._leaf_pin or not self._tls_ready:
+                    self._tls_context = context
+                    self._leaf_pin = pin
+                    self._leaf_expiry = expiry
+                self._tls_ready = True
+                return True
+
     def _maintain_managed(self):
+        if self._lan_tls is not None:
+            self.refresh_lan_tls()
         while not self._stop.wait(self._maintenance_interval):
-            self.refresh_registry_tls()
+            if self._lan_tls is not None:
+                self.refresh_lan_tls()
+            else:
+                self.refresh_registry_tls()
+
+    def _start_tls_maintenance(self):
+        if self._maintenance_days is not None and self._maintenance_thread is None:
+            self._maintenance_thread = threading.Thread(target=self._maintain_managed,
+                name="glm-central-tls-maintenance", daemon=True)
+            self._maintenance_thread.start()
 
     def get_request(self):
         conn, addr = super().get_request()
@@ -164,10 +210,7 @@ class DashboardServer(HTTPServer):
         self._thread = threading.Thread(target=self._serve_managed,
                                         name="glm-central-http", daemon=True)
         self._thread.start()
-        if self._maintenance_days is not None:
-            self._maintenance_thread = threading.Thread(target=self._maintain_managed,
-                name="glm-central-tls-maintenance", daemon=True)
-            self._maintenance_thread.start()
+        self._start_tls_maintenance()
 
     def _serve_managed(self):
         while not self._stop.is_set():
@@ -261,9 +304,11 @@ class _Handler(BaseHTTPRequestHandler):
         registry = self.server._operator_registry
         if registry is not None and not registry.allows(self.connection, cancel_event=self.server._stop):
             return self._send(403, "forbidden")
-        assets = {"/": (HTML, "text/html; charset=utf-8"),
-                  "/dashboard.css": (CSS, "text/css; charset=utf-8"),
-                  "/dashboard.js": (JS, "text/javascript; charset=utf-8")}
+        html, css, js = ((LAN_HTML, LAN_CSS, LAN_JS)
+                         if self.server._lan_tls is not None else (HTML, CSS, JS))
+        assets = {"/": (html, "text/html; charset=utf-8"),
+                  "/dashboard.css": (css, "text/css; charset=utf-8"),
+                  "/dashboard.js": (js, "text/javascript; charset=utf-8")}
         if self.path in assets:
             return self._send(200, *assets[self.path])
         detail = re.fullmatch(r"/api/runs/([0-9a-f]{32})", self.path)
@@ -315,6 +360,8 @@ def main():
     parser.add_argument("--port", type=int, default=9010)
     parser.add_argument("--link", action="store_true", help="retrieve existing managed link only")
     parser.add_argument("--mtls", action="store_true", help="explicit standalone private-interface mTLS")
+    parser.add_argument("--lan", action="store_true", help="explicit standalone private-interface server TLS")
+    parser.add_argument("--lan-pki-dir", help="dedicated persistent LAN server PKI directory")
     parser.add_argument("--operator-pki-dir")
     parser.add_argument("--expected-server-ca-sha256")
     parser.add_argument("--expected-client-ca-sha256")
@@ -325,8 +372,10 @@ def main():
     if any(value is not None for value in registry_args) and (
             not args.mtls or not all(value is not None for value in registry_args)):
         parser.error("registry mode requires --mtls, PKI directory and both CA fingerprints")
-    if args.link and args.mtls:
-        parser.error("--link and --mtls are mutually exclusive")
+    if sum((args.link, args.mtls, args.lan)) > 1:
+        parser.error("--link, --mtls and --lan are mutually exclusive")
+    if args.lan_pki_dir is not None and not args.lan:
+        parser.error("--lan-pki-dir requires --lan")
     if args.link:
         from czjLLM.job_manager.central_service import query_dashboard_link
         link = query_dashboard_link(args.runtime_dir)
@@ -337,7 +386,9 @@ def main():
         return 0
     try:
         registry = None
-        if args.operator_pki_dir is not None:
+        if args.lan:
+            tls = lan_from_environment(os.environ, args.runtime_dir, args.lan_pki_dir)
+        elif args.operator_pki_dir is not None:
             if os.environ.get("GLM_WEB_REMOTE") != "mtls" or any(
                     os.environ.get(key) for key in ("GLM_WEB_TLS_CERT", "GLM_WEB_TLS_KEY", "GLM_WEB_CLIENT_CA")):
                 raise ValueError("explicit registry mTLS requires no manual TLS locators")
@@ -349,11 +400,19 @@ def main():
             if args.mtls != (tls is not None):
                 raise ValueError("explicit mTLS mode and configuration must agree")
         with DashboardServer(args.runtime_dir, args.port, tls=tls, operator_registry=registry) as server:
+            if args.lan:
+                print("LAN public CA certificate:", tls.directory / "identity-v1" / "ca.pem", flush=True)
+                print("Distribute only to authorized users after verifying the CA fingerprint.", flush=True)
             print("Private local access URL (do not share):", server.operator_url, flush=True)
+            if args.lan:
+                server._start_tls_maintenance()
             try:
                 server.serve_forever(poll_interval=0.2)
             except KeyboardInterrupt:
                 pass
+            finally:
+                if args.lan:
+                    server.close_managed()
     except (OSError, ValueError, PKIUnavailable):
         print("Dashboard unavailable", file=sys.stderr)
         return 3

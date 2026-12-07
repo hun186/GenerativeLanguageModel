@@ -16,6 +16,7 @@ from czjLLM.job_manager.central_registration_ipc import encode_registration
 from czjLLM.job_manager.central_service import _path, probe_service, publish_service, query_registry_config
 from czjLLM.job_manager.central_managed_config import registry_config_digest, validate_maintenance_policy
 from czjLLM.job_manager.central_pki import PKIUnavailable
+from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
 from czjLLM.job_manager.central_singleton import SingletonUnavailable
 
 
@@ -63,7 +64,10 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
                 str(directory), "--idle-timeout", str(idle_timeout)]
         if type(dashboard_port) is int and 0 <= dashboard_port <= 65535:
             args.extend(("--dashboard-port", str(dashboard_port)))
-        if operator_registry is not None:
+        if type(operator_registry) is LanMonitorTLS:
+            args.extend(("--lan-pki-dir", str(operator_registry.directory),
+                         "--lan-host", operator_registry.host))
+        elif operator_registry is not None:
             args.extend(("--operator-pki-dir", str(operator_registry.directory),
                          "--operator-host", operator_registry.host,
                          "--expected-server-ca-sha256", operator_registry.server_pin,

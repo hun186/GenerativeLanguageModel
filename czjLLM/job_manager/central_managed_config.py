@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+from czjLLM.job_manager.central_lan_tls import LanMonitorTLS, lan_from_environment
 
 CONFIG_REQUEST = b"registry-config-v2"
 MAINTENANCE_DAYS_ENV = "GLM_CENTRAL_MAINTENANCE_DAYS"
@@ -34,11 +35,16 @@ def maintenance_from_environment(env, *, registry_configured):
 
 
 def registry_config_digest(registry, port, *, maintenance_days=None, maintenance_interval=3600):
-    if type(registry) is not OperatorRegistryTLS or type(port) is not int or not 0 <= port <= 65535:
+    if type(registry) not in (OperatorRegistryTLS, LanMonitorTLS) or type(port) is not int or not 0 <= port <= 65535:
         raise ValueError("invalid managed registry configuration")
     validate_maintenance_policy(maintenance_days, maintenance_interval)
-    value = [2, str(Path(registry.directory)), registry.host, port,
-             registry.server_pin, registry.client_pin, maintenance_days, maintenance_interval]
+    if type(registry) is LanMonitorTLS:
+        if maintenance_days is not None:
+            raise ValueError("LAN maintenance policy is not configurable here")
+        value = ["lan-v1", str(registry.directory), registry.host, port]
+    else:
+        value = [2, str(Path(registry.directory)), registry.host, port,
+                 registry.server_pin, registry.client_pin, maintenance_days, maintenance_interval]
     return hashlib.sha256(json.dumps(value, ensure_ascii=True,
                                      separators=(",", ":")).encode("ascii")).hexdigest()
 
@@ -61,3 +67,13 @@ def registry_from_environment(env):
         raise ValueError("invalid registry port")
     return OperatorRegistryTLS(values[0], env.get("GLM_WEB_HOST", "127.0.0.1"),
                                values[1], values[2]), port
+
+
+def lan_managed_from_environment(env, runtime_dir):
+    """Pure selection; certificate generation belongs to the daemon."""
+    if env.get("GLM_WEB_REMOTE") != "lan":
+        return None
+    raw = env.get("GLM_WEB_PORT", "9010")
+    if not raw.isascii() or not raw.isdecimal() or len(raw) > 5 or not 1 <= int(raw) <= 65535:
+        raise ValueError("invalid LAN port")
+    return lan_from_environment(env, runtime_dir, env.get("GLM_CENTRAL_LAN_PKI_DIR")), int(raw)
