@@ -1,7 +1,7 @@
 """CENTRAL-06A: minimal terminal history record contract, with no storage I/O."""
 import json
 
-from czjLLM.job_manager.central_run_registry import DEFAULT_MAX_RUNS, _count, _identifier
+from czjLLM.job_manager.central_run_registry import DEFAULT_MAX_RUNS, RunObservation, _count, _identifier
 from czjLLM.job_manager.central_snapshot import decode_snapshot, MAX_SNAPSHOT_BYTES, _unique
 
 SCHEMA = 1
@@ -65,3 +65,22 @@ def project_terminal_history(snapshot_packet):
     if len(packet) > MAX_HISTORY_BATCH_BYTES:
         raise ValueError("terminal history batch exceeds budget")
     return packet
+
+
+def project_terminal_observation(run_id, observation):
+    """Encode one explicit terminal observation; caller proves acceptance.
+
+    No registry-wide snapshot or inferred lost-contact transition. The
+    caller owns provenance; this is not a durable or authenticated receipt.
+    """
+    _identifier(run_id)
+    if type(observation) is not RunObservation or observation.state not in TERMINAL_STATES:
+        raise ValueError("explicit terminal observation required")
+    row = {"run_id": run_id, "state": observation.state,
+           "sequence": observation.sequence, "total": observation.total,
+           "scheduled": observation.scheduled, "completed": observation.completed,
+           "sink_readback_verified": False}
+    data = {"schema": SCHEMA, "scope": SCOPE, "records": [row]}
+    _validate(data)
+    return json.dumps(data, ensure_ascii=True, allow_nan=False,
+                      separators=(",", ":"), sort_keys=True).encode("ascii")

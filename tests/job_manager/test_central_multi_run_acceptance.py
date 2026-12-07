@@ -1110,3 +1110,97 @@ def test_central_history_v2_offline_writer_preserves_pairs_and_byte_budget(tmp_p
         assert old.submit(first,metric_packets=metrics)=="invalid_request"
     finally:
         assert old.close(timeout=5)
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux private seqpacket and history path")
+def test_central_history_explicit_ipc_admission_keeps_live_ack_independent(tmp_path, monkeypatch):
+    import socket
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager import central_history_metrics as history
+    from czjLLM.job_manager.central_history_admission import HistoryAdmission
+    from czjLLM.job_manager.central_history_writer import DisposableHistoryWriter
+    from czjLLM.job_manager.central_registration_ipc import handle_registration, encode_registration
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history_v2
+    from czjLLM.job_manager.central_terminal_history import decode_terminal_history
+
+    root=tmp_path/"explicit ipc history"
+    root.mkdir(mode=0o700)
+    db=root/access.HISTORY_FILENAME
+    with closing(sqlite3.connect(db)) as con:
+        assert initialize_disposable_history_v2(con)=="initialized"
+    db.chmod(0o600)
+    reg=RunRegistry(clock=lambda:10.)
+    writer=DisposableHistoryWriter(root,version=2)
+    admission=HistoryAdmission(reg,writer)
+    gen="f"*32
+    pin="a"*64
+    running=RunObservation(1,2,2,1)
+    terminal=RunObservation(2,2,2,2,"completed")
+    def exchange(packet, *, opt_in=True):
+        client,server=socket.socketpair(socket.AF_UNIX,socket.SOCK_SEQPACKET)
+        with client,server:
+            client.settimeout(2)
+            assert client.send(packet)==len(packet)
+            assert handle_registration(server,reg,registry_config=pin,
+                                       history_admission=admission if opt_in else None)
+            return json.loads(client.recv(512))["status"]
+    def send(n, observation, *, register=False, expected=None, opt_in=True, generation=gen):
+        return exchange(encode_registration(format(n,"032x"),generation,observation,
+                         register=register,expected_config=expected),opt_in=opt_in)
+    try:
+        assert send(1,running,register=True,expected=pin)=="accepted"
+        assert reg.publish_diagnostic(format(1,"032x"),gen,DiagnosticObservation(
+            1,audit=("observed",4,1,None,None)))=="accepted"
+        assert send(1,terminal,expected="b"*64)=="configuration_mismatch"
+        assert send(1,terminal,generation="e"*32)=="identity_conflict"
+        assert admission.snapshot()["terminal_accepted"]==0
+        # Definite busy admission can occur; keep this fixture deterministic
+        # by serializing a real submit's short condition-lock acquisition.
+        real_submit=writer.submit
+        def deterministic_submit(packet, *, metric_packets=()):
+            deadline=time.monotonic()+1
+            while True:
+                status=real_submit(packet,metric_packets=metric_packets)
+                if status!="busy" or time.monotonic()>=deadline:
+                    return status
+                time.sleep(.001)
+        monkeypatch.setattr(writer,"submit",deterministic_submit)
+        assert send(1,terminal,expected=pin)=="accepted"
+        assert send(1,terminal,expected=pin)=="duplicate"
+        assert send(2,terminal,register=True,opt_in=False)=="accepted"
+        assert send(3,terminal)=="not_registered"
+        assert exchange(b"{}")=="invalid_request"
+        assert admission.snapshot()["terminal_accepted"]==1
+        # Projection failure after Registry mutation stays accepted, with
+        # absent metrics distinct from an observed packet.
+        with monkeypatch.context() as patch:
+            def bad_project(*args,**kwargs):
+                raise RuntimeError("PRIVATE")
+            patch.setattr(history,"project_history_metrics",bad_project)
+            assert send(3,terminal,register=True)=="accepted"
+        # Real queue submission is replaced only to exercise refusal/exception.
+        with monkeypatch.context() as patch:
+            patch.setattr(writer,"submit",lambda *a,**k:"queue_full")
+            assert send(4,terminal,register=True)=="accepted"
+            def bad_submit(*args,**kwargs):
+                raise RuntimeError("PRIVATE")
+            patch.setattr(writer,"submit",bad_submit)
+            assert send(5,terminal,register=True)=="accepted"
+        counts=admission.snapshot()
+        assert counts["terminal_accepted"]==4
+        assert counts["missing_metrics"]==1
+        assert counts["admission"]["queued"]==2
+        assert counts["admission"]["queue_full"]==counts["admission"]["unavailable"]==1
+        assert "PRIVATE" not in json.dumps(counts)
+        assert sum(counts["admission"].values())==counts["terminal_accepted"]
+    finally:
+        assert writer.close(timeout=5)
+    assert writer.snapshot()["results"]["accepted"]==2
+    view=access.read_offline_history_page_v2(root)
+    records=decode_terminal_history(view["terminal_packet"])["records"]
+    assert [row["run_id"] for row in records]==[format(n,"032x") for n in (1,3)]
+    assert all(row["sink_readback_verified"] is False for row in records)
+    assert len(view["metric_packets"])==1
+    assert history.decode_history_metrics(view["metric_packets"][0])["audit"]["calls"]==4
