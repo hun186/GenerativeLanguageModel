@@ -159,4 +159,5 @@
 - [ ] Opt-in terminal transition capture candidate; fresh gates. Runtime IPC hookup, atomic metric persistence, provision, retention and physical UAT remain separate.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
-- LAN usability priority (owner 2026-12-07): #485 standalone server-only HTTPS merged ba4993de, exact-head Hosted CI 4/4, ten security fixtures, scan and formal Code Review clean. #486 managed autostart candidate: separate LAN config digest, automatic persistent server identity, no client enrollment, no takeover or HTTP downgrade. Fresh main-based gates required. Physical Linux/Docker/Windows LAN acceptance, renewal, onboarding and deployment remain separate. #484 history candidate retained; prioritize LAN delivery without activating any live service.
+- LAN priority 2026-12-07: #485 merged ba4993de (4 CI jobs, ten fixtures, scan, Review clean). #486 managed LAN HTTPS and bound IPC pending fresh gates; #487 renewal, onboarding and physical Windows/Docker UAT pending. #484 retained, no live activation.
+- Exact precompact .codex/archive/backlog.md-20261207-lan-precompact.md (cf0138eb9ca6034b4e9e125c0dbbf25f0556725a); full previous contents retained, no gate changes.
