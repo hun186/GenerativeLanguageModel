@@ -7,14 +7,63 @@ import os
 import secrets
 import re
 import socket
+import ssl
+from dataclasses import dataclass
+from pathlib import Path
 import threading
 import sys
 import time
 
 from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
-from czjLLM.job_manager.web_monitor_tls import MonitorTLS, tls_from_environ
+from czjLLM.job_manager.web_monitor_tls import MonitorTLS, tls_from_environ, _valid_bind
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
-from czjLLM.job_manager.central_pki import PKIUnavailable, maintain_server_identity
+from czjLLM.job_manager.central_pki import (PKIUnavailable, maintain_server_identity,
+                                             ensure_server_identity)
+
+
+@dataclass(frozen=True)
+class LanMonitorTLS:
+    """Explicit server-only TLS, separate from the existing mTLS modes.
+
+    The existing API bearer remains mandatory. No per-user authorization,
+    public/wildcard listener, plaintext fallback or implicit PKI replacement.
+    """
+    host: str
+    directory: Path
+
+    def __post_init__(self):
+        if not _valid_bind(self.host):
+            raise ValueError("LAN HTTPS requires an explicit private IPv4")
+        root = Path(self.directory)
+        if not root.is_absolute() or root == root.parent or ".." in root.parts:
+            raise ValueError("invalid LAN PKI directory")
+        object.__setattr__(self, "directory", root)
+
+    def context(self):
+        identity = ensure_server_identity(self.directory, self.host)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.verify_mode = ssl.CERT_NONE  # server authentication only
+        context.load_cert_chain(str(identity.cert), str(identity.key), password=lambda: b"")
+        context.options |= getattr(ssl, "OP_NO_RENEGOTIATION", 0)
+        return context
+
+
+def lan_from_environment(env, runtime_dir, pki_dir=None):
+    if (env.get("GLM_WEB_REMOTE") != "lan" or any(key in env for key in (
+            "GLM_WEB_TLS_CERT", "GLM_WEB_TLS_KEY", "GLM_WEB_CLIENT_CA",
+            "GLM_CENTRAL_OPERATOR_PKI_DIR", "GLM_CENTRAL_SERVER_CA_SHA256",
+            "GLM_CENTRAL_CLIENT_CA_SHA256", "GLM_CENTRAL_MAINTENANCE_DAYS",
+            "GLM_CENTRAL_MAINTENANCE_INTERVAL"))):
+        raise ValueError("explicit LAN HTTPS cannot mix with mTLS configuration")
+    root = Path(pki_dir) if pki_dir is not None else Path.home()/".glm-central-lan-pki"
+    # Keep private keys outside transient runtime and checkout. Resolve only
+    # for overlap checks; the PKI provider checks the original path's safety.
+    resolved = root.resolve()
+    for other in (Path(runtime_dir).resolve(), Path(__file__).resolve().parents[2]):
+        if resolved == other or resolved in other.parents or other in resolved.parents:
+            raise ValueError("LAN PKI must be separate from runtime and checkout")
+    return LanMonitorTLS(env.get("GLM_WEB_HOST", "127.0.0.1"), root)
 
 
 class DashboardServer(HTTPServer):
@@ -26,7 +75,7 @@ class DashboardServer(HTTPServer):
                  tls=None, operator_registry=None, maintenance_days=None, maintenance_interval=3600):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux dashboard only")
-        if tls is not None and type(tls) is not MonitorTLS:
+        if tls is not None and type(tls) not in (MonitorTLS, LanMonitorTLS):
             raise ValueError("invalid TLS configuration")
         if operator_registry is not None and (type(operator_registry) is not OperatorRegistryTLS or tls is not None):
             raise ValueError("registry TLS and manual TLS are mutually exclusive")
@@ -315,6 +364,8 @@ def main():
     parser.add_argument("--port", type=int, default=9010)
     parser.add_argument("--link", action="store_true", help="retrieve existing managed link only")
     parser.add_argument("--mtls", action="store_true", help="explicit standalone private-interface mTLS")
+    parser.add_argument("--lan", action="store_true", help="explicit standalone private-interface server TLS")
+    parser.add_argument("--lan-pki-dir", help="dedicated persistent LAN server PKI directory")
     parser.add_argument("--operator-pki-dir")
     parser.add_argument("--expected-server-ca-sha256")
     parser.add_argument("--expected-client-ca-sha256")
@@ -325,8 +376,10 @@ def main():
     if any(value is not None for value in registry_args) and (
             not args.mtls or not all(value is not None for value in registry_args)):
         parser.error("registry mode requires --mtls, PKI directory and both CA fingerprints")
-    if args.link and args.mtls:
-        parser.error("--link and --mtls are mutually exclusive")
+    if sum((args.link, args.mtls, args.lan)) > 1:
+        parser.error("--link, --mtls and --lan are mutually exclusive")
+    if args.lan_pki_dir is not None and not args.lan:
+        parser.error("--lan-pki-dir requires --lan")
     if args.link:
         from czjLLM.job_manager.central_service import query_dashboard_link
         link = query_dashboard_link(args.runtime_dir)
@@ -337,7 +390,9 @@ def main():
         return 0
     try:
         registry = None
-        if args.operator_pki_dir is not None:
+        if args.lan:
+            tls = lan_from_environment(os.environ, args.runtime_dir, args.lan_pki_dir)
+        elif args.operator_pki_dir is not None:
             if os.environ.get("GLM_WEB_REMOTE") != "mtls" or any(
                     os.environ.get(key) for key in ("GLM_WEB_TLS_CERT", "GLM_WEB_TLS_KEY", "GLM_WEB_CLIENT_CA")):
                 raise ValueError("explicit registry mTLS requires no manual TLS locators")
@@ -349,6 +404,9 @@ def main():
             if args.mtls != (tls is not None):
                 raise ValueError("explicit mTLS mode and configuration must agree")
         with DashboardServer(args.runtime_dir, args.port, tls=tls, operator_registry=registry) as server:
+            if args.lan:
+                print("LAN public CA certificate:", tls.directory / "identity-v1" / "ca.pem", flush=True)
+                print("Distribute only to authorized users after verifying the CA fingerprint.", flush=True)
             print("Private local access URL (do not share):", server.operator_url, flush=True)
             try:
                 server.serve_forever(poll_interval=0.2)
