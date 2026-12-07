@@ -848,3 +848,75 @@ def test_central_history_aggregate_uses_selected_run_coverage_and_weighted_count
     empty=project_terminal_history(encode_snapshot(RunRegistry(clock=lambda:0.)))
     assert aggregate_history_metrics(empty,[])["selected_runs"]==0
     assert aggregate_history_metrics(empty,packets) is None
+
+
+def test_central_history_capture_at_accepted_terminal_transition(monkeypatch):
+    from czjLLM.job_manager import central_history_metrics as history
+    from czjLLM.job_manager.central_quality_reader import COUNTS, INCIDENT_CODES
+    now = [10.]
+    reg = RunRegistry(clock=lambda: now[0])
+    rid, gen, other = "1"*32, "f"*32, "2"*32
+    running = RunObservation(1, 5, 5, 3)
+    terminal = RunObservation(2, 5, 5, 5, "completed")
+    counts = dict.fromkeys(COUNTS, 0)
+    counts.update(events=10, slice_validation_attempts=5, slice_initial_invalid=2)
+    q = {"status":"observed", "counts":counts, "incidents":dict.fromkeys(INCIDENT_CODES,0)}
+    assert reg.publish_with_history(rid, gen, running, register=True) == ("accepted", None)
+    assert reg.publish_quality(rid, gen, 7, q) == "accepted"
+    obs = DiagnosticObservation(3, audit=("observed", 5, 1, None, None))
+    assert reg.publish_diagnostic(rid, gen, obs) == "accepted"
+    assert reg.publish_with_history(rid, "e"*32, terminal) == ("identity_conflict", None)
+    now[0] = 11.25
+    original = history.project_history_metrics
+    entered, release = threading.Event(), threading.Event()
+    def blocked(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(history, "project_history_metrics", blocked)
+    result = []
+    worker = threading.Thread(target=lambda: result.append(reg.publish_with_history(rid,gen,terminal)))
+    worker.start()
+    try:
+        assert entered.wait(5)
+        # The transition is already accepted; projection cannot hold the registry lock.
+        # Use a separate bounded thread so a regression cannot hang the test.
+        progress = []
+        def concurrent():
+            progress.append(reg.publish(other,gen,running,register=True))
+            progress.append(reg.publish_quality(rid,gen,8,q))
+            progress.append(reg.publish_with_history(rid,gen,terminal))
+        peer = threading.Thread(target=concurrent, daemon=True)
+        peer.start()
+        peer.join(2)
+        assert not peer.is_alive()
+        assert progress == ["accepted", "terminal", ("duplicate", None)]
+    finally:
+        release.set()
+        worker.join(5)
+    assert not worker.is_alive()
+    status, packet = result[0]
+    assert status == "accepted"
+    data = history.decode_history_metrics(packet)
+    assert data["terminal_sequence"] == 2 and data["quality"]["sequence"] == 7
+    assert data["quality"]["age_ms"] == data["audit"]["age_ms"] == 1250
+    assert data["audit"]["calls"] == 5 and data["quality"]["observation"] == q
+    assert gen.encode() not in packet
+    assert reg.quality_snapshot(rid)["status"] == reg.diagnostic_snapshot(rid)["status"] == "terminal"
+    monkeypatch.setattr(history,"project_history_metrics",original)
+    assert reg.publish_quality(other,gen,1,q) == "accepted"
+    now[0] = 19.25
+    assert reg.publish_diagnostic(other,gen,obs) == "accepted"
+    status, packet = reg.publish_with_history(other,gen,terminal)
+    data = history.decode_history_metrics(packet)
+    assert status == "accepted" and data["quality"] is None and data["audit"]["age_ms"] == 0
+    status, packet = reg.publish_with_history("3"*32,gen,terminal,register=True)
+    data = history.decode_history_metrics(packet)
+    assert status == "accepted" and data["quality"] is None and data["audit"] is None
+    assert reg.publish_with_history("4"*32,gen,terminal) == ("not_registered",None)
+    # Lost contact is not an explicit terminal event; normal path stays unchanged.
+    assert reg.publish("4"*32,gen,running,register=True) == "accepted"
+    now[0] = 40.
+    assert reg.snapshot()["counts"]["lost_contact"] == 1
+    assert reg.publish("4"*32,gen,terminal) == "accepted"
+    assert reg.publish_with_history("4"*32,gen,terminal) == ("duplicate",None)
