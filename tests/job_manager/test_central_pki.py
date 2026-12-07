@@ -2691,3 +2691,56 @@ def test_managed_lan_autostart_and_bound_registration(tmp_path):
             while probe_service(runtime) and time.monotonic()<deadline:
                 time.sleep(0.1)
             assert not probe_service(runtime)
+
+
+def test_lan_automatic_renewal_preserves_ca_and_bearer(tmp_path, monkeypatch):
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    import http.client
+    import time
+    root = tmp_path/"lan-pki"
+    runtime = tmp_path/"runtime"
+    identity = pki.ensure_server_identity(root,"127.0.0.1")
+    original = _bytes(identity.directory)
+    with monkeypatch.context() as m:
+        m.setattr(pki,"SERVER_DAYS",7)
+        pki.renew_server_identity(root,"127.0.0.1",identity.ca_sha256)
+    short = _bytes(identity.directory)
+    config = LanMonitorTLS("127.0.0.1",root)
+    with DashboardServer(runtime,0,tls=config,snapshot_provider=lambda:{"schema":1,"runs":[]}) as server:
+        token, old_pin, old_expiry = server.access, server._leaf_pin, server._leaf_expiry
+        try:
+            server.start_managed()
+            deadline = time.monotonic()+20
+            while server._leaf_pin == old_pin and time.monotonic()<deadline:
+                time.sleep(0.05)
+            assert server._leaf_pin != old_pin and server._leaf_expiry > old_expiry
+            final = _bytes(identity.directory)
+            assert final["server.pem"] != short["server.pem"]
+            assert all(final[name] == original[name] for name in ("ca.pem","ca.key","server.key"))
+            assert server.access == token
+            context = ssl.create_default_context(cafile=str(identity.ca))
+            conn = http.client.HTTPSConnection("127.0.0.1",server.server_port,context=context,timeout=5)
+            try:
+                conn.request("GET","/api/runs",headers={"Authorization":"Bearer "+token})
+                response = conn.getresponse()
+                assert response.status == 200
+                response.read()
+            finally:
+                conn.close()
+            # Existing invalid identity blocks discovery/admission, no new CA.
+            identity.cert.write_bytes(b"invalid")
+            assert not server.refresh_lan_tls()
+            assert server.available_operator_url is None
+            assert identity.cert.read_bytes() == b"invalid"
+            assert identity.ca.read_bytes() == original["ca.pem"]
+            identity.cert.write_bytes(final["server.pem"])
+            assert server.refresh_lan_tls()
+            assert server.available_operator_url.endswith("#"+token)
+            # A disappeared store must not be provisioned during refresh.
+            root.rename(tmp_path/"saved-pki")
+            assert not server.refresh_lan_tls()
+            assert not root.exists()
+            assert server.available_operator_url is None
+        finally:
+            server.close_managed()
