@@ -156,8 +156,8 @@
 - [x] #480 bounded writer merged d3feaf9; exact-head gates passed.
 - [x] #481 pre-terminal metric projection merged fe1f921; exact-head gates passed.
 - [x] #482 selected-page aggregate merged 777ed877; exact-head gates passed.
-- [ ] Opt-in terminal transition capture candidate; fresh gates. Runtime IPC hookup, atomic metric persistence, provision, retention and physical UAT remain separate.
+- [x] #483 terminal transition capture accepted 6737190. [ ] #484 atomic metric persistence candidate deferred for LAN; runtime IPC, provision, retention and physical UAT remain separate.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
-- LAN priority 2026-12-07: #485 merged ba4993de (4 CI jobs, ten fixtures, scan, Review clean). #486 managed LAN HTTPS and bound IPC pending fresh gates; #487 renewal, onboarding and physical Windows/Docker UAT pending. #484 retained, no live activation.
+- LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
 - Exact precompact .codex/archive/backlog.md-20261207-lan-precompact.md (cf0138eb9ca6034b4e9e125c0dbbf25f0556725a); full previous contents retained, no gate changes.
