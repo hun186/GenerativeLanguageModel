@@ -156,5 +156,6 @@
 - [x] #480 bounded writer merged d3feaf9; exact-head gates passed.
 - [x] #481 pre-terminal metric projection merged fe1f921; exact-head gates passed.
 - [x] #482 selected-page aggregate merged 777ed877; exact-head gates passed.
-- [ ] Opt-in terminal transition capture candidate; fresh gates. Runtime IPC hookup, atomic metric persistence, provision, retention and physical UAT remain separate.
+- [x] #483 opt-in terminal transition capture merged 6737190; exact-head gates passed.
+- [ ] Atomic paired disposable v2 store candidate; fresh gates. Runtime IPC hookup, offline path/writer integration, explicit migration policy, provision, retention and physical UAT remain separate.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
