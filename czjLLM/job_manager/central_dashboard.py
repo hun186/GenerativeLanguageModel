@@ -26,7 +26,8 @@ class DashboardServer(HTTPServer):
 
     def __init__(self, runtime_dir, port, *, snapshot_provider=None, diagnostic_provider=None,
                  comparison_provider=None, quality_provider=None, worker_activity_provider=None,
-                 tls=None, operator_registry=None, maintenance_days=None, maintenance_interval=3600):
+                 tls=None, operator_registry=None, maintenance_days=None, maintenance_interval=3600,
+                 _history_writer=None):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux dashboard only")
         if tls is not None and type(tls) not in (MonitorTLS, LanMonitorTLS):
@@ -38,6 +39,12 @@ class DashboardServer(HTTPServer):
                     operator_registry is None or type(maintenance_days) is not int
                     or not 1 <= maintenance_days <= 90))):
             raise ValueError("invalid explicit TLS maintenance policy")
+        if _history_writer is not None:
+            from czjLLM.job_manager.central_history_writer import DisposableHistoryWriter
+            if (type(_history_writer) is not DisposableHistoryWriter
+                    or not _history_writer.queries_enabled):
+                raise ValueError("explicit query-enabled history fixture required")
+        self._history_writer = _history_writer
         self._operator_registry = operator_registry
         self._lan_tls = tls if type(tls) is LanMonitorTLS else None
         self._lan_ca_pin = None
@@ -271,7 +278,7 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
     def _send(self, status, content, content_type="text/plain; charset=utf-8"):
-        body = content.encode("utf-8")
+        body = content if type(content) is bytes else content.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -316,7 +323,9 @@ class _Handler(BaseHTTPRequestHandler):
         grouped = re.fullmatch(r"/api/runs/([0-9a-f]{32})/comparison", self.path)
         quality_view = re.fullmatch(r"/api/runs/([0-9a-f]{32})/quality", self.path)
         activity_view = re.fullmatch(r"/api/runs/([0-9a-f]{32})/worker-activity", self.path)
-        if self.path != "/api/runs" and detail is None and diagnostic is None and grouped is None and quality_view is None and activity_view is None:
+        history_page = (re.fullmatch(r"/api/history(?:/([0-9a-f]{32}))?", self.path)
+                        if self.server._history_writer is not None else None)
+        if self.path != "/api/runs" and detail is None and diagnostic is None and grouped is None and quality_view is None and activity_view is None and history_page is None:
             return self._send(404, "not found")
         supplied = self.headers.get_all("Authorization")
         expected = "Bearer " + self.server.access
@@ -324,6 +333,17 @@ class _Handler(BaseHTTPRequestHandler):
                 or not supplied[0].isascii()
                 or not hmac.compare_digest(supplied[0], expected)):
             return self._send(401, "unauthorized")
+        if history_page is not None:
+            from czjLLM.job_manager.central_history_query import MAX_HISTORY_VIEW_BYTES
+            status, payload = self.server._history_writer.request_history_page(
+                after=history_page.group(1))
+            if status == "ready" and type(payload) is bytes and 0 < len(payload) <= MAX_HISTORY_VIEW_BYTES:
+                return self._send(200, payload, "application/json")
+            if status == "pending":
+                return self._send(202, '{"status":"pending"}', "application/json")
+            if status == "busy":
+                return self._send(503, '{"status":"busy"}', "application/json")
+            return self._send(503, '{"status":"unavailable"}', "application/json")
         if diagnostic is not None or grouped is not None or quality_view is not None or activity_view is not None:
             if activity_view is not None:
                 data = self.server.worker_activity(activity_view.group(1))

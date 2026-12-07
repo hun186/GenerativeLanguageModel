@@ -265,6 +265,11 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                 path.chmod(0o600)
                 listener.listen(16)
                 listener.settimeout(0.2)
+                if _history_fixture is not None:
+                    history_admission = _history_fixture.start(
+                        registry, path.parent,
+                        None if operator_registry is None else operator_registry.directory)
+                    history_started = True
                 if dashboard_port is not None:
                     from czjLLM.job_manager.central_dashboard import DashboardServer
                     try:
@@ -277,7 +282,9 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                     operator_registry=(operator_registry if type(operator_registry) is not LanMonitorTLS else None),
                                                     tls=(operator_registry if type(operator_registry) is LanMonitorTLS else None),
                                                     maintenance_days=maintenance_days,
-                                                    maintenance_interval=maintenance_interval)
+                                                    maintenance_interval=maintenance_interval,
+                                                    _history_writer=(_history_fixture.dashboard_writer()
+                                                                     if history_started else None))
                         dashboard.start_managed()
                         if operator_registry is not None:
                             config_digest = registry_config_digest(operator_registry, dashboard_port,
@@ -288,11 +295,6 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         dashboard = None
                         if operator_registry is not None:
                             return 3
-                if _history_fixture is not None:
-                    history_admission = _history_fixture.start(
-                        registry, path.parent,
-                        None if operator_registry is None else operator_registry.directory)
-                    history_started = True
                 while not registry.shutdown_eligible():
                     try:
                         conn, _ = listener.accept()
@@ -305,10 +307,12 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                             history_admission=history_admission)
                 return 0
             finally:
-                if history_started:
-                    _history_fixture.finish()
-                if dashboard is not None:
-                    dashboard.close_managed()
+                try:
+                    if dashboard is not None:
+                        dashboard.close_managed()
+                finally:
+                    if history_started:
+                        _history_fixture.finish()
                 try:
                     current = path.lstat()
                     if (_owner_socket(current)

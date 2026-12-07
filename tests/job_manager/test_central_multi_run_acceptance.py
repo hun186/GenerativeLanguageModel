@@ -1452,3 +1452,97 @@ def test_central_history_query_worker_serializes_reads_and_writes(tmp_path, monk
         assert default.request_history_page()==("disabled",None)
     finally:
         assert default.close(timeout=5)
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux disposable HTTP history fixture")
+def test_central_history_http_read_only_authorized_nonblocking(tmp_path, monkeypatch):
+    import http.client
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager import central_history_writer as worker
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history_v2
+    from czjLLM.job_manager.central_terminal_history import project_terminal_observation
+
+    root=tmp_path/"history HTTP fixture"
+    root.mkdir(mode=0o700)
+    db=root/access.HISTORY_FILENAME
+    with closing(sqlite3.connect(db)) as con:
+        assert initialize_disposable_history_v2(con)=="initialized"
+    db.chmod(0o600)
+    rid=format(1,"032x")
+    packet=project_terminal_observation(rid,RunObservation(1,1,1,1,"completed"))
+    assert access.append_offline_history_v2(root,packet)=="accepted"
+    before=db.read_bytes()
+    entered,release=threading.Event(),threading.Event()
+    original=worker.read_offline_history_view
+    calls=[]
+    def stalled(directory, *, after=None):
+        calls.append(after)
+        if len(calls)==1:
+            entered.set()
+            assert release.wait(5)
+        return original(directory,after=after)
+    monkeypatch.setattr(worker,"read_offline_history_view",stalled)
+    reg=RunRegistry(clock=lambda:10.)
+    w=worker.DisposableHistoryWriter(root,version=2,enable_queries=True)
+    def request(server,path, *, auth=True, method="GET", extra=None):
+        headers={"Authorization":"Bearer "+server.access} if auth else {}
+        if extra:
+            headers.update(extra)
+        with closing(http.client.HTTPConnection("127.0.0.1",server.server_port,timeout=2)) as conn:
+            conn.request(method,path,headers=headers)
+            r=conn.getresponse()
+            assert r.getheader("Cache-Control")=="no-store"
+            return r.status,r.read()
+    def poll(server,path,code):
+        deadline=time.monotonic()+4
+        while time.monotonic()<deadline:
+            status,body=request(server,path)
+            if status==code:
+                return body
+            assert status in (202,503)
+            time.sleep(.02)
+        pytest.fail("history HTTP status not observed")
+    try:
+        with DashboardServer(str(tmp_path/"unused"),0,snapshot_provider=reg.snapshot) as disabled:
+            disabled.start_managed()
+            try:
+                assert request(disabled,"/api/history")[0]==404
+            finally:
+                disabled.close_managed()
+        with DashboardServer(str(tmp_path/"unused"),0,snapshot_provider=reg.snapshot,
+                             _history_writer=w) as server:
+            server.start_managed()
+            try:
+                assert request(server,"/api/history",auth=False)[0]==401
+                assert request(server,"/api/history",extra={"Authorization":"Bearer wrong"})[0]==401
+                assert request(server,"/api/history",extra={"Host":"wrong.example"})[0]==403
+                assert request(server,"/api/history",extra={"Origin":"https://wrong.example"})[0]==403
+                assert request(server,"/api/history",extra={"Sec-Fetch-Site":"cross-site"})[0]==403
+                assert request(server,"/api/history",method="POST")[0]==405
+                assert request(server,"/api/history?after="+rid)[0]==404
+                assert request(server,"/api/history/invalid")[0]==404
+                assert calls==[]
+                poll(server,"/api/history",202)
+                assert entered.wait(2)
+                assert request(server,"/api/runs")[0]==200
+                assert request(server,"/api/history/"+rid)[0]==503
+                release.set()
+                page=json.loads(poll(server,"/api/history",200))
+                assert page["records"][0]["run_id"]==rid
+                assert page["aggregate"]["selected_runs"]==1
+                assert page["aggregate"]["audit_counts"] is None
+                # Wait for the same worker's next bounded cursor request.
+                following=json.loads(poll(server,"/api/history/"+rid,200))
+                assert following["records"]==[] and following["after"]==rid
+                assert server.access.encode() not in json.dumps(page).encode()
+            finally:
+                release.set()
+                server.close_managed()
+    finally:
+        release.set()
+        assert w.close(timeout=5)
+    assert db.read_bytes()==before
+    assert list(root.iterdir())==[db]
