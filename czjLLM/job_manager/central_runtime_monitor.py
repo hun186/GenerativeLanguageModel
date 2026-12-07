@@ -7,7 +7,7 @@ import threading
 import uuid
 
 from czjLLM.job_manager.central_run_registry import RunObservation
-from czjLLM.job_manager.central_managed_config import registry_from_environment, maintenance_from_environment, registry_config_digest
+from czjLLM.job_manager.central_managed_config import registry_from_environment, maintenance_from_environment, registry_config_digest, lan_managed_from_environment
 from czjLLM.job_manager.central_pki import PKIUnavailable
 from czjLLM.job_manager.central_service_client import publish_reconnecting
 
@@ -50,6 +50,13 @@ class CentralRuntimeMonitor:
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
                     or not info.st_mode & stat.S_ISVTX):
                 return None
+            runtime = root / ("glm-central-" + str(os.geteuid()))
+            lan = lan_managed_from_environment(os.environ, runtime)
+            if lan is not None:
+                transport, port = lan
+                return cls(runtime, dashboard_port=port, operator_registry=transport)
+            if "GLM_CENTRAL_LAN_PKI_DIR" in os.environ:
+                raise ValueError("LAN PKI directory requires LAN mode")
             configured = registry_from_environment(os.environ)
             days, maintenance_interval = maintenance_from_environment(
                 os.environ, registry_configured=configured is not None)

@@ -229,11 +229,16 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
     if maintenance_days is not None and operator_registry is None:
         raise ValueError("maintenance requires explicit Registry HTTPS")
     path = _path(runtime_dir)
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS, lan_from_environment
     if operator_registry is not None:
-        from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
-        if (type(operator_registry) is not OperatorRegistryTLS
+        if (type(operator_registry) not in (OperatorRegistryTLS, LanMonitorTLS)
                 or type(dashboard_port) is not int or not 0 <= dashboard_port <= 65535):
             raise ValueError("explicit registry HTTPS requires a dashboard port")
+        if type(operator_registry) is LanMonitorTLS:
+            if maintenance_days is not None:
+                raise ValueError("LAN maintenance policy is not configurable here")
+            lan_from_environment({"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":operator_registry.host},
+                                 path.parent, operator_registry.directory)
         runtime = path.parent.resolve()
         pki = Path(operator_registry.directory).resolve()
         if runtime == pki or runtime in pki.parents or pki in runtime.parents:
@@ -263,7 +268,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                     comparison_provider=registry.comparison_snapshot,
                                                     quality_provider=registry.quality_snapshot,
                                                     worker_activity_provider=registry.worker_activity_snapshot,
-                                                    operator_registry=operator_registry,
+                                                    operator_registry=(operator_registry if type(operator_registry) is not LanMonitorTLS else None),
+                                                    tls=(operator_registry if type(operator_registry) is LanMonitorTLS else None),
                                                     maintenance_days=maintenance_days,
                                                     maintenance_interval=maintenance_interval)
                         dashboard.start_managed()
@@ -305,6 +311,8 @@ def main():
     parser.add_argument("--idle-timeout", type=float, default=7200)
     parser.add_argument("--heartbeat-timeout", type=float, default=20)
     parser.add_argument("--dashboard-port", type=int, default=None)
+    parser.add_argument("--lan-pki-dir")
+    parser.add_argument("--lan-host")
     parser.add_argument("--operator-pki-dir")
     parser.add_argument("--operator-host")
     parser.add_argument("--expected-server-ca-sha256")
@@ -317,12 +325,19 @@ def main():
     if any(value is not None for value in registry_args) and (
             args.dashboard_port is None or not all(value is not None for value in registry_args)):
         parser.error("registry HTTPS requires a dashboard port, PKI directory, host and both pins")
+    lan_args = (args.lan_pki_dir, args.lan_host)
+    if any(v is not None for v in lan_args) and (not all(lan_args) or args.dashboard_port is None
+            or any(v is not None for v in registry_args)):
+        parser.error("LAN HTTPS requires host, PKI directory and port, without mTLS settings")
     if args.maintenance_days is not None and args.operator_pki_dir is None:
         parser.error("maintenance requires explicit Registry HTTPS")
     from czjLLM.job_manager.central_pki import PKIUnavailable
     try:
         operator_registry = None
-        if args.operator_pki_dir is not None:
+        if args.lan_pki_dir is not None:
+            from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+            operator_registry = LanMonitorTLS(args.lan_host, Path(args.lan_pki_dir))
+        elif args.operator_pki_dir is not None:
             operator_registry = OperatorRegistryTLS(*registry_args)
         return run_service(args.runtime_dir, idle_timeout=args.idle_timeout,
                            heartbeat_timeout=args.heartbeat_timeout, dashboard_port=args.dashboard_port,
