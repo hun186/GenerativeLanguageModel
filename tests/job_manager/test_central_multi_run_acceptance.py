@@ -1367,3 +1367,88 @@ def test_central_history_bounded_query_page_coverage_and_continuation(tmp_path):
         os.close(fd)
     assert (root/access.HISTORY_FILENAME).read_bytes()==before
     assert list(root.iterdir())==[root/access.HISTORY_FILENAME]
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux disposable serialized history worker")
+def test_central_history_query_worker_serializes_reads_and_writes(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager import central_history_writer as worker
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history_v2
+    from czjLLM.job_manager.central_terminal_history import project_terminal_observation
+
+    root=tmp_path/"query worker"
+    root.mkdir(mode=0o700)
+    path=root/access.HISTORY_FILENAME
+    with closing(sqlite3.connect(path)) as db:
+        assert initialize_disposable_history_v2(db)=="initialized"
+    path.chmod(0o600)
+    entered, release=threading.Event(),threading.Event()
+    original=worker.read_offline_history_view
+    calls=[]
+    def delayed(directory, *, after=None):
+        calls.append(after)
+        # Capture a real old page, then block the single worker.
+        view=original(directory,after=after)
+        if len(calls)==1:
+            entered.set()
+            assert release.wait(5)
+        return view
+    monkeypatch.setattr(worker,"read_offline_history_view",delayed)
+    def packet(n):
+        return project_terminal_observation(format(n,"032x"),RunObservation(1,1,1,1,"completed"))
+    def until_status(fn, expected, limit=4):
+        deadline=time.monotonic()+limit
+        while time.monotonic()<deadline:
+            result=fn()
+            if (result[0] if isinstance(result,tuple) else result)==expected:
+                return result
+            time.sleep(.01)
+        pytest.fail("expected bounded worker status not observed")
+    with pytest.raises(ValueError):
+        worker.DisposableHistoryWriter(root,enable_queries=True)
+    w=worker.DisposableHistoryWriter(root,version=2,enable_queries=True)
+    try:
+        assert w.request_history_page(after="bad")==("invalid_request",None)
+        until_status(w.request_history_page,"pending")
+        assert entered.wait(2)
+        until_status(w.request_history_page,"pending")
+        assert w.request_history_page(after=format(2,"032x"))==("busy",None)
+        until_status(lambda:w.submit(packet(1)),"queued")
+        assert w.request_history_page()==("busy",None)
+        assert w.snapshot()["results"]["accepted"]==0
+        release.set()
+        # The read captured before write admission must not become a cached
+        # response; the same worker executes the pending write afterwards.
+        _until(lambda:w.snapshot()["results"]["accepted"]==1)
+        result=until_status(w.request_history_page,"ready")
+        assert type(result[1]) is bytes
+        assert len(result[1])<=worker.MAX_HISTORY_VIEW_BYTES
+        view=json.loads(result[1])
+        assert len(view["records"])==1 and view["records"][0]["run_id"]==format(1,"032x")
+        assert calls==[None,None]
+        until_status(lambda:w.submit(packet(2)),"queued")
+        _until(lambda:w.snapshot()["results"]["accepted"]==2)
+        cursor=format(1,"032x")
+        result=until_status(lambda:w.request_history_page(after=cursor),"ready")
+        assert [r["run_id"] for r in json.loads(result[1])["records"]]==[format(2,"032x")]
+        # Read-only failure is not an uncertain write and must not halt it.
+        with monkeypatch.context() as patch:
+            patch.setattr(worker,"read_offline_history_view",lambda *a,**k:None)
+            until_status(w.request_history_page,"unavailable")
+        assert not w.snapshot()["halted"]
+        until_status(lambda:w.submit(packet(3)),"queued")
+    finally:
+        release.set()
+        assert w.close(timeout=5)
+    assert w.request_history_page()==("closed",None)
+    receipt=w.snapshot()
+    assert receipt["submitted"]==receipt["results"]["accepted"]==3
+    assert receipt["results"]["uncertain"]==0
+    assert len(original(root)["records"])==3
+    default=worker.DisposableHistoryWriter(root,version=2)
+    try:
+        assert default.request_history_page()==("disabled",None)
+    finally:
+        assert default.close(timeout=5)

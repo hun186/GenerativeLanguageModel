@@ -4,19 +4,24 @@ Explicit opt-in object, not a service integration. The existing offline
 append owns all database operations. Queue admission is never a durable ACK.
 """
 from collections import deque
+import json
 import math
 from pathlib import Path
 import sys
 import threading
+import time
 
 from .central_history_path import append_offline_history, append_offline_history_v2
 from .central_terminal_history import decode_terminal_history, MAX_HISTORY_BATCH_BYTES
 from .central_terminal_history_store import _paired_input
-from .central_run_registry import DEFAULT_MAX_RUNS
+from .central_run_registry import DEFAULT_MAX_RUNS, _identifier
+from .central_history_query import read_offline_history_view, MAX_HISTORY_VIEW_BYTES
 from .central_history_metrics import MAX_METRIC_RECORD_BYTES
 
 MAX_PENDING_BATCHES = 8
 MAX_SUBMITTED_BATCHES = 4096
+QUERY_TTL_SECONDS = 2.0
+QUERY_INTERVAL_SECONDS = 1.0
 _RESULTS = frozenset({"accepted", "duplicate", "identity_conflict",
                       "capacity_exceeded", "invalid_request"})
 
@@ -29,7 +34,8 @@ class DisposableHistoryWriter:
     explicit reconciliation. Aggregate counts describe batches, not runs.
     """
 
-    def __init__(self, directory, *, capacity=MAX_PENDING_BATCHES, version=1):
+    def __init__(self, directory, *, capacity=MAX_PENDING_BATCHES, version=1,
+                 enable_queries=False):
         if sys.platform != "linux":
             raise ValueError("history writer requires Linux")
         if not isinstance(directory, (str, Path)):
@@ -41,6 +47,13 @@ class DisposableHistoryWriter:
             raise ValueError("invalid history queue capacity")
         if type(version) is not int or version not in (1, 2):
             raise ValueError("invalid history writer version")
+        if type(enable_queries) is not bool or (enable_queries and version != 2):
+            raise ValueError("queries require explicit v2 writer")
+        self._queries = enable_queries
+        self._query_pending = None
+        self._query_active = None
+        self._query_cache = None
+        self._query_last_started = None
         self._version = version
         self._results = _RESULTS | ({"unsupported_version"} if version == 2 else set())
         self._directory = path
@@ -94,20 +107,91 @@ class DisposableHistoryWriter:
                 return "queue_full"
             self._queue.append((packet, metrics))
             self._submitted += 1
+            self._query_cache = None
             self._condition.notify()
             return "queued"
         finally:
             self._condition.release()
 
+    def request_history_page(self, *, after=None):
+        """Nonblocking cache/poll admission; no database or serialization work.
+
+        At most one outstanding cursor and one immutable cached response.
+        A ready page is a recent selected-page observation, not a live
+        snapshot or a persistence receipt. Writes invalidate the cache.
+        """
+        if not self._queries:
+            return "disabled", None
+        if after is not None and (type(after) is not str or len(after) != 32):
+            return "invalid_request", None
+        if after is not None:
+            try:
+                _identifier(after)
+            except ValueError:
+                return "invalid_request", None
+        if not self._condition.acquire(blocking=False):
+            return "busy", None
+        try:
+            if self._closing or self._halted:
+                return "closed", None
+            if self._queue or self._in_flight:
+                return "busy", None
+            now = time.monotonic()
+            if self._query_cache is not None:
+                key, payload, completed = self._query_cache
+                if now - completed >= QUERY_TTL_SECONDS:
+                    self._query_cache = None
+                elif key == after:
+                    return ("ready", payload) if payload is not None else ("unavailable", None)
+            outstanding = self._query_active or self._query_pending
+            if outstanding is not None:
+                return ("pending", None) if outstanding[0] == after else ("busy", None)
+            if (self._query_last_started is not None
+                    and now - self._query_last_started < QUERY_INTERVAL_SECONDS):
+                return "busy", None
+            self._query_cache = None
+            self._query_pending = (after,)
+            self._condition.notify()
+            return "pending", None
+        finally:
+            self._condition.release()
+
+    def _read_query(self, after):
+        try:
+            view = read_offline_history_view(self._directory, after=after)
+            if view is None or view["store_version"] != 2:
+                return None
+            payload = json.dumps(view, ensure_ascii=True, allow_nan=False,
+                                 sort_keys=True, separators=(",", ":")).encode("ascii")
+            return payload if len(payload) <= MAX_HISTORY_VIEW_BYTES else None
+        except Exception:
+            return None
+
     def _run(self):
         while True:
+            query = None
             with self._condition:
-                while not self._queue and not self._closing:
+                while not self._queue and self._query_pending is None and not self._closing:
                     self._condition.wait()
-                if not self._queue:
+                if self._queue:
+                    packet, metrics = self._queue.popleft()
+                    self._in_flight = True
+                elif self._closing:
                     return
-                packet, metrics = self._queue.popleft()
-                self._in_flight = True
+                else:
+                    query = self._query_pending
+                    self._query_pending = None
+                    self._query_active = query
+                    self._query_last_started = time.monotonic()
+                    revision = self._submitted
+            if query is not None:
+                payload = self._read_query(query[0])
+                with self._condition:
+                    self._query_active = None
+                    if not self._closing and self._submitted == revision:
+                        self._query_cache = (query[0], payload, time.monotonic())
+                    self._condition.notify_all()
+                continue
             try:
                 result = (append_offline_history_v2(self._directory, packet, metrics)
                           if self._version == 2 else append_offline_history(self._directory, packet))
@@ -123,6 +207,7 @@ class DisposableHistoryWriter:
                     self._halted = self._closing = True
                     self._counts["discarded"] += len(self._queue)
                     self._queue.clear()
+                    self._query_pending = self._query_cache = None
                 self._condition.notify_all()
 
     def snapshot(self):
@@ -145,6 +230,7 @@ class DisposableHistoryWriter:
             raise ValueError("invalid history drain timeout")
         with self._condition:
             self._closing = True
+            self._query_pending = self._query_cache = None
             self._condition.notify_all()
         self._thread.join(timeout)
         return not self._thread.is_alive()
