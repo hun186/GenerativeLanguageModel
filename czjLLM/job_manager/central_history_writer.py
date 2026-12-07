@@ -56,6 +56,10 @@ class DisposableHistoryWriter:
                                         name="central-disposable-history")
         self._thread.start()
 
+    @property
+    def version(self):
+        return self._version
+
     def submit(self, packet, *, metric_packets=()):
         """Bounded validation and nonblocking admission, never disk I/O.
 

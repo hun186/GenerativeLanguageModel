@@ -114,26 +114,31 @@ class RunRegistry:
                                capture=captured)
         if not captured:
             return status, None
-        now, q, diag = captured[0]
-        q_sample = d_sample = None
-        if q is not None:
-            try:
-                seq, packet, received = q
-                reply = quality.decode_reply(packet, run_id)
-                if reply is not None and reply["sequence"] == seq:
-                    q_sample = (quality.encode_update(run_id, generation, seq,
-                                quality.methods_projection(reply["quality"])), received)
-            except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
-                pass
-        if diag is not None:
-            try:
-                observed, received = diag
-                d_sample = (encode_diagnostic(run_id, generation, observed), received)
-            except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
-                pass
-        return status, project_history_metrics(run_id, generation, observation, now,
-                                               quality_sample=q_sample,
-                                               diagnostic_sample=d_sample)
+        try:
+            now, q, diag = captured[0]
+            q_sample = d_sample = None
+            if q is not None:
+                try:
+                    seq, packet, received = q
+                    reply = quality.decode_reply(packet, run_id)
+                    if reply is not None and reply["sequence"] == seq:
+                        q_sample = (quality.encode_update(run_id, generation, seq,
+                                    quality.methods_projection(reply["quality"])), received)
+                except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                    pass
+            if diag is not None:
+                try:
+                    observed, received = diag
+                    d_sample = (encode_diagnostic(run_id, generation, observed), received)
+                except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                    pass
+            return status, project_history_metrics(run_id, generation, observation, now,
+                                                   quality_sample=q_sample,
+                                                   diagnostic_sample=d_sample)
+        except Exception:
+            # Admission already succeeded. Optional history projection failure
+            # must not change the Registry status or cause a producer retry.
+            return status, None
 
     def _publish(self, run_id, generation, observation, *, register=False, capture=None):
         """Accept new run only via explicit registration; no replay refresh.

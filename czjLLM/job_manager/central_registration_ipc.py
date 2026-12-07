@@ -90,12 +90,14 @@ def encode_registration(run_id, generation, observation, *, register=False, expe
     return packet
 
 
-def apply_packet(registry, packet):
+def apply_packet(registry, packet, *, history_admission=None):
     """Pure packet validation before registry mutation, fixed safe status."""
     try:
         run_id, generation, obs, register = _decode(packet)
     except ValueError:
         return "invalid_request"
+    if history_admission is not None:
+        return history_admission.publish(registry, run_id, generation, obs, register=register)
     return registry.publish(run_id, generation, obs, register=register)
 
 
@@ -140,7 +142,7 @@ def _apply_bound_detail(registry, packet, registry_config):
         return "invalid_request"
 
 
-def _apply_bound_registration(registry, packet, registry_config):
+def _apply_bound_registration(registry, packet, registry_config, *, history_admission=None):
     # Same packet and same daemon as mutation; never fall back on mismatch.
     prefix_len = len(BOUND_REGISTRATION_PREFIX)
     pin = packet[prefix_len:prefix_len+64]
@@ -150,10 +152,10 @@ def _apply_bound_registration(registry, packet, registry_config):
     if (type(registry_config) is not str
             or not hmac.compare_digest(pin, registry_config.encode("ascii"))):
         return "configuration_mismatch"
-    return apply_packet(registry, packet[prefix_len+65:])
+    return apply_packet(registry, packet[prefix_len+65:], history_admission=history_admission)
 
 
-def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None, registry_config=None):
+def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None, registry_config=None, history_admission=None):
     """One bounded request on a connected same-UID Linux Unix seqpacket.
 
     Return True only if a complete allowed reply was sent. Unauthorized peers receive
@@ -245,9 +247,10 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
             except ValueError:
                 status = "invalid_request"
         elif packet.startswith(BOUND_REGISTRATION_PREFIX):
-            status = _apply_bound_registration(registry, packet, registry_config)
+            status = _apply_bound_registration(registry, packet, registry_config,
+                                               history_admission=history_admission)
         else:
-            status = apply_packet(registry, packet)
+            status = apply_packet(registry, packet, history_admission=history_admission)
         if status not in _STATUSES:
             return False
         reply = json.dumps({"schema": 1, "status": status},
