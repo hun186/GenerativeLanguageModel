@@ -11,7 +11,7 @@ import threading
 import sys
 import time
 
-from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS
+from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS, LAN_HTML, LAN_CSS, LAN_JS
 from czjLLM.job_manager.web_monitor_tls import MonitorTLS, tls_from_environ
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
 from czjLLM.job_manager.central_pki import PKIUnavailable, maintain_server_identity
@@ -304,9 +304,11 @@ class _Handler(BaseHTTPRequestHandler):
         registry = self.server._operator_registry
         if registry is not None and not registry.allows(self.connection, cancel_event=self.server._stop):
             return self._send(403, "forbidden")
-        assets = {"/": (HTML, "text/html; charset=utf-8"),
-                  "/dashboard.css": (CSS, "text/css; charset=utf-8"),
-                  "/dashboard.js": (JS, "text/javascript; charset=utf-8")}
+        html, css, js = ((LAN_HTML, LAN_CSS, LAN_JS)
+                         if self.server._lan_tls is not None else (HTML, CSS, JS))
+        assets = {"/": (html, "text/html; charset=utf-8"),
+                  "/dashboard.css": (css, "text/css; charset=utf-8"),
+                  "/dashboard.js": (js, "text/javascript; charset=utf-8")}
         if self.path in assets:
             return self._send(200, *assets[self.path])
         detail = re.fullmatch(r"/api/runs/([0-9a-f]{32})", self.path)
