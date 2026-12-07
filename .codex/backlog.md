@@ -158,3 +158,6 @@
 - [x] #482 selected-page aggregate merged 777ed877; exact-head gates passed.
 - [ ] Opt-in terminal transition capture candidate; fresh gates. Runtime IPC hookup, atomic metric persistence, provision, retention and physical UAT remain separate.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
+
+- LAN priority 2026-12-07: #485 merged ba4993de (4 CI jobs, ten fixtures, scan, Review clean). #486 managed LAN HTTPS and bound IPC pending fresh gates; #487 renewal, onboarding and physical Windows/Docker UAT pending. #484 retained, no live activation.
+- Exact precompact .codex/archive/backlog.md-20261207-lan-precompact.md (cf0138eb9ca6034b4e9e125c0dbbf25f0556725a); full previous contents retained, no gate changes.

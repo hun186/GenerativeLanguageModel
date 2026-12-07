@@ -2627,3 +2627,67 @@ def test_standalone_lan_https_auto_identity_and_bearer(tmp_path):
     with pytest.raises(ValueError):
         lan_from_environment(env,runtime,runtime/"keys")
     assert not (tmp_path/"other").exists()
+
+
+def test_managed_lan_autostart_and_bound_registration(tmp_path):
+    import http.client
+    import socket
+    import tempfile
+    import time
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    from czjLLM.job_manager.central_managed_config import lan_managed_from_environment, registry_config_digest
+    from czjLLM.job_manager.central_service_client import ensure_service, publish_reconnecting
+    from czjLLM.job_manager.central_service import probe_service, query_dashboard_link, query_registry_config
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    root = tmp_path/"lan-pki"
+    with tempfile.TemporaryDirectory(prefix="glm-lan-") as short:
+        runtime = Path(short)/"run"
+        env = {"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1",
+               "GLM_CENTRAL_LAN_PKI_DIR":str(root),"GLM_WEB_PORT":"9010"}
+        config, port = lan_managed_from_environment(env,runtime)
+        assert type(config) is LanMonitorTLS and port == 9010 and not root.exists()
+        for bad in ({"GLM_WEB_PORT":"0"},{"GLM_WEB_HOST":"0.0.0.0"},
+                    {"GLM_CENTRAL_OPERATOR_PKI_DIR":"conflict"}):
+            with pytest.raises(ValueError):
+                lan_managed_from_environment({**env,**bad},runtime)
+        # Port 0 is allowed only for internal fixture, not user ENV.
+        try:
+            assert ensure_service(runtime,idle_timeout=4,startup_timeout=10,
+                                  dashboard_port=0,operator_registry=config)
+            assert query_registry_config(runtime) == registry_config_digest(config,0)
+            link = query_dashboard_link(runtime)
+            assert link.startswith("https://127.0.0.1:")
+            from urllib.parse import urlsplit
+            url = urlsplit(link)
+            ctx = ssl.create_default_context(cafile=str(root/"identity-v1"/"ca.pem"))
+            rid, gen = "1"*32, "f"*32
+            assert publish_reconnecting(runtime,rid,gen,RunObservation(1,5,5,5,"completed"),
+                                        dashboard_port=0,operator_registry=config) == "accepted"
+            conn = http.client.HTTPSConnection(url.hostname,url.port,context=ctx,timeout=5)
+            try:
+                conn.request("GET","/api/runs",headers={"Authorization":"Bearer "+url.fragment})
+                resp = conn.getresponse()
+                assert resp.status == 200
+                assert json.loads(resp.read())["runs"][0]["run_id"] == rid
+            finally:
+                conn.close()
+            other = LanMonitorTLS(config.host,tmp_path/"other")
+            assert not ensure_service(runtime,dashboard_port=0,operator_registry=other)
+            assert not (tmp_path/"other").exists()
+            assert query_registry_config(runtime) == registry_config_digest(config,0)
+            assert not (root/"client-ca-v1").exists()
+        finally:
+            deadline = time.monotonic()+20
+            while probe_service(runtime) and time.monotonic()<deadline:
+                time.sleep(0.1)
+            assert not probe_service(runtime)
+        # A plaintext listener must not be mistaken for LAN HTTPS.
+        try:
+            assert ensure_service(runtime,idle_timeout=2,dashboard_port=0)
+            assert not ensure_service(runtime,dashboard_port=0,operator_registry=config)
+            assert query_registry_config(runtime) is None
+        finally:
+            deadline = time.monotonic()+10
+            while probe_service(runtime) and time.monotonic()<deadline:
+                time.sleep(0.1)
+            assert not probe_service(runtime)
