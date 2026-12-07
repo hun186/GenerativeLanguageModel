@@ -1003,3 +1003,110 @@ def test_central_history_v2_atomic_pairs_reopen_and_v1_compatibility(tmp_path, m
         assert store.read_disposable_history(legacy)["records"][0]["run_id"] == rid1
     finally:
         legacy.close()
+
+
+def test_central_history_v2_offline_writer_preserves_pairs_and_byte_budget(tmp_path, monkeypatch):
+    import sqlite3
+    import fcntl
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager import central_history_writer as worker
+    from czjLLM.job_manager.central_terminal_history_store import (
+        initialize_disposable_history_v2, initialize_disposable_history,
+    )
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history
+    from czjLLM.job_manager.central_history_metrics import aggregate_history_metrics
+    from czjLLM.job_manager.central_history_metrics import MAX_METRIC_RECORD_BYTES
+
+    def make_root(name, initialize):
+        root=tmp_path/name
+        root.mkdir(mode=0o700)
+        path=root/access.HISTORY_FILENAME
+        with closing(sqlite3.connect(path)) as db:
+            assert initialize(db)=="initialized"
+        path.chmod(0o600)
+        return root
+
+    def batch(numbers):
+        reg=RunRegistry(clock=lambda:10.)
+        metrics=[]
+        for n in numbers:
+            rid=format(n,"032x")
+            assert reg.publish(rid,"f"*32,RunObservation(1,1,1,0),register=True)=="accepted"
+            assert reg.publish_diagnostic(rid,"f"*32,DiagnosticObservation(
+                1,audit=("observed",n,0,None,None)))=="accepted"
+            status, packet=reg.publish_with_history(rid,"f"*32,RunObservation(2,1,1,1,"completed"))
+            assert status=="accepted" and packet is not None
+            metrics.append(packet)
+        return project_terminal_history(encode_snapshot(reg)), metrics
+
+    def admit(w,p,m):
+        deadline=time.monotonic()+2
+        while True:
+            status=w.submit(p,metric_packets=m)
+            if status!="busy" or time.monotonic()>=deadline:
+                return status
+            time.sleep(.001)
+
+    root=make_root("paired v2",initialize_disposable_history_v2)
+    legacy=make_root("legacy v1",initialize_disposable_history)
+    first, metrics=batch([1])
+    second, second_metrics=batch([2])
+    assert access.read_offline_history_page(root) is None
+    assert access.append_offline_history_v2(legacy,first,metrics)=="unsupported_version"
+    assert access.read_offline_history_page_v2(legacy)["metric_packets"]==()
+    assert access.append_offline_history_v2(root,first,second_metrics)=="invalid_request"
+    entered, release=threading.Event(),threading.Event()
+    original=access.append_offline_history_v2
+    def delayed(directory, packet, pairs):
+        entered.set()
+        if not release.wait(5):
+            return None
+        return original(directory,packet,pairs)
+    monkeypatch.setattr(worker,"append_offline_history_v2",delayed)
+    writer=worker.DisposableHistoryWriter(root,version=2,capacity=2)
+    try:
+        assert writer.submit(first,metric_packets=second_metrics)=="invalid_request"
+        large,padded=batch(range(100,140))
+        padded=[m.ljust(MAX_METRIC_RECORD_BYTES,b" ") for m in padded]
+        assert writer.submit(large,metric_packets=padded)=="batch_too_large"
+        assert admit(writer,first,metrics)=="queued"
+        assert entered.wait(2)
+        metrics_copy=metrics[:]
+        assert admit(writer,second,second_metrics)=="queued"
+        second_metrics.clear()
+        assert admit(writer,first,metrics)=="queue_full"
+        assert writer.snapshot()["results"]["accepted"]==0
+    finally:
+        release.set()
+        assert writer.close(timeout=5)
+    assert writer.snapshot()["results"]["accepted"]==2
+    view=access.read_offline_history_page_v2(root)
+    assert view["store_version"]==2 and len(view["metric_packets"])==2
+    assert view["metric_packets"][0]==metrics_copy[0]
+    aggregate=aggregate_history_metrics(view["terminal_packet"],view["metric_packets"])
+    assert aggregate["audit_counts"]=={"calls":3,"failures":0}
+    assert access.append_offline_history_v2(root,first,metrics)=="duplicate"
+    assert access.append_offline_history_v2(root,first)=="identity_conflict"
+    assert len(access.read_offline_history_page_v2(root,after=format(1,"032x"))["metric_packets"])==1
+    with closing(open(root/access.HISTORY_FILENAME,"rb")) as f:
+        before=f.read()
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        third,third_metrics=batch([3])
+        blocked=worker.DisposableHistoryWriter(root,version=2)
+        try:
+            assert admit(blocked,third,third_metrics)=="queued"
+        finally:
+            assert blocked.close(timeout=5)
+        result=blocked.snapshot()
+        assert result["halted"] and result["results"]["uncertain"]==1
+    finally:
+        os.close(fd)
+    assert (root/access.HISTORY_FILENAME).read_bytes()==before
+    old=worker.DisposableHistoryWriter(legacy)
+    try:
+        assert old.submit(first,metric_packets=metrics)=="invalid_request"
+    finally:
+        assert old.close(timeout=5)

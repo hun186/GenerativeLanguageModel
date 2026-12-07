@@ -91,12 +91,30 @@ def append_offline_history(directory, packet):
     return _offline_operation(directory, packet=packet, write=True)
 
 
-def _offline_operation(directory, *, after=None, packet=None, write=False):
+def read_offline_history_page_v2(directory, *, after=None):
+    """Read an existing v1/v2 store using the same offline path checks."""
+    return _offline_operation(directory, after=after, version=2)
+
+
+def append_offline_history_v2(directory, packet, metric_packets=()):
+    """Append an immutable pair to an existing v2 store, never migrate v1."""
+    from .central_terminal_history_store import _paired_input
+    validated = _paired_input(packet, metric_packets)
+    if validated is None:
+        return "invalid_request"
+    _, paired = validated
+    return _offline_operation(directory, packet=packet, write=True, version=2,
+                              metric_packets=tuple(paired.values()))
+
+
+def _offline_operation(directory, *, after=None, packet=None, write=False,
+                       version=1, metric_packets=()):
     if preflight_history_directory(directory) != "existing_database":
         return None
     import fcntl
     from .central_terminal_history_store import (
         read_disposable_history, append_disposable_history,
+        read_disposable_history_v2, append_disposable_history_v2,
     )
 
     path = Path(directory)
@@ -153,8 +171,12 @@ def _offline_operation(directory, *, after=None, packet=None, write=False):
             connection.execute("PRAGMA query_only=ON")
         if not still_current():
             return None
-        result = (append_disposable_history(connection, packet) if write else
-                  read_disposable_history(connection, after=after))
+        if version == 2:
+            result = (append_disposable_history_v2(connection, packet, metric_packets) if write
+                      else read_disposable_history_v2(connection, after=after))
+        else:
+            result = (append_disposable_history(connection, packet) if write else
+                      read_disposable_history(connection, after=after))
         connection.close()
         connection = None
         # After a successful append, mtime/size may legitimately change.
