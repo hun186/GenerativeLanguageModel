@@ -154,5 +154,6 @@
 - [x] #478 offline read-only reopen merged c58e6fd; exact-head gates passed.
 - [x] #479 offline append merged 72f99b2; exact-head gates passed.
 - [x] #480 bounded writer merged d3feaf9; exact-head gates passed.
-- [ ] #481 pre-terminal metric projection candidate, fresh gates; #482 selected-page aggregate Draft. Provision, retention, runtime capture, persistence schema and physical UAT remain separate.
+- [x] #481 pre-terminal metric projection merged fe1f921; exact-head gates passed.
+- [ ] #482 selected-page aggregate candidate; fresh gates. Provision, retention, runtime capture, persistence schema and physical UAT remain separate.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).

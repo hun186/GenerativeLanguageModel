@@ -784,3 +784,67 @@ def test_central_history_metrics_preserve_preterminal_observation_provenance():
         assert decode_history_metrics(json.dumps(bad).encode()) is None
     assert decode_history_metrics(b" "*(MAX_METRIC_RECORD_BYTES+1)) is None
     assert decode_history_metrics(b'{"schema":1,"schema":1}') is None
+
+def test_central_history_aggregate_uses_selected_run_coverage_and_weighted_counts():
+    from czjLLM.job_manager.central_history_metrics import (
+        project_history_metrics, aggregate_history_metrics,
+    )
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history
+    from czjLLM.job_manager.central_quality_reader import COUNTS, INCIDENT_CODES
+    from czjLLM.job_manager.central_audit_performance import METRICS
+    gen="f"*32
+    reg=RunRegistry(clock=lambda:10.)
+    packets=[]
+    for n,attempts,invalid,calls,failures,inp,cached in (
+            (1,10,5,2,1,100,90),(2,90,9,8,1,900,90)):
+        rid=format(n,"032x")
+        terminal=RunObservation(2,100,100,100,"completed")
+        assert reg.publish(rid,gen,terminal,register=True)=="accepted"
+        counts=dict.fromkeys(COUNTS,0)
+        counts.update(events=attempts+2,slice_validation_attempts=attempts,
+                      slice_initial_invalid=invalid,repair_attempts=2,repair_succeeded=1)
+        q={"status":"observed","counts":counts,"incidents":dict.fromkeys(INCIDENT_CODES,0)}
+        if n==1:
+            q["repair_methods"]={"RULE_BASED":1,"LLM_BASED":0,"UNMARKED":0}
+        metrics=tuple((calls,2.,3.,4.) if key=="elapsed_seconds" else None for key in METRICS)
+        perf=(metrics,(calls,calls,inp,cached),None,None)
+        obs=DiagnosticObservation(5,audit=("observed",calls,failures,None,None),performance=perf)
+        packets.append(project_history_metrics(rid,gen,terminal,10.,
+                       quality_sample=(quality.encode_update(rid,gen,6,q),9.),
+                       diagnostic_sample=(encode_update(rid,gen,obs),9.)))
+    for n in (3,4):
+        rid=format(n,"032x")
+        terminal=RunObservation(1,1,1,0,"failed")
+        assert reg.publish(rid,gen,terminal,register=True)=="accepted"
+        if n==3:
+            packets.append(project_history_metrics(rid,gen,terminal,10.))
+    page=project_terminal_history(encode_snapshot(reg))
+    view=aggregate_history_metrics(page,packets)
+    assert view is not None
+    assert view["selected_runs"]==4 and view["metric_record_runs"]==3
+    assert view["quality_runs"]==view["audit_runs"]==view["performance_runs"]==2
+    assert view["terminal_states"]["completed"]==view["terminal_states"]["failed"]==2
+    q=view["quality_counts"]
+    assert q["slice_initial_invalid"]==14 and q["slice_validation_attempts"]==100
+    assert q["repair_succeeded"]==2 and q["repair_attempts"]==4
+    assert view["repair_method_runs"]==1 and view["repair_methods_covered_successes"]==1
+    assert view["repair_methods"]=={"RULE_BASED":1,"LLM_BASED":0,"UNMARKED":0}
+    assert view["audit_counts"]=={"calls":10,"failures":2}
+    assert view["cache_counts"]["observed_cached_tokens"]==180
+    assert view["cache_counts"]["observed_input_tokens"]==1000
+    assert view["metric_coverage"]["elapsed_seconds"]=={"runs":2,"samples":10}
+    assert view["metric_coverage"]["stream_ttft_seconds"]=={"runs":0,"samples":0}
+    assert "p95" not in json.dumps(view)
+    absent=aggregate_history_metrics(page,[])
+    assert absent["selected_runs"]==4 and absent["quality_counts"] is None
+    assert absent["audit_counts"] is None and absent["cache_counts"] is None
+    assert aggregate_history_metrics(page,list(reversed(packets)))==view
+    assert aggregate_history_metrics(page,packets+[packets[0]]) is None
+    assert aggregate_history_metrics(page,[b"bad"]) is None
+    assert aggregate_history_metrics(page,[packets[0]]*(DEFAULT_MAX_RUNS+1)) is None
+    for field,value in (("terminal_sequence",3),("terminal_state","failed"),("run_id","e"*32)):
+        bad=json.loads(packets[0]);bad[field]=value
+        assert aggregate_history_metrics(page,[json.dumps(bad).encode()]) is None
+    empty=project_terminal_history(encode_snapshot(RunRegistry(clock=lambda:0.)))
+    assert aggregate_history_metrics(empty,[])["selected_runs"]==0
+    assert aggregate_history_metrics(empty,packets) is None

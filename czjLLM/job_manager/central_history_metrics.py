@@ -133,3 +133,82 @@ def project_history_metrics(run_id, generation, terminal, terminal_at, *,
         return packet if len(packet) <= MAX_METRIC_RECORD_BYTES else None
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
         return None
+
+def aggregate_history_metrics(terminal_packet, metric_packets):
+    """Aggregate one bounded selected terminal page, not all stored history.
+
+    Exact Run ID, state and terminal sequence must match. Missing metric
+    records are unknown; invalid/duplicate/unselected records reject the
+    view. Return additive numerators/denominators and observation coverage,
+    never average per-run quantiles or invent pooled distributions.
+    """
+    from .central_terminal_history import decode_terminal_history
+    from .central_run_registry import DEFAULT_MAX_RUNS
+    from .central_quality_reader import REPAIR_METHODS
+
+    terminal = decode_terminal_history(terminal_packet)
+    if (terminal is None or type(metric_packets) not in (tuple, list)
+            or len(metric_packets) > DEFAULT_MAX_RUNS):
+        return None
+    selected = {row["run_id"]: row for row in terminal["records"]}
+    observed = {}
+    for packet in metric_packets:
+        data = decode_history_metrics(packet)
+        if data is None:
+            return None
+        rid = data["run_id"]
+        row = selected.get(rid)
+        if (row is None or rid in observed
+                or data["terminal_state"] != row["state"]
+                or data["terminal_sequence"] != row["sequence"]):
+            return None
+        observed[rid] = data
+    result = {"schema": 1, "scope": "selected_terminal_page_pre_terminal_observed",
+              "selected_runs": len(selected), "metric_record_runs": len(observed),
+              "quality_runs": 0, "audit_runs": 0, "performance_runs": 0,
+              "repair_method_runs": 0, "cache_runs": 0,
+              "terminal_states": dict.fromkeys(sorted(_TERMINAL), 0),
+              "quality_counts": None, "repair_methods": None,
+              "repair_methods_covered_successes": None,
+              "audit_counts": None, "cache_counts": None,
+              "metric_coverage": {key: {"runs": 0, "samples": 0}
+                                  for key in performance.METRICS}}
+    for row in selected.values():
+        result["terminal_states"][row["state"]] += 1
+
+    def add_counts(section, counts):
+        if result[section] is None:
+            result[section] = dict.fromkeys(counts, 0)
+        for key, value in counts.items():
+            result[section][key] += value
+
+    for data in observed.values():
+        q = data["quality"]
+        if q is not None:
+            result["quality_runs"] += 1
+            view = q["observation"]
+            add_counts("quality_counts", view["counts"])
+            if "repair_methods" in view:
+                result["repair_method_runs"] += 1
+                add_counts("repair_methods", {k: view["repair_methods"][k]
+                                              for k in REPAIR_METHODS})
+                result["repair_methods_covered_successes"] = (
+                    (result["repair_methods_covered_successes"] or 0)
+                    + view["counts"]["repair_succeeded"])
+        audit = data["audit"]
+        if audit is None:
+            continue
+        result["audit_runs"] += 1
+        add_counts("audit_counts", {k: audit[k] for k in ("calls", "failures")})
+        perf = audit["performance"]
+        if perf is None:
+            continue
+        result["performance_runs"] += 1
+        if perf["cache"] is not None:
+            result["cache_runs"] += 1
+            add_counts("cache_counts", perf["cache"])
+        for key, value in perf["metrics"].items():
+            if value is not None:
+                result["metric_coverage"][key]["runs"] += 1
+                result["metric_coverage"][key]["samples"] += value["count"]
+    return result
