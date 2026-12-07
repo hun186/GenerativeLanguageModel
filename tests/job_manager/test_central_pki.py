@@ -2571,3 +2571,59 @@ def test_central_security_fixture_receipt_rejects_incomplete_or_skipped():
     assert not acceptance._complete_report(b"<!DOCTYPE a><a/>")
     assert not acceptance._complete_report(b"x" * (acceptance.MAX_REPORT + 1))
     assert not acceptance.collect("not-a-revision")
+
+
+def test_standalone_lan_https_auto_identity_and_bearer(tmp_path):
+    import http.client
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+    env = {"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":"127.0.0.1"}
+    runtime = tmp_path/"runtime"
+    root = tmp_path/"lan-pki"
+    config = lan_from_environment(env,runtime,root)
+    assert not root.exists()
+    with DashboardServer(runtime,0,tls=config,
+                         snapshot_provider=lambda: {"schema":1,"runs":[]}) as server:
+        server.start_managed()
+        identity = pki.ensure_server_identity(root,"127.0.0.1")
+        original = _bytes(identity.directory)
+        assert server.origin.startswith("https://127.0.0.1:")
+        assert not (root/"client-ca-v1").exists()
+        context = ssl.create_default_context(cafile=str(identity.ca))
+        def get(path, headers=None, method="GET"):
+            conn = http.client.HTTPSConnection("127.0.0.1",server.server_port,
+                                               context=context,timeout=5)
+            try:
+                conn.request(method,path,headers=headers or {})
+                response = conn.getresponse()
+                return response.status,response.read()
+            finally:
+                conn.close()
+        assert get("/")[0] == 200
+        assert get("/api/runs")[0] == 401
+        assert get("/api/runs",{"Authorization":"Bearer invalid"})[0] == 401
+        auth = {"Authorization":"Bearer "+server.access}
+        assert get("/api/runs",auth)[0] == 200
+        assert get("/api/runs",{**auth,"Origin":"https://example.invalid"})[0] == 403
+        assert get("/api/runs",{**auth,"Host":"example.invalid"})[0] == 403
+        assert get("/api/runs",auth,method="POST")[0] == 405
+        untrusted = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        conn = http.client.HTTPSConnection("127.0.0.1",server.server_port,
+                                           context=untrusted,timeout=5)
+        try:
+            with pytest.raises(ssl.SSLCertVerificationError):
+                conn.request("GET","/")
+        finally:
+            conn.close()
+    with DashboardServer(runtime,0,tls=config) as second:
+        assert _bytes(identity.directory) == original
+        assert second.origin.startswith("https://")
+    for bad in ("0.0.0.0","8.8.8.8","::"):
+        with pytest.raises(ValueError):
+            lan_from_environment({**env,"GLM_WEB_HOST":bad},runtime,tmp_path/"other")
+    for bad in ({"GLM_WEB_REMOTE":"on"},{"GLM_WEB_TLS_KEY":"conflict"},
+                {"GLM_CENTRAL_OPERATOR_PKI_DIR":"conflict"}):
+        with pytest.raises(ValueError):
+            lan_from_environment({**env,**bad},runtime,tmp_path/"other")
+    with pytest.raises(ValueError):
+        lan_from_environment(env,runtime,runtime/"keys")
+    assert not (tmp_path/"other").exists()
