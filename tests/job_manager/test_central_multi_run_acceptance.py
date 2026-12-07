@@ -920,3 +920,86 @@ def test_central_history_capture_at_accepted_terminal_transition(monkeypatch):
     assert reg.snapshot()["counts"]["lost_contact"] == 1
     assert reg.publish("4"*32,gen,terminal) == "accepted"
     assert reg.publish_with_history("4"*32,gen,terminal) == ("duplicate",None)
+
+
+def test_central_history_v2_atomic_pairs_reopen_and_v1_compatibility(tmp_path, monkeypatch):
+    import sqlite3
+    from czjLLM.job_manager import central_terminal_history_store as store
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history
+    from czjLLM.job_manager.central_history_metrics import aggregate_history_metrics
+    reg = RunRegistry(clock=lambda:10.)
+    gen = "f"*32
+    rid1, rid2, rid3 = ("1"*32, "2"*32, "3"*32)
+    terminal = RunObservation(2,5,5,5,"completed")
+    assert reg.publish(rid1,gen,RunObservation(1,5,5,4),register=True) == "accepted"
+    assert reg.publish_diagnostic(rid1,gen,DiagnosticObservation(
+        1,audit=("observed",5,1,None,None))) == "accepted"
+    status, metric1 = reg.publish_with_history(rid1,gen,terminal)
+    assert status == "accepted" and metric1 is not None
+    first = project_terminal_history(encode_snapshot(reg))
+    assert reg.publish(rid2,gen,terminal,register=True) == "accepted"
+    both = project_terminal_history(encode_snapshot(reg))
+    status, metric3 = reg.publish_with_history(rid3,gen,terminal,register=True)
+    assert status == "accepted" and metric3 is not None
+    all_rows = project_terminal_history(encode_snapshot(reg))
+    db = tmp_path/"history-v2.sqlite"
+    con = sqlite3.connect(db)
+    try:
+        assert store.initialize_disposable_history_v2(con) == "initialized"
+        assert store.initialize_disposable_history_v2(con) == "not_empty"
+        assert store.read_disposable_history(con) is None
+        assert store.append_disposable_history(con,first) is None
+        assert store.append_disposable_history_v2(con,first,[metric3]) == "invalid_request"
+        assert store.append_disposable_history_v2(con,first,[metric1,metric1]) == "invalid_request"
+        bad = json.loads(metric1)
+        bad["terminal_sequence"] = 3
+        assert store.append_disposable_history_v2(con,first,[json.dumps(bad).encode()]) == "invalid_request"
+        assert store.append_disposable_history_v2(con,first,[metric1]) == "accepted"
+        assert store.append_disposable_history_v2(con,first,[metric1]) == "duplicate"
+        assert store.append_disposable_history_v2(con,both) == "identity_conflict"
+        assert store.read_disposable_history_v2(con)["terminal_packet"] == first
+        # A real failed COMMIT must roll back the new pair, not report success.
+        def deny_commit(action, arg1, arg2, dbname, source):
+            if action == sqlite3.SQLITE_TRANSACTION and arg1 == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+        con.set_authorizer(deny_commit)
+        try:
+            assert store.append_disposable_history_v2(con,all_rows,[metric1,metric3]) is None
+        finally:
+            con.set_authorizer(None)
+        assert store.read_disposable_history_v2(con)["terminal_packet"] == first
+        monkeypatch.setattr(store,"MAX_HISTORY_RECORDS",2)
+        assert store.append_disposable_history_v2(con,all_rows,[metric1,metric3]) == "capacity_exceeded"
+        assert store.read_disposable_history_v2(con)["terminal_packet"] == first
+        assert store.append_disposable_history_v2(con,both,[metric1]) == "accepted"
+    finally:
+        con.close()
+    con = sqlite3.connect(db)
+    try:
+        view = store.read_disposable_history_v2(con)
+        assert view["store_version"] == 2 and view["terminal_packet"] == both
+        assert view["metric_packets"] == (metric1,)
+        stats = aggregate_history_metrics(view["terminal_packet"],view["metric_packets"])
+        assert stats["selected_runs"] == 2 and stats["audit_runs"] == 1
+        assert stats["audit_counts"] == {"calls":5,"failures":1}
+        page = store.read_disposable_history_v2(con,after=rid1)
+        assert page["metric_packets"] == ()
+        assert store.read_disposable_history_v2(con,after=rid2)["metric_packets"] == ()
+        # Malformed stored metrics cannot quietly become unknown.
+        con.execute("UPDATE terminal_history SET metrics=? WHERE run_id=?",(b"bad",rid1))
+        con.commit()
+        assert store.read_disposable_history_v2(con) is None
+    finally:
+        con.close()
+    legacy = sqlite3.connect(tmp_path/"history-v1.sqlite")
+    try:
+        assert store.initialize_disposable_history(legacy) == "initialized"
+        assert store.append_disposable_history(legacy,first) == "accepted"
+        assert store.initialize_disposable_history_v2(legacy) == "not_empty"
+        assert store.append_disposable_history_v2(legacy,both,[metric1]) == "unsupported_version"
+        old = store.read_disposable_history_v2(legacy)
+        assert old == {"store_version":1,"terminal_packet":first,"metric_packets":()}
+        assert store.read_disposable_history(legacy)["records"][0]["run_id"] == rid1
+    finally:
+        legacy.close()
