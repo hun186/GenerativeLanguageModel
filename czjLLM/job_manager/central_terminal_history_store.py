@@ -209,6 +209,30 @@ def initialize_disposable_history_v2(connection):
     return _transaction(connection, create, write=True)
 
 
+def _paired_input(packet, metric_packets):
+    """Shared pure identity validation, no database or filesystem access."""
+    incoming = decode_terminal_history(packet)
+    if (incoming is None or type(metric_packets) not in (tuple, list)
+            or len(metric_packets) > DEFAULT_MAX_RUNS):
+        return None
+    rows = {row["run_id"]: row for row in incoming["records"]}
+    paired = {}
+    try:
+        for metric in metric_packets:
+            data = decode_history_metrics(metric)
+            if data is None:
+                return None
+            rid = data["run_id"]
+            if rid not in rows or rid in paired:
+                return None
+            _matched_metrics(rows[rid], metric)
+            paired[rid] = metric
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return None
+
+    return rows, paired
+
+
 def append_disposable_history_v2(connection, packet, metric_packets=()):
     """One atomic bounded batch; exact immutable terminal/metric pairs.
 
@@ -216,24 +240,10 @@ def append_disposable_history_v2(connection, packet, metric_packets=()):
     unknown sections. No retroactive enrichment, overwrite, migration or
     retry after uncertain commit. Existing v1 is read-only via the v2 API.
     """
-    incoming = decode_terminal_history(packet)
-    if (incoming is None or type(metric_packets) not in (tuple, list)
-            or len(metric_packets) > DEFAULT_MAX_RUNS):
+    validated = _paired_input(packet, metric_packets)
+    if validated is None:
         return "invalid_request"
-    rows = {row["run_id"]: row for row in incoming["records"]}
-    paired = {}
-    try:
-        for metric in metric_packets:
-            data = decode_history_metrics(metric)
-            if data is None:
-                return "invalid_request"
-            rid = data["run_id"]
-            if rid not in rows or rid in paired:
-                return "invalid_request"
-            _matched_metrics(rows[rid], metric)
-            paired[rid] = metric
-    except (ValueError, TypeError, KeyError, OverflowError):
-        return "invalid_request"
+    rows, paired = validated
 
     def append():
         if _version(connection) != 2:

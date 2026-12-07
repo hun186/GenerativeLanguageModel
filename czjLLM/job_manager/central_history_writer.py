@@ -9,8 +9,11 @@ from pathlib import Path
 import sys
 import threading
 
-from .central_history_path import append_offline_history
-from .central_terminal_history import decode_terminal_history
+from .central_history_path import append_offline_history, append_offline_history_v2
+from .central_terminal_history import decode_terminal_history, MAX_HISTORY_BATCH_BYTES
+from .central_terminal_history_store import _paired_input
+from .central_run_registry import DEFAULT_MAX_RUNS
+from .central_history_metrics import MAX_METRIC_RECORD_BYTES
 
 MAX_PENDING_BATCHES = 8
 MAX_SUBMITTED_BATCHES = 4096
@@ -26,7 +29,7 @@ class DisposableHistoryWriter:
     explicit reconciliation. Aggregate counts describe batches, not runs.
     """
 
-    def __init__(self, directory, *, capacity=MAX_PENDING_BATCHES):
+    def __init__(self, directory, *, capacity=MAX_PENDING_BATCHES, version=1):
         if sys.platform != "linux":
             raise ValueError("history writer requires Linux")
         if not isinstance(directory, (str, Path)):
@@ -36,6 +39,10 @@ class DisposableHistoryWriter:
             raise ValueError("invalid history directory")
         if type(capacity) is not int or not 1 <= capacity <= MAX_PENDING_BATCHES:
             raise ValueError("invalid history queue capacity")
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError("invalid history writer version")
+        self._version = version
+        self._results = _RESULTS | ({"unsupported_version"} if version == 2 else set())
         self._directory = path
         self._capacity = capacity
         self._condition = threading.Condition()
@@ -44,16 +51,34 @@ class DisposableHistoryWriter:
         self._closing = False
         self._halted = False
         self._submitted = 0
-        self._counts = dict.fromkeys(sorted(_RESULTS | {"uncertain", "discarded"}), 0)
+        self._counts = dict.fromkeys(sorted(self._results | {"uncertain", "discarded"}), 0)
         self._thread = threading.Thread(target=self._run, daemon=True,
                                         name="central-disposable-history")
         self._thread.start()
 
-    def submit(self, packet):
-        """Bounded validation and nonblocking admission, never disk I/O."""
+    def submit(self, packet, *, metric_packets=()):
+        """Bounded validation and nonblocking admission, never disk I/O.
+
+        V2 preserves the existing combined per-batch byte budget (128 KiB).
+        Oversized pairs are refused, never silently stripped or split.
+        """
         data = decode_terminal_history(packet)
         if data is None or not data["records"]:
             return "invalid_request"
+        if type(metric_packets) not in (tuple, list) or len(metric_packets) > DEFAULT_MAX_RUNS:
+            return "invalid_request"
+        metrics = tuple(metric_packets[:DEFAULT_MAX_RUNS + 1])
+        if self._version == 1:
+            if metrics:
+                return "invalid_request"
+        else:
+            if any(type(m) is not bytes or not 0 < len(m) <= MAX_METRIC_RECORD_BYTES
+                   for m in metrics):
+                return "invalid_request"
+            if len(packet) + sum(map(len, metrics)) > MAX_HISTORY_BATCH_BYTES:
+                return "batch_too_large"
+            if _paired_input(packet, metrics) is None:
+                return "invalid_request"
         if not self._condition.acquire(blocking=False):
             return "busy"
         try:
@@ -63,7 +88,7 @@ class DisposableHistoryWriter:
                 return "submission_limit"
             if len(self._queue) + int(self._in_flight) >= self._capacity:
                 return "queue_full"
-            self._queue.append(packet)
+            self._queue.append((packet, metrics))
             self._submitted += 1
             self._condition.notify()
             return "queued"
@@ -77,11 +102,12 @@ class DisposableHistoryWriter:
                     self._condition.wait()
                 if not self._queue:
                     return
-                packet = self._queue.popleft()
+                packet, metrics = self._queue.popleft()
                 self._in_flight = True
             try:
-                result = append_offline_history(self._directory, packet)
-                if type(result) is not str or result not in _RESULTS:
+                result = (append_offline_history_v2(self._directory, packet, metrics)
+                          if self._version == 2 else append_offline_history(self._directory, packet))
+                if type(result) is not str or result not in self._results:
                     result = "uncertain"
             except Exception:
                 # No raw path, exception or data retention.
