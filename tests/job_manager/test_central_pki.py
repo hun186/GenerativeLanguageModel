@@ -2598,7 +2598,14 @@ def test_standalone_lan_https_auto_identity_and_bearer(tmp_path):
                 return response.status,response.read()
             finally:
                 conn.close()
-        assert get("/")[0] == 200
+        status, page = get("/")
+        assert status == 200 and b'id="lan-access"' in page
+        assert b'type="password"' in page and server.access.encode() not in page
+        status, script = get("/dashboard.js")
+        assert status == 200 and b"requestAccess" in script
+        assert server.access.encode() not in script
+        assert b"localStorage" not in script and b"sessionStorage" not in script
+        assert b"history.replaceState" in script and b"event.preventDefault()" in script
         assert get("/api/runs")[0] == 401
         assert get("/api/runs",{"Authorization":"Bearer invalid"})[0] == 401
         auth = {"Authorization":"Bearer "+server.access}
@@ -2744,3 +2751,17 @@ def test_lan_automatic_renewal_preserves_ca_and_bearer(tmp_path, monkeypatch):
             assert server.available_operator_url is None
         finally:
             server.close_managed()
+
+
+def test_lan_access_assets_are_separate_and_preserve_bearer():
+    from czjLLM.job_manager.central_dashboard_assets import HTML, JS, LAN_HTML, LAN_JS
+    assert 'id="lan-access"' not in HTML and "requestAccess" not in JS
+    assert 'id="lan-access"' in LAN_HTML and 'type="password"' in LAN_HTML
+    assert 'history.replaceState(null,"",location.pathname)' in LAN_JS
+    assert 'if(res.status===401){requestAccess(' in LAN_JS
+    assert 'event.preventDefault()' in LAN_JS
+    assert 'key=value;lanForm.hidden=true' in LAN_JS
+    assert 'key="";selected="";clear(message)' in LAN_JS
+    assert 'if(lanForm.hidden)return;' in LAN_JS
+    assert LAN_JS.count('Authorization:"Bearer "+key') == JS.count('Authorization:"Bearer "+key')
+    assert "localStorage" not in LAN_JS and "sessionStorage" not in LAN_JS
