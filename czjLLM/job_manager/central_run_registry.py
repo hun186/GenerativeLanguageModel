@@ -95,6 +95,47 @@ class RunRegistry:
         return now
 
     def publish(self, run_id, generation, observation, *, register=False):
+        return self._publish(run_id, generation, observation, register=register)
+
+    def publish_with_history(self, run_id, generation, observation, *, register=False):
+        """Explicit opt-in: return (publish status, bounded metric packet or None).
+
+        Only an accepted explicit terminal observation can carry a packet.
+        References to the accepted samples and clock are captured under the
+        registry lock; projection runs outside it. No IO, callback, queue or
+        durable ACK. Normal publish and public live snapshots are unchanged.
+        The caller must arrange any subsequent persistence; None is not zero.
+        """
+        from .central_history_metrics import project_history_metrics
+        from .central_diagnostics import encode_update as encode_diagnostic
+
+        captured = []
+        status = self._publish(run_id, generation, observation, register=register,
+                               capture=captured)
+        if not captured:
+            return status, None
+        now, q, diag = captured[0]
+        q_sample = d_sample = None
+        if q is not None:
+            try:
+                seq, packet, received = q
+                reply = quality.decode_reply(packet, run_id)
+                if reply is not None and reply["sequence"] == seq:
+                    q_sample = (quality.encode_update(run_id, generation, seq,
+                                quality.methods_projection(reply["quality"])), received)
+            except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                pass
+        if diag is not None:
+            try:
+                observed, received = diag
+                d_sample = (encode_diagnostic(run_id, generation, observed), received)
+            except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                pass
+        return status, project_history_metrics(run_id, generation, observation, now,
+                                               quality_sample=q_sample,
+                                               diagnostic_sample=d_sample)
+
+    def _publish(self, run_id, generation, observation, *, register=False, capture=None):
         """Accept new run only via explicit registration; no replay refresh.
 
         A reconnect may register a full current snapshot with nonzero sequence
@@ -127,6 +168,11 @@ class RunRegistry:
                     return "counter_regression"
                 registered_at = previous.registered_at
             self._entries[run_id] = _Entry(generation, observation, registered_at, now)
+            if capture is not None and observation.state in _TERMINAL:
+                # Same identity and accepted transition, immutable stored samples.
+                # Registration of an already-terminal run has no prior samples.
+                capture.append((now, self._quality.get(run_id) if previous else None,
+                                self._diagnostics.get(run_id) if previous else None))
             if any(e.observation.state == "running" for e in self._entries.values()):
                 self._idle_since = None
             elif self._idle_since is None:
