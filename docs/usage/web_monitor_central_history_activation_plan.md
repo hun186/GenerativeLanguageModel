@@ -1,0 +1,34 @@
+# CENTRAL-06 — 歷史統計正式啟用路線與隔離工程驗收
+
+## 已驗收範圍
+
+截至 2026-12-08，#474–484、#491–498 的相關隔離功能已依適用閘門合併。#498 合併 74935fac247f3b472dfd28d0534792381b567739，受驗 HEAD f8a5b0a9a03928579f82a3af723f41c782c43cc0；兩者 tree 5cc4fb3b1fe17cd36df641f4d75b430166535b55 相同。CI 48004772099 四項適用工作成功、十項隔離安全測試成功、正式 Code Review clean、Secret Scan 通過、兩個已結清 threads。job 147268245365 的瀏覽器步驟確實產出 real_loopback_browser_service_ipc_sqlite_pass。參考 https://github.com/hun186/GenerativeLanguageModel/pull/498#issuecomment-7509404376 。
+
+已具備真實 IPC、SQLite v2、同一有界背景讀寫工作者、授權 HTTP、手動查詢 GUI 以及 Chrome loopback 驗收。尚未提供正式啟用開關；DisposableHistorySession 私有入口不屬正式操作介面。258 筆為隔離測試結果，不是真實 LLM 或 SQL/ES sink 證明。
+
+## 啟用前的安全差距
+
+- Runtime singleton 只約束同一 runtime 目錄。不同 runtime 或不同服務世代仍可能指向同一持久化歷史目錄。現有 directory flock 為逐次 I/O 協作鎖，不是全生命週期所有權。需獨立持有持久化目錄的單一 owner lease，且與現有逐次 I/O 鎖相容，直到所有寫入停止。不得用長期持有同一 flock 而使既有 I/O 自鎖。
+- 現有路徑只允許既有私有空目錄或單一安全資料庫，拒絕 sidecar。正式 provision 需要獨立、明確、原子化建立流程，驗證 UID、權限、檔案身分及目錄隔離；禁止自動修復或覆蓋 v1、損毀、未知或含 sidecar 的 store。不可用時監控及運算維持原狀。
+- 現有 4096 records / 16 MiB 檔案檢查 / 4096 次提交是隔離測試界線，不是正式保留政策。須證明寫前容量、交易中的頁面上限、rollback journal 與磁碟預算；容量用盡明確顯示拒絕，不得把舊資料刪除當成隱含授權。容量、保留期限、備份及刪除政策需獨立決策及驗收。現有 schema 無可靠時間索引，不承諾按日期清理或時間趨勢。
+- 正常關閉的五秒 drain 逾時不證明工作已停止；故障後可能有晚到寫入或不確定 commit。正式 owner 生命週期須保證停止承接、拒絕新查詢、隔離未完成工作，不在未確認停止前讓新 owner 接手；不確定交易只可依讀回核對，禁止自動 replay。
+- 目前統計是已接受終止通知及最後有效的數字觀測，非全歷史完整性或 sink 成功證明。顯示 admitted / persisted / refused / uncertain / missing / capacity 狀態，未知不等於零。不能從 accepted IPC 或 queue ACK 推導保存成功。
+
+## 建議分段（尚未實作；各段獨立閘門）
+
+| 階段 | 交付 | 驗收邊界 |
+| --- | --- | --- |
+| H1 | 持久化 owner lease、目錄身分及 shutdown fence | 兩個獨立 runtime/程序競用，正常退出、崩潰、逾時；不互鎖、不提前釋放，不讀寫正式 store |
+| H2 | 明確選用的安全 provision 及離線核對 | 臨時目錄原子建立、權限、重複啟用、v1/損毀/sidecar/錯誤拒絕；不覆蓋或遷移 |
+| H3 | 有界容量與故障觀測 | 交易內限制、磁碟滿、鎖競爭、拒絕/不確定/讀回、服務仍正常；無刪除 |
+| H4 | 正式設定及服務接入候選 | default OFF、無新設定保持原行為、明確啟用且安全 store 才可寫入；設定摘要防止既有 daemon 靜默換 store；不修改現行部署 |
+| H5 | 操作說明及隔離完整 E2E | 既有 Linux/Windows Hosted、真實 browser、LAN TLS/授權、安全/資源回歸；與既有監控 off/on 對照 |
+| H6 | Operator 實機驗收與保留政策 | 使用者核准、Linux/Docker 拓樸、Windows 信任 CA 及真實瀏覽器、多任務/資源、備份/容量/清理政策；再決定是否啟用正式資料 |
+
+H1–H5 是工程候選可自主開發的順序，不構成 H6 授權。每段維持既有 exact-head Hosted CI、十項隔離安全 receipt、changed-line scan、正式 Codex Code Review、resolved threads、accepted parents 及適用 owner gate。不得以文件或預期測試值宣稱實測通過。
+
+## 易用性方向
+
+目標為同一台 Linux 工作站上的中央 Web 提供可選的歷史統計，不要求 Windows 客戶端安裝資料庫工具，也不要求人工搬移資料庫。可研究在首次明確選用時由系統安全 provision 私有 store；這不是現在可用的設定，尚未指定 ENV 變數或正式目錄。原有 LAN HTTPS 與 CA 信任操作不變，歷史功能不另外建立瀏覽器憑證。正常既有任務不得因歷史功能故障而中斷。
+
+現階段維持 default OFF，不啟用正式歷史寫入、不遷移、不刪除、不部署、不重啟現行 GLM。

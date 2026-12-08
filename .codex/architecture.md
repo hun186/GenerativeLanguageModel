@@ -148,3 +148,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05E3B combined x509 metadata; trust/policy/records unchanged.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot architecture.md-20261203-recovery-index.md (49a21594589fc54235a91f00601db70b8ac2e8e3).
 - 05E4G verified private stage, state pin, file/dir fsync, atomic Linux no-replace publication into absent destination; no activation.
+
+- CENTRAL-06 isolated history chain accepted through #498: terminal capture -> bounded serialized writer/query worker -> private SQLite v2 -> authorized page API -> optional GUI. Activation requires persistent-store ownership across service generations, not just runtime singleton. See history activation plan; normal startup unchanged.
