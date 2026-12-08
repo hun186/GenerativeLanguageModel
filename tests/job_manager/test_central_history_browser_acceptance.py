@@ -111,13 +111,15 @@ class _Driver:
 def _verify_driver_listeners(process, port):
     # Inspect the owned child, not all host connections. A successful /status
     # alone cannot prove that wildcard or non-loopback listeners are absent.
-    listeners = [c.laddr for c in psutil.Process(process.pid).net_connections(kind="tcp")
+    # requirements-e2e.txt pins psutil 5.9.5; Process.connections is its API.
+    listeners = [c.laddr for c in psutil.Process(process.pid).connections(kind="tcp")
                  if c.status == psutil.CONN_LISTEN]
     if not listeners or any(a.port != port or not ipaddress.ip_address(a.ip).is_loopback
                             for a in listeners):
         pytest.fail("WebDriver listener not exclusively loopback on selected port", pytrace=False)
     if not any(a.ip == "127.0.0.1" for a in listeners):
         pytest.fail("expected IPv4 loopback WebDriver listener absent", pytrace=False)
+    print("CENTRAL_HISTORY_WEBDRIVER_LISTENERS=loopback_only")
 
 
 def _check_dashboard_transport(link):
