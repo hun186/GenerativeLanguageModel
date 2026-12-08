@@ -117,8 +117,12 @@ class _Driver:
         # Use fixed stage names, never the session URL or command arguments.
         stage = ("create_session" if path == "/session" else
                  "readiness" if path == "/status" else "session_command")
+        # Chrome startup may be slower on a loaded Hosted runner. Only
+        # session creation gets the larger budget; readiness stays short.
+        timeout = 75 if stage == "create_session" else 3 if stage == "readiness" else 25
+        started = time.monotonic()
         try:
-            with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=25)) as conn:
+            with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)) as conn:
                 data = None if body is None else json.dumps(body).encode("utf-8")
                 conn.request(method, path, body=data, headers={
                     "Content-Type":"application/json; charset=utf-8",
@@ -131,7 +135,9 @@ class _Driver:
                     "remote_disconnected" if isinstance(exc, http.client.RemoteDisconnected) else
                     "connection_refused" if isinstance(exc, ConnectionRefusedError) else
                     "transport")
-            raise RuntimeError("WebDriver "+stage+" "+kind) from None
+            raise RuntimeError("WebDriver "+stage+" "+kind
+                               +" (elapsed="+str(round(time.monotonic()-started, 2))
+                               +"s, budget="+str(timeout)+"s)") from None
         return _decode_driver_reply(status, raw, stage)
 
     def ready(self):
@@ -269,7 +275,7 @@ def test_central_history_real_browser_service_to_sqlite(tmp_path):
         "from czjLLM.job_manager.central_history_fixture import DisposableHistorySession\n"
         "from czjLLM.job_manager.central_service import run_service\n"
         "session=DisposableHistorySession(sys.argv[2],enable_queries=True)\n"
-        "status=run_service(sys.argv[1],idle_timeout=6,heartbeat_timeout=120,"
+        "status=run_service(sys.argv[1],idle_timeout=6,heartbeat_timeout=240,"
         "dashboard_port=0,_history_fixture=session)\n"
         "print(json.dumps({'service_status':status,'history':session.receipt()}))\n"
     )
@@ -345,3 +351,26 @@ def test_central_history_real_browser_service_to_sqlite(tmp_path):
     assert [r["run_id"] for r in decode_terminal_history(second["terminal_packet"])["records"]]==[rid(257),rid(300)]
     assert aggregate_history_metrics(second["terminal_packet"],second["metric_packets"])["audit_counts"] is None
     print("CENTRAL_HISTORY_BROWSER_FIXTURE=real_loopback_browser_service_ipc_sqlite_pass")
+
+
+def test_history_webdriver_stage_specific_timeout(monkeypatch):
+    budgets=[]
+    class TimeoutConnection:
+        def __init__(self, host, port, *, timeout):
+            assert host=="127.0.0.1"
+            budgets.append(timeout)
+        def request(self, *args, **kwargs):
+            raise TimeoutError("private detail")
+        def close(self):
+            pass
+    monkeypatch.setattr(http.client,"HTTPConnection",TimeoutConnection)
+    driver=_Driver(12345)
+    for method,path,stage,budget in (("GET","/status","readiness",3),
+                                      ("POST","/session","create_session",75),
+                                      ("GET","/session/fixture/url","session_command",25)):
+        with pytest.raises(RuntimeError) as exc:
+            driver.command(method,path)
+        assert stage+" timeout" in str(exc.value)
+        assert "budget="+str(budget)+"s" in str(exc.value)
+        assert "private detail" not in str(exc.value)
+    assert budgets==[3,75,25]

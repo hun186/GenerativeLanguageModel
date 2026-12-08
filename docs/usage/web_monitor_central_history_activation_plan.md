@@ -48,3 +48,8 @@ H2 `provision_disposable_history_v2` 明確指定既有私有空目錄，持有�
 ## H3 第一切片（候選）
 
 V2 append 在取得既有逐次目錄鎖並驗證路徑/SQLite header 後、開啟 rw SQLite 之前，透過 fstatvfs(dir_fd) 取當前檔案系統可用 blocks。初始保守門檻 64 MiB（main 上限 16 MiB，另外預留 journal/其他使用空間）；低於門檻且身分未變回傳 storage_budget_exceeded，確定本次未進入 SQLite 交易，writer 增加獨立批次拒絕計數、不停止後續不同事件、不重試、不刪除。未知空間/交易錯誤仍保守處理 uncertain，停止 writer 並依讀回核對。V1 與查詢不新增此空間門檻。這不是磁碟 reservation、journal 硬性上限、quota 或正式 retention；其他程序及實際磁碟滿仍可能使交易失敗。隔離測試使用模擬 available-blocks 的 fstatvfs（非真實磁碟填滿）、真實 IPC adapter/live Registry ACK 與 SQLite 讀回，另以真實 SQLite max_page_count 強制 V2 SQLITE_FULL 並確認 rollback、uncertain stop。正式健康 API/GUI、全磁碟預算與實機保留政策尚未完成。
+
+
+## H2 accepted / H3 browser startup correction
+
+H2 #501 merged 28db452bb6b8e05197569e05d03fc4aeefbe9e11; exact-head CI 48018710778, 4 applicable jobs, ten fixtures, scan and Review clean. H3 initial CI 48021785388 failed in real browser WebDriver create_session after 25 seconds, after loopback listener verification; previous Central multi-run step succeeded. Cause of slow or stalled Chrome startup not established. Separate bounded 75-second session creation, 3-second readiness and unchanged 25-second ordinary commands; fixture heartbeat window 240 seconds only, no production timeout changes. Fixed stage/elapsed/budget diagnostic and fake-transport regression; no skip, retry of uncertain session, insecure browser flags or substitution for actual browser. Fresh full gates required.
