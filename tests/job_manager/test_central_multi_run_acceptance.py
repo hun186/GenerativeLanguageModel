@@ -1510,12 +1510,15 @@ def test_central_history_http_read_only_authorized_nonblocking(tmp_path, monkeyp
             disabled.start_managed()
             try:
                 assert request(disabled,"/api/history")[0]==404
+                assert b'id="history-panel"' not in request(disabled,"/")[1]
             finally:
                 disabled.close_managed()
         with DashboardServer(str(tmp_path/"unused"),0,snapshot_provider=reg.snapshot,
                              _history_writer=w) as server:
             server.start_managed()
             try:
+                assert b'id="history-panel"' in request(server,"/")[1]
+                assert b'function queryHistory' in request(server,"/dashboard.js")[1]
                 assert request(server,"/api/history",auth=False)[0]==401
                 assert request(server,"/api/history",extra={"Authorization":"Bearer wrong"})[0]==401
                 assert request(server,"/api/history",extra={"Host":"wrong.example"})[0]==403
@@ -1546,3 +1549,22 @@ def test_central_history_http_read_only_authorized_nonblocking(tmp_path, monkeyp
         assert w.close(timeout=5)
     assert db.read_bytes()==before
     assert list(root.iterdir())==[db]
+
+
+def test_central_history_panel_assets_preserve_default_and_lan_access():
+    from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS, LAN_HTML, LAN_CSS, LAN_JS
+    from czjLLM.job_manager.central_history_dashboard_assets import history_assets
+    for html,css,js in ((HTML,CSS,JS),(LAN_HTML,LAN_CSS,LAN_JS)):
+        assert 'id="history-panel"' not in html and 'queryHistory' not in js
+        h,c,j=history_assets(html,css,js)
+        assert 'id="history-panel"' in h and 'id="history-next"' in h
+        assert 'function clear(message){\n resetHistoryPanel();' in j
+        assert 'function render(data){\n revealHistoryPanel();' in j
+        assert 'credentials:"omit"' in j and 'Authorization:"Bearer "+key' in j
+        assert 'attempt<6' in j and '10000' in j and 'controller.abort()' in j
+        assert 'innerHTML' not in j and 'localStorage' not in j and 'sessionStorage' not in j
+        assert 'queryHistory(null)' in j and 'historyContinuation' in j
+        assert 'res.status===401||res.status===403' in j
+        assert 'JSON 初始不合法率' in j and '非時間順序' in h
+        if html==LAN_HTML:
+            assert 'id="lan-access"' in h and 'function requestAccess' in j

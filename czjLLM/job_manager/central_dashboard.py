@@ -313,6 +313,9 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(403, "forbidden")
         html, css, js = ((LAN_HTML, LAN_CSS, LAN_JS)
                          if self.server._lan_tls is not None else (HTML, CSS, JS))
+        if self.server._history_writer is not None:
+            from czjLLM.job_manager.central_history_dashboard_assets import history_assets
+            html, css, js = history_assets(html, css, js)
         assets = {"/": (html, "text/html; charset=utf-8"),
                   "/dashboard.css": (css, "text/css; charset=utf-8"),
                   "/dashboard.js": (js, "text/javascript; charset=utf-8")}
