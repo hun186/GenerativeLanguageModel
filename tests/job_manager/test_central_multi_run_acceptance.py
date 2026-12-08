@@ -1510,12 +1510,15 @@ def test_central_history_http_read_only_authorized_nonblocking(tmp_path, monkeyp
             disabled.start_managed()
             try:
                 assert request(disabled,"/api/history")[0]==404
+                assert b'id="history-panel"' not in request(disabled,"/")[1]
             finally:
                 disabled.close_managed()
         with DashboardServer(str(tmp_path/"unused"),0,snapshot_provider=reg.snapshot,
                              _history_writer=w) as server:
             server.start_managed()
             try:
+                assert b'id="history-panel"' in request(server,"/")[1]
+                assert b'function queryHistory' in request(server,"/dashboard.js")[1]
                 assert request(server,"/api/history",auth=False)[0]==401
                 assert request(server,"/api/history",extra={"Authorization":"Bearer wrong"})[0]==401
                 assert request(server,"/api/history",extra={"Host":"wrong.example"})[0]==403
@@ -1546,3 +1549,97 @@ def test_central_history_http_read_only_authorized_nonblocking(tmp_path, monkeyp
         assert w.close(timeout=5)
     assert db.read_bytes()==before
     assert list(root.iterdir())==[db]
+
+
+def test_central_history_panel_assets_preserve_default_and_lan_access():
+    from czjLLM.job_manager.central_dashboard_assets import HTML, CSS, JS, LAN_HTML, LAN_CSS, LAN_JS
+    from czjLLM.job_manager.central_history_dashboard_assets import history_assets
+    for html,css,js in ((HTML,CSS,JS),(LAN_HTML,LAN_CSS,LAN_JS)):
+        assert 'id="history-panel"' not in html and 'queryHistory' not in js
+        h,c,j=history_assets(html,css,js)
+        assert 'id="history-panel"' in h and 'id="history-next"' in h
+        assert 'function clear(message){\n resetHistoryPanel();' in j
+        assert 'function render(data){\n revealHistoryPanel();' in j
+        assert 'credentials:"omit"' in j and 'Authorization:"Bearer "+key' in j
+        assert 'attempt<6' in j and '10000' in j and 'controller.abort()' in j
+        assert 'innerHTML' not in j and 'localStorage' not in j and 'sessionStorage' not in j
+        assert 'queryHistory(null)' in j and 'historyContinuation' in j
+        assert 'res.status===401||res.status===403' in j
+        assert 'JSON 初始不合法率' in j and '非時間順序' in h
+        if html==LAN_HTML:
+            assert 'id="lan-access"' in h and 'function requestAccess' in j
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux Hosted Node history behavior regression")
+def test_central_history_panel_failed_cursor_remains_retryable():
+    """Execute shipped history JS with controlled DOM/fetch; not browser UAT."""
+    import shutil
+    from czjLLM.job_manager.central_history_dashboard_assets import _SCRIPT
+    node_binary=shutil.which("node")
+    if node_binary is None:
+        if os.environ.get("CI")=="true":
+            pytest.fail("Hosted Node required for history panel behavior regression",pytrace=False)
+        pytest.skip("Node unavailable outside Hosted CI")
+    harness=r"""
+const assert=require("node:assert/strict"),vm=require("node:vm"),fs=require("node:fs");
+const elements=new Map();
+function element(){return {hidden:false,disabled:false,textContent:"",children:[],
+ replaceChildren(...v){this.children=v;},append(...v){this.children.push(...v);},
+ addEventListener(k,v){this[k]=v;}};}
+const document={getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}};
+const key="x".repeat(43),requests=[],replies=[];
+const cursor="a".repeat(32),next="b".repeat(32);
+let timer=0;
+const sandbox={document,key,AbortController,labels:{completed:"completed"},
+ node:()=>element(),setTimeout:(fn,ms)=>{if(ms===1000)queueMicrotask(fn);return ++timer;},clearTimeout:()=>{},
+ fetch:async(path)=>{requests.push(path);if(!replies.length)throw Error("unexpected fetch");
+ const r=replies.shift();if(r==="network")throw Error("network");
+ return {status:r.status,json:async()=>r.data};}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(0,"utf8"),sandbox);
+const el=id=>document.getElementById(id);
+const run=source=>vm.runInContext(source,sandbox);
+function page(after,id){return {schema:1,scope:"selected_terminal_page",store_version:2,after,next_after:null,
+ records:[{run_id:id,state:"completed",sink_readback_verified:false,total:1,completed:1}],
+ aggregate:{selected_runs:1,terminal_states:{completed:1},quality_counts:null,audit_counts:null,cache_counts:null}};}
+(async()=>{
+ run("resetHistoryPanel();revealHistoryPanel()");
+ assert.equal(el("history-reload").disabled,true);
+ // Successful later page, then reload fails: same cursor remains retryable.
+ replies.push({status:200,data:page(cursor,next)});
+ await run("queryHistory("+JSON.stringify(cursor)+")");
+ assert.equal(el("history-reload").disabled,false);
+ replies.push("network");
+ await el("history-reload").click();
+ assert.equal(el("history-reload").disabled,false);
+ assert.equal(el("history-next").disabled,true);
+ assert.equal(el("history-data").children.length,0);
+ assert.match(el("history-status").textContent,/失敗/);
+ replies.push(...Array.from({length:6},()=>({status:503})));
+ await el("history-reload").click();
+ assert.equal(el("history-reload").disabled,false);
+ assert.match(el("history-status").textContent,/手動重試/);
+ assert.ok(requests.every(p=>p==="/api/history/"+cursor));
+ replies.push({status:200,data:page(cursor,next)});
+ await el("history-reload").click();
+ assert.match(el("history-status").textContent,/1 筆/);
+ // First-page failure uses null as a valid retry cursor.
+ replies.push("network");
+ await el("history-first").click();
+ assert.equal(el("history-reload").disabled,false);
+ assert.equal(requests.at(-1),"/api/history");
+ replies.push({status:401});
+ await el("history-reload").click();
+ assert.equal(requests.at(-1),"/api/history");
+ assert.equal(el("history-panel").hidden,true);
+ assert.equal(el("history-reload").disabled,true);
+ assert.equal(el("history-data").children.length,0);
+ run("revealHistoryPanel()");
+ assert.equal(el("history-reload").disabled,true);
+ console.log("CENTRAL_HISTORY_PANEL_RETRY=pass");
+})().catch(e=>{console.error(e.message);process.exitCode=1;});
+"""
+    result=subprocess.run([node_binary,"-e",harness],input=_SCRIPT,text=True,
+                          capture_output=True,timeout=10)
+    assert result.returncode==0,result.stderr
+    assert "CENTRAL_HISTORY_PANEL_RETRY=pass" in result.stdout
