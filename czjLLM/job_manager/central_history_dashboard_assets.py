@@ -9,16 +9,16 @@ _STYLE = """#history-panel{border-top:1px solid GrayText;margin-top:24px;padding
 _SCRIPT = r'''
 const historyPanel=document.getElementById("history-panel"),historyStatus=document.getElementById("history-status"),historyData=document.getElementById("history-data");
 const historyFirst=document.getElementById("history-first"),historyReload=document.getElementById("history-reload"),historyNext=document.getElementById("history-next");
-let historyEpoch=0,historyController=null,historyCursor=null,historyContinuation=null,historyLoaded=false;
+let historyEpoch=0,historyController=null,historyCursor=null,historyContinuation=null,historyRequested=false;
 function historyControls(busy){
  historyFirst.disabled=busy;
- historyReload.disabled=busy||!historyLoaded;
+ historyReload.disabled=busy||!historyRequested;
  historyNext.disabled=busy||historyContinuation===null;
 }
 function resetHistoryPanel(){
  historyEpoch++;
  if(historyController)historyController.abort();
- historyController=null;historyCursor=null;historyContinuation=null;historyLoaded=false;
+ historyController=null;historyCursor=null;historyContinuation=null;historyRequested=false;
  historyData.replaceChildren();historyStatus.textContent="尚未查詢";historyControls(false);historyPanel.hidden=true;
 }
 function revealHistoryPanel(){historyPanel.hidden=false;}
@@ -62,7 +62,7 @@ function renderHistoryPage(data,cursor){
  }
  table.append(body);const wrap=node("div",undefined,"metric-table");wrap.append(table);
  historyData.replaceChildren(fields,node("p","比例使用已觀測的分子與分母；未合併各 Run 的分位數。","note"),wrap);
- historyCursor=cursor;historyContinuation=data.next_after;historyLoaded=true;
+ historyContinuation=data.next_after;
  historyStatus.textContent=data.records.length?"本頁查詢完成（"+data.records.length+" 筆）":"本頁已驗證，沒有紀錄。";
 }
 async function queryHistory(cursor){
@@ -71,12 +71,14 @@ async function queryHistory(cursor){
  if(historyController)historyController.abort();
  const controller=new AbortController();historyController=controller;
  const current=()=>historyEpoch===epoch&&!historyPanel.hidden;
- historyData.replaceChildren();historyContinuation=null;historyLoaded=false;historyControls(true);
+ historyCursor=cursor;historyRequested=true;
+ historyData.replaceChildren();historyContinuation=null;historyControls(true);
  historyStatus.textContent="查詢中…";
  const timeout=setTimeout(()=>controller.abort(),10000);
  try{
   for(let attempt=0;attempt<6;attempt++){
-   if(!current()||controller.signal.aborted)return;
+   if(!current())return;
+   if(controller.signal.aborted)throw Error("query aborted");
    const path=cursor===null?"/api/history":"/api/history/"+cursor;
    const res=await fetch(path,{headers:{Authorization:"Bearer "+key},cache:"no-store",credentials:"omit",signal:controller.signal});
    if(!current())return;
