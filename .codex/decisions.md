@@ -157,3 +157,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot decisions.md-20261203-recovery-index.md (970ebb89de7129ef96d100b8a9df5adc9bd26ae4).
 - New-store recovery only; no replace fallback; no activation; require independent latest state pin.
 - 2026-12-06 CENTRAL-05 owner scope correction: ordinary exact-head CI/scan/Codex Code Review, resolved findings, parents, existing owner and UAT gates; extra independent review optional unless explicitly required. No obsolete V1 management tools; preserve history, no rollout. AGENTS.md; #468 comment 7441083556.
+
+- CENTRAL-06 activation plan: retain default OFF; no silent migration, automatic deletion or retry after uncertain commit. Prove single persistent-store owner and bounded failure first; configuration/lifecycle, retention and physical approval separate. See docs/usage/web_monitor_central_history_activation_plan.md.

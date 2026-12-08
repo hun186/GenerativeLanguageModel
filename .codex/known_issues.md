@@ -162,3 +162,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot known_issues.md-20261203-recovery-index.md (d465fdcf6aa70d1ac176909b0377321440010c9f).
 - 05E4G renameat2 support required; post-publication fsync ambiguity; same-UID/clock trust and independent latest pin remain; no activation.
 - CENTRAL-05 #423–456 engineering accepted; disposable fixtures are not a sandbox or physical LAN/browser, encrypted backup, maintenance, resource or deployment approval. Actual operator UAT and unrelated mandatory privacy/security gates remain open.
+
+- CENTRAL-06 real Chrome loopback E2E passed #498; physical Windows LAN TLS, production lifetime ownership, crash recovery, capacity/retention and live sink evidence remain open. Fixture drain timeout is not durable success.
