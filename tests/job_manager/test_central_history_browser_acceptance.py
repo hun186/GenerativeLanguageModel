@@ -5,7 +5,9 @@ access links. The designated Hosted CI step must fail if ChromeDriver or
 Chrome is absent; ordinary test collection does not require them.
 """
 import http.client
+import ipaddress
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -19,6 +21,8 @@ import time
 from contextlib import closing, contextmanager
 
 import pytest
+import psutil
+from urllib.parse import urlsplit
 
 from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
 from czjLLM.job_manager.central_diagnostics import DiagnosticObservation
@@ -62,11 +66,30 @@ class _Driver:
                 conn.request(method, path, body=data, headers={"Content-Type":"application/json"})
                 reply = conn.getresponse()
                 raw = reply.read(512*1024+1)
-                if reply.status != 200 or len(raw) > 512*1024:
-                    raise ValueError("webdriver response failure")
-                return json.loads(raw)["value"]
+                if len(raw) > 512*1024:
+                    raise ValueError("webdriver response over budget")
+                value = json.loads(raw)["value"]
+                if reply.status != 200:
+                    # Fixed categories only: never emit raw driver messages,
+                    # URLs, bearer fragments, stack traces or session IDs.
+                    code = value.get("error") if isinstance(value, dict) else None
+                    known = {"unknown error", "timeout", "invalid session id",
+                             "session not created", "no such window", "no such element",
+                             "element not interactable", "element click intercepted",
+                             "invalid argument", "javascript error"}
+                    category = code if isinstance(code, str) and code in known else "other"
+                    msg = value.get("message", "") if isinstance(value, dict) else ""
+                    network = next((item for item in (
+                        "ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION_REFUSED",
+                        "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED",
+                        "ERR_TIMED_OUT", "ERR_ADDRESS_UNREACHABLE",
+                        "ERR_BLOCKED_BY_CLIENT", "ERR_SSL_PROTOCOL_ERROR",
+                        "ERR_CERT_AUTHORITY_INVALID", "ERR_PROXY_CONNECTION_FAILED",
+                    ) if isinstance(msg, str) and re.search(r"\b"+item+r"\b", msg)), "unspecified")
+                    raise RuntimeError("local WebDriver failure: "+category+" / "+network)
+                return value
         except (OSError, ValueError, KeyError, http.client.HTTPException):
-            raise RuntimeError("local WebDriver command failed") from None
+            raise RuntimeError("local WebDriver transport or response failure") from None
 
     def ready(self):
         try:
@@ -85,6 +108,41 @@ class _Driver:
         self.call("POST", "/element/"+element["element-6066-11e4-a52e-4f735466cecf"]+"/click", {})
 
 
+def _verify_driver_listeners(process, port):
+    # Inspect the owned child, not all host connections. A successful /status
+    # alone cannot prove that wildcard or non-loopback listeners are absent.
+    listeners = [c.laddr for c in psutil.Process(process.pid).net_connections(kind="tcp")
+                 if c.status == psutil.CONN_LISTEN]
+    if not listeners or any(a.port != port or not ipaddress.ip_address(a.ip).is_loopback
+                            for a in listeners):
+        pytest.fail("WebDriver listener not exclusively loopback on selected port", pytrace=False)
+    if not any(a.ip == "127.0.0.1" for a in listeners):
+        pytest.fail("expected IPv4 loopback WebDriver listener absent", pytrace=False)
+
+
+def _check_dashboard_transport(link):
+    parts = urlsplit(link)
+    if (parts.scheme != "http" or parts.hostname != "127.0.0.1" or not parts.port
+            or parts.path != "/" or parts.query or parts.username or parts.password
+            or not re.fullmatch(r"[A-Za-z0-9_-]{43}", parts.fragment)):
+        pytest.fail("unexpected disposable dashboard link shape", pytrace=False)
+    try:
+        with closing(http.client.HTTPConnection("127.0.0.1", parts.port, timeout=3)) as conn:
+            conn.request("GET", "/")
+            response = conn.getresponse()
+            body = response.read(128*1024+1)
+            if response.status != 200 or b'id="history-panel"' not in body:
+                raise ValueError("unexpected dashboard asset")
+        with closing(http.client.HTTPConnection("127.0.0.1", parts.port, timeout=3)) as conn:
+            conn.request("GET", "/api/runs", headers={"Authorization":"Bearer "+parts.fragment})
+            response = conn.getresponse()
+            if response.status != 200:
+                raise ValueError("unexpected authorized snapshot")
+            response.read(128*1024+1)
+    except (OSError, ValueError, http.client.HTTPException):
+        pytest.fail("disposable dashboard HTTP preflight failed", pytrace=False)
+
+
 @contextmanager
 def _browser(profile):
     driver_path = shutil.which("chromedriver")
@@ -98,23 +156,25 @@ def _browser(profile):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
-    process = subprocess.Popen([driver_path,"--port="+str(port),"--allowed-ips=127.0.0.1"],
+    process = subprocess.Popen([driver_path,"--port="+str(port)],
                                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                                start_new_session=True)
     driver = _Driver(port)
     try:
         _until(lambda:process.poll() is None and driver.ready())
+        _verify_driver_listeners(process, port)
         result = driver.command("POST","/session",{"capabilities":{"alwaysMatch":{
             "browserName":"chrome","acceptInsecureCerts":False,
             "goog:chromeOptions":{"binary":chrome,"args":[
                 "--headless=new","--window-size=1280,900","--user-data-dir="+str(profile),
                 "--no-first-run","--no-default-browser-check","--disable-background-networking",
                 "--disable-sync","--disable-default-apps","--no-proxy-server",
-                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost, EXCLUDE [::1]",
             ]},
         }}})
         driver.session = result["sessionId"]
         driver.call("POST","/timeouts",{"pageLoad":10000,"script":3000,"implicit":0})
+        _verify_driver_listeners(process, port)
         yield driver
     finally:
         if driver.session is not None:
@@ -182,7 +242,9 @@ def test_central_history_real_browser_service_to_sqlite(tmp_path):
             # The second terminal admission has no observed quality/audit.
             assert publish_service(runtime,rid(257),generation,terminal,register=True)=="accepted"
             link = _until(lambda:query_dashboard_link(runtime))
+            _check_dashboard_transport(link)
             with _browser(Path(parent)/"chrome-profile") as browser:
+                # Navigate to the actual fixture, never substitute injected DOM.
                 browser.call("POST","/url",{"url":link})
                 _until(lambda:browser.script(
                     'return !document.getElementById("history-panel").hidden'))
