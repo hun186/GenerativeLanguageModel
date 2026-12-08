@@ -19,9 +19,12 @@ def _overlaps(left, right):
 class DisposableHistorySession:
     """One-use fixture session; receipt is read only after service returns."""
 
-    def __init__(self, directory):
+    def __init__(self, directory, *, enable_queries=False):
         if not isinstance(directory, (str, Path)):
             raise ValueError("invalid fixture directory")
+        if type(enable_queries) is not bool:
+            raise ValueError("invalid fixture query option")
+        self._enable_queries = enable_queries
         self._directory = Path(directory)
         if (not self._directory.is_absolute() or ".." in self._directory.parts
                 or self._directory == self._directory.parent):
@@ -48,7 +51,8 @@ class DisposableHistorySession:
             view = read_offline_history_page_v2(self._directory)
             if view is None or view["store_version"] != 2:
                 return None
-            self._writer = DisposableHistoryWriter(self._directory, version=2)
+            self._writer = DisposableHistoryWriter(self._directory, version=2,
+                                                   enable_queries=self._enable_queries)
             self._admission = HistoryAdmission(registry, self._writer)
             self._status = "active"
             return self._admission
@@ -56,6 +60,10 @@ class DisposableHistorySession:
             if self._writer is not None:
                 self.finish()
             return None
+
+    def dashboard_writer(self):
+        """Internal fixture wiring; never a runtime configuration or credential."""
+        return self._writer if self._status == "active" and self._enable_queries else None
 
     def finish(self):
         """Bound the join; never equate a stopped thread with persistence."""

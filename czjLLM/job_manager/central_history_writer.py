@@ -113,6 +113,10 @@ class DisposableHistoryWriter:
         finally:
             self._condition.release()
 
+    @property
+    def queries_enabled(self):
+        return self._queries
+
     def request_history_page(self, *, after=None):
         """Nonblocking cache/poll admission; no database or serialization work.
 
