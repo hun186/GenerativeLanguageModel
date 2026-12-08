@@ -32,3 +32,7 @@ H1–H5 是工程候選可自主開發的順序，不構成 H6 授權。每段�
 目標為同一台 Linux 工作站上的中央 Web 提供可選的歷史統計，不要求 Windows 客戶端安裝資料庫工具，也不要求人工搬移資料庫。可研究在首次明確選用時由系統安全 provision 私有 store；這不是現在可用的設定，尚未指定 ENV 變數或正式目錄。原有 LAN HTTPS 與 CA 信任操作不變，歷史功能不另外建立瀏覽器憑證。正常既有任務不得因歷史功能故障而中斷。
 
 現階段維持 default OFF，不啟用正式歷史寫入、不遷移、不刪除、不部署、不重啟現行 GLM。
+
+## H1 第一切片（候選）
+
+既有安全資料庫檔案 inode 的 Linux flock 為生命週期 owner lease，與逐次目錄 flock 及本機 SQLite POSIX 鎖分離；不新增檔案、不 provision。隔離服務先取得所有權，再驗證 v2；拒絕其他協作 session，監控仍可啟動。成功建立 worker 後由 worker 保管所有權並在最後 I/O 後釋放，join 逾時不釋放。每次讀寫前後核對目錄及檔案身分，寫入不確定停止，無自動 replay。測試包含獨立子程序競爭、正常/強制程序退出、不同 runtime 的 session、刻意阻塞寫入與有界 close、解鎖後讀回。僅適用可信本機 Linux 檔案系統及協作使用者；舊離線存取或非協作 SQLite、不可信同 UID 置換、fork、NFS/SMB 不在保障範圍。正式跨 daemon UAT、空 store provision、容量、設定及正式啟用仍未完成。

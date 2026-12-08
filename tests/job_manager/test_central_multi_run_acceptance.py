@@ -1643,3 +1643,119 @@ function page(after,id){return {schema:1,scope:"selected_terminal_page",store_ve
                           capture_output=True,timeout=10)
     assert result.returncode==0,result.stderr
     assert "CENTRAL_HISTORY_PANEL_RETRY=pass" in result.stdout
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux lifetime history owner fixture")
+def test_central_history_owner_process_contention_and_crash_release(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager.central_history_owner import HistoryOwnerLease
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME, read_offline_history_page_v2
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history_v2
+    root=tmp_path/"owner store"
+    root.mkdir(mode=0o700)
+    db=root/HISTORY_FILENAME
+    with closing(sqlite3.connect(db)) as con:
+        assert initialize_disposable_history_v2(con)=="initialized"
+    db.chmod(0o600)
+    before=db.read_bytes()
+    source=(
+        "import sys\n"
+        "from czjLLM.job_manager.central_history_owner import HistoryOwnerLease\n"
+        "lease=HistoryOwnerLease.try_acquire(sys.argv[1])\n"
+        "print('owned' if lease else 'refused',flush=True)\n"
+        "if lease: sys.stdin.readline(); lease.close()\n"
+    )
+    def child():
+        return subprocess.Popen([sys.executable,"-c",source,str(root)],
+            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    first=child()
+    try:
+        # Avoid unbounded pipe read if the child fails before its receipt.
+        import select
+        assert select.select([first.stdout],[],[],5)[0]
+        assert first.stdout.readline().strip()=="owned"
+        assert HistoryOwnerLease.try_acquire(root) is None
+        with child() as contender:
+            out,err=contender.communicate(timeout=5)
+            assert contender.returncode==0 and out.strip()=="refused",err
+        # The lifetime inode flock must not self-lock the directory I/O flock
+        # or SQLite's POSIX locks. No live write is performed here.
+        assert read_offline_history_page_v2(root)["store_version"]==2
+        first.kill()
+        first.communicate(timeout=5)
+        lease=HistoryOwnerLease.try_acquire(root)
+        assert lease is not None and lease.matches(root)
+        lease.close()
+        second=child()
+        try:
+            assert select.select([second.stdout],[],[],5)[0]
+            assert second.stdout.readline().strip()=="owned"
+            out,err=second.communicate(input="stop\n",timeout=5)
+            assert second.returncode==0,err
+        finally:
+            if second.poll() is None:
+                second.kill();second.communicate(timeout=5)
+        lease=HistoryOwnerLease.try_acquire(root)
+        assert lease is not None
+        lease.close()
+    finally:
+        if first.poll() is None:
+            first.kill();first.communicate(timeout=5)
+    assert db.read_bytes()==before and list(root.iterdir())==[db]
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux history lifetime drain fixture")
+def test_central_history_owner_retained_until_stalled_worker_exits(tmp_path,monkeypatch):
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager.central_history_owner import HistoryOwnerLease
+    from czjLLM.job_manager.central_history_fixture import DisposableHistorySession
+    from czjLLM.job_manager import central_history_writer as worker
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME, read_offline_history_page_v2
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history_v2
+    from czjLLM.job_manager.central_terminal_history import project_terminal_observation, decode_terminal_history
+    root=tmp_path/"owned store"
+    root.mkdir(mode=0o700)
+    db=root/HISTORY_FILENAME
+    with closing(sqlite3.connect(db)) as con:
+        assert initialize_disposable_history_v2(con)=="initialized"
+    db.chmod(0o600)
+    entered,release=threading.Event(),threading.Event()
+    original=worker.append_offline_history_v2
+    def stalled(*args):
+        entered.set()
+        assert release.wait(5)
+        return original(*args)
+    monkeypatch.setattr(worker,"append_offline_history_v2",stalled)
+    session=DisposableHistorySession(root,enable_queries=True)
+    assert session.start(RunRegistry(),tmp_path/"runtime-a") is not None
+    w=session.dashboard_writer()
+    try:
+        rival=DisposableHistorySession(root,enable_queries=True)
+        assert rival.start(RunRegistry(),tmp_path/"runtime-b") is None
+        assert rival.receipt()=={"status":"unavailable","admission":None,"writer":None}
+        packet=project_terminal_observation("1"*32,RunObservation(1,1,1,1,"completed"))
+        _until(lambda:w.submit(packet)=="queued")
+        assert entered.wait(2)
+        assert w.close(timeout=0.01) is False
+        assert w.request_history_page()==("closed",None)
+        assert w.submit(packet)=="closed"
+        assert HistoryOwnerLease.try_acquire(root) is None
+        release.set()
+        assert w.close(timeout=5)
+        session.finish()
+        assert session.receipt()["status"]=="worker_stopped"
+        assert w.snapshot()["results"]["accepted"]==1
+        other=DisposableHistorySession(root)
+        try:
+            assert other.start(RunRegistry(),tmp_path/"runtime-c") is not None
+        finally:
+            other.finish()
+        assert other.receipt()["status"]=="worker_stopped"
+    finally:
+        release.set()
+        session.finish()
+    page=read_offline_history_page_v2(root)
+    assert [r["run_id"] for r in decode_terminal_history(page["terminal_packet"])["records"]]==["1"*32]
+    assert list(root.iterdir())==[db]
