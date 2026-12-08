@@ -1,0 +1,236 @@
+"""Opt-in real Chromium browser + owned Central service + disposable SQLite.
+
+No production paths, LLMs, SQL/ES services, browser profile reuse, or saved
+access links. The designated Hosted CI step must fail if ChromeDriver or
+Chrome is absent; ordinary test collection does not require them.
+"""
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import closing, contextmanager
+
+import pytest
+
+from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+from czjLLM.job_manager.central_diagnostics import DiagnosticObservation
+from czjLLM.job_manager.central_snapshot import encode_snapshot
+from czjLLM.job_manager.central_terminal_history import project_terminal_history, decode_terminal_history
+from czjLLM.job_manager.central_terminal_history_store import (
+    initialize_disposable_history_v2, append_disposable_history_v2,
+)
+from czjLLM.job_manager.central_history_path import HISTORY_FILENAME, read_offline_history_page_v2
+from czjLLM.job_manager.central_history_metrics import aggregate_history_metrics
+from czjLLM.job_manager.central_service import (
+    probe_service, publish_service, publish_diagnostic, query_dashboard_link,
+)
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux" or os.environ.get("CZJLLM_HISTORY_BROWSER_FIXTURE") != "1",
+    reason="explicit Linux disposable browser acceptance only",
+)
+
+
+def _until(fn, *, timeout=12):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = fn()
+        if result:
+            return result
+        time.sleep(.05)
+    pytest.fail("bounded browser/fixture condition not observed", pytrace=False)
+
+
+class _Driver:
+    """Minimal local W3C WebDriver client; never log raw replies or access URL."""
+    def __init__(self, port):
+        self.port = port
+        self.session = None
+
+    def command(self, method, path, body=None):
+        try:
+            with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=12)) as conn:
+                data = None if body is None else json.dumps(body).encode("utf-8")
+                conn.request(method, path, body=data, headers={"Content-Type":"application/json"})
+                reply = conn.getresponse()
+                raw = reply.read(512*1024+1)
+                if reply.status != 200 or len(raw) > 512*1024:
+                    raise ValueError("webdriver response failure")
+                return json.loads(raw)["value"]
+        except (OSError, ValueError, KeyError, http.client.HTTPException):
+            raise RuntimeError("local WebDriver command failed") from None
+
+    def ready(self):
+        try:
+            return self.command("GET", "/status").get("ready") is True
+        except RuntimeError:
+            return False
+
+    def call(self, method, path, body=None):
+        return self.command(method, "/session/"+self.session+path, body)
+
+    def script(self, source):
+        return self.call("POST", "/execute/sync", {"script":source,"args":[]})
+
+    def click(self, selector):
+        element = self.call("POST", "/element", {"using":"css selector","value":selector})
+        self.call("POST", "/element/"+element["element-6066-11e4-a52e-4f735466cecf"]+"/click", {})
+
+
+@contextmanager
+def _browser(profile):
+    driver_path = shutil.which("chromedriver")
+    if driver_path is None and os.environ.get("CHROMEWEBDRIVER"):
+        candidate = Path(os.environ["CHROMEWEBDRIVER"]) / "chromedriver"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            driver_path = str(candidate)
+    chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+    if not driver_path or not chrome:
+        pytest.fail("required Hosted Chrome/ChromeDriver unavailable", pytrace=False)
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    process = subprocess.Popen([driver_path,"--port="+str(port),"--allowed-ips=127.0.0.1"],
+                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                               start_new_session=True)
+    driver = _Driver(port)
+    try:
+        _until(lambda:process.poll() is None and driver.ready())
+        result = driver.command("POST","/session",{"capabilities":{"alwaysMatch":{
+            "browserName":"chrome","acceptInsecureCerts":False,
+            "goog:chromeOptions":{"binary":chrome,"args":[
+                "--headless=new","--window-size=1280,900","--user-data-dir="+str(profile),
+                "--no-first-run","--no-default-browser-check","--disable-background-networking",
+                "--disable-sync","--disable-default-apps","--no-proxy-server",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost",
+            ]},
+        }}})
+        driver.session = result["sessionId"]
+        driver.call("POST","/timeouts",{"pageLoad":10000,"script":3000,"implicit":0})
+        yield driver
+    finally:
+        if driver.session is not None:
+            try:
+                driver.call("DELETE","")
+            except RuntimeError:
+                pass
+        # Only the child process group created above; never discover or stop
+        # a user's Chrome instance or reuse their profile.
+        try:
+            os.killpg(process.pid,signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid,signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=3)
+
+
+def test_central_history_real_browser_service_to_sqlite(tmp_path):
+    root = tmp_path / "private history"
+    root.mkdir(mode=0o700)
+    db = root / HISTORY_FILENAME
+    terminal = RunObservation(2,2,2,2,"completed")
+    generation = "f"*32
+    def rid(n):
+        return format(n,"032x")
+
+    # 255 trusted disposable rows seed a full-page boundary; two additional
+    # completed rows must arrive through the real service IPC, not direct SQL.
+    reg = RunRegistry(clock=lambda:10.)
+    for n in range(1,256):
+        assert reg.publish(rid(n),generation,terminal,register=True) == "accepted"
+    with closing(sqlite3.connect(db)) as con:
+        assert initialize_disposable_history_v2(con) == "initialized"
+        assert append_disposable_history_v2(con,project_terminal_history(encode_snapshot(reg))) == "accepted"
+    db.chmod(0o600)
+    source = (
+        "import json,sys\n"
+        "from czjLLM.job_manager.central_history_fixture import DisposableHistorySession\n"
+        "from czjLLM.job_manager.central_service import run_service\n"
+        "session=DisposableHistorySession(sys.argv[2],enable_queries=True)\n"
+        "status=run_service(sys.argv[1],idle_timeout=6,heartbeat_timeout=120,"
+        "dashboard_port=0,_history_fixture=session)\n"
+        "print(json.dumps({'service_status':status,'history':session.receipt()}))\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="glm-browser-") as parent:
+        runtime = Path(parent)/"run"
+        proc = subprocess.Popen([sys.executable,"-c",source,str(runtime),str(root)],
+                                stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL,text=True)
+        try:
+            _until(lambda:proc.poll() is None and probe_service(runtime))
+            running = RunObservation(1,2,2,1)
+            assert publish_service(runtime,rid(300),generation,running,register=True)=="accepted"
+            assert publish_service(runtime,rid(256),generation,running,register=True)=="accepted"
+            assert publish_diagnostic(runtime,rid(256),generation,DiagnosticObservation(
+                1,audit=("observed",4,1,None,None)))=="accepted"
+            assert publish_service(runtime,rid(256),generation,terminal)=="accepted"
+            assert publish_service(runtime,rid(256),generation,terminal)=="duplicate"
+            # The second terminal admission has no observed quality/audit.
+            assert publish_service(runtime,rid(257),generation,terminal,register=True)=="accepted"
+            link = _until(lambda:query_dashboard_link(runtime))
+            with _browser(Path(parent)/"chrome-profile") as browser:
+                browser.call("POST","/url",{"url":link})
+                _until(lambda:browser.script(
+                    'return !document.getElementById("history-panel").hidden'))
+                assert browser.script('return location.hash===""')
+                assert browser.script('return document.getElementById("history-status").textContent==="尚未查詢"')
+                assert browser.script('return document.getElementById("history-data").children.length===0')
+                browser.click("#history-first")
+                _until(lambda:browser.script(
+                    'return document.getElementById("history-status").textContent==="本頁查詢完成（256 筆）"'))
+                assert browser.script('return document.querySelectorAll("#history-data tbody tr").length===256')
+                assert browser.script('return document.querySelector("#history-data tbody tr:last-child td").textContent==="'+rid(256)+'"')
+                assert browser.script('return document.getElementById("history-data").textContent.includes("25.00% (1/4)")')
+                assert browser.script('return !document.getElementById("history-next").disabled')
+                browser.click("#history-next")
+                _until(lambda:browser.script(
+                    'return document.getElementById("history-status").textContent==="本頁查詢完成（1 筆）"'))
+                assert browser.script('return document.querySelector("#history-data tbody tr td").textContent==="'+rid(257)+'"')
+                assert browser.script('return document.getElementById("history-data").textContent.includes("未知")')
+                assert browser.script('return document.getElementById("history-next").disabled')
+                browser.click("#history-reload")
+                _until(lambda:browser.script(
+                    'return document.getElementById("history-status").textContent==="本頁查詢完成（1 筆）"'))
+                assert browser.script('return document.querySelector("#history-data tbody tr td").textContent==="'+rid(257)+'"')
+                # A full real browser reload has no fragment credential.
+                browser.call("POST","/refresh",{})
+                _until(lambda:browser.script(
+                    'return document.getElementById("history-panel").hidden&&document.getElementById("history-data").children.length===0'))
+                assert browser.script('return location.hash===""')
+                assert browser.script('return localStorage.length===0&&sessionStorage.length===0')
+            assert publish_service(runtime,rid(300),generation,terminal)=="accepted"
+            output,_ = proc.communicate(timeout=15)
+            assert proc.returncode==0
+            receipt = json.loads(output)
+            assert receipt["service_status"]==0
+            assert receipt["history"]["status"]=="worker_stopped"
+            assert receipt["history"]["admission"]["terminal_accepted"]==3
+            assert receipt["history"]["admission"]["admission"]["queued"]==3
+            assert receipt["history"]["writer"]["results"]["accepted"]==3
+            assert not (runtime/"central-service.sock").exists()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate(timeout=5)
+    first=read_offline_history_page_v2(root)
+    rows=decode_terminal_history(first["terminal_packet"])["records"]
+    assert len(rows)==256 and rows[-1]["run_id"]==rid(256)
+    assert aggregate_history_metrics(first["terminal_packet"],first["metric_packets"])["audit_counts"]=={"calls":4,"failures":1}
+    second=read_offline_history_page_v2(root,after=rid(256))
+    assert [r["run_id"] for r in decode_terminal_history(second["terminal_packet"])["records"]]==[rid(257),rid(300)]
+    assert aggregate_history_metrics(second["terminal_packet"],second["metric_packets"])["audit_counts"] is None
+    print("CENTRAL_HISTORY_BROWSER_FIXTURE=real_loopback_browser_service_ipc_sqlite_pass")
