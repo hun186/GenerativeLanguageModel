@@ -36,3 +36,10 @@ H1–H5 是工程候選可自主開發的順序，不構成 H6 授權。每段�
 ## H1 第一切片（候選）
 
 既有安全資料庫檔案 inode 的 Linux flock 為生命週期 owner lease，與逐次目錄 flock 及本機 SQLite POSIX 鎖分離；不新增檔案、不 provision。隔離服務先取得所有權，再驗證 v2；拒絕其他協作 session，監控仍可啟動。成功建立 worker 後由 worker 保管所有權並在最後 I/O 後釋放，join 逾時不釋放。每次讀寫前後核對目錄及檔案身分，寫入不確定停止，無自動 replay。測試包含獨立子程序競爭、正常/強制程序退出、不同 runtime 的 session、刻意阻塞寫入與有界 close、解鎖後讀回。僅適用可信本機 Linux 檔案系統及協作使用者；舊離線存取或非協作 SQLite、不可信同 UID 置換、fork、NFS/SMB 不在保障範圍。正式跨 daemon UAT、空 store provision、容量、設定及正式啟用仍未完成。
+
+
+## H1 驗收與 H2 第一切片（候選）
+
+H1 #500 合併 f456cd6a2f84149b802337dbc1e077dbc681c3b4；CI 48014725485 全部適用工作及真實 browser E2E 成功、十項隔離安全實測、正式 Review clean、無未解決 threads。仍限隔離協作程序、本機檔案系統。
+
+H2 `provision_disposable_history_v2` 明確指定既有私有空目錄，持有非阻塞目錄 flock，以 O_EXCL 建立 0600 staging inode、SQLite DELETE/FULL 初始化並核對 V2，fsync 後使用同目錄 hardlink 無覆蓋發布，移除本次 staging name 後 fsync 目錄。既有 V2 以 owner lease 加唯讀首頁辨識，非完整 integrity check。拒絕 v1、損毀、busy、未知檔、sidecar、symlink、不安全或缺少目錄；不 provision 父目錄、不遷移、不自動修復、不刪除正式檔。異常終止可能殘留 staging/journal，保留並拒絕後續操作；發布後錯誤不可當成未建立。新增實際 SQLite、重複呼叫、衝突 no-clobber、初始化失敗及雙子程序競爭測試。正式目錄建立與設定整合後續處理。無 runtime hook 或正式寫入。
