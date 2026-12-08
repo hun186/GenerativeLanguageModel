@@ -61,7 +61,8 @@ class DisposableHistoryWriter:
         self._query_cache = None
         self._query_last_started = None
         self._version = version
-        self._results = _RESULTS | ({"unsupported_version"} if version == 2 else set())
+        self._results = _RESULTS | ({"unsupported_version", "storage_budget_exceeded"}
+                                    if version == 2 else set())
         self._directory = path
         self._capacity = capacity
         self._condition = threading.Condition()

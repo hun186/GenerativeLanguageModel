@@ -43,3 +43,8 @@ H1–H5 是工程候選可自主開發的順序，不構成 H6 授權。每段�
 H1 #500 合併 f456cd6a2f84149b802337dbc1e077dbc681c3b4；CI 48014725485 全部適用工作及真實 browser E2E 成功、十項隔離安全實測、正式 Review clean、無未解決 threads。仍限隔離協作程序、本機檔案系統。
 
 H2 `provision_disposable_history_v2` 明確指定既有私有空目錄，持有非阻塞目錄 flock，以 O_EXCL 建立 0600 staging inode、SQLite DELETE/FULL 初始化並核對 V2，fsync 後使用同目錄 hardlink 無覆蓋發布，移除本次 staging name 後 fsync 目錄。既有 V2 以 owner lease 加唯讀首頁辨識，非完整 integrity check。拒絕 v1、損毀、busy、未知檔、sidecar、symlink、不安全或缺少目錄；不 provision 父目錄、不遷移、不自動修復、不刪除正式檔。異常終止可能殘留 staging/journal，保留並拒絕後續操作；發布後錯誤不可當成未建立。新增實際 SQLite、重複呼叫、衝突 no-clobber、初始化失敗及雙子程序競爭測試。正式目錄建立與設定整合後續處理。無 runtime hook 或正式寫入。
+
+
+## H3 第一切片（候選）
+
+V2 append 在取得既有逐次目錄鎖並驗證路徑/SQLite header 後、開啟 rw SQLite 之前，透過 fstatvfs(dir_fd) 取當前檔案系統可用 blocks。初始保守門檻 64 MiB（main 上限 16 MiB，另外預留 journal/其他使用空間）；低於門檻且身分未變回傳 storage_budget_exceeded，確定本次未進入 SQLite 交易，writer 增加獨立批次拒絕計數、不停止後續不同事件、不重試、不刪除。未知空間/交易錯誤仍保守處理 uncertain，停止 writer 並依讀回核對。V1 與查詢不新增此空間門檻。這不是磁碟 reservation、journal 硬性上限、quota 或正式 retention；其他程序及實際磁碟滿仍可能使交易失敗。隔離測試使用模擬 available-blocks 的 fstatvfs（非真實磁碟填滿）、真實 IPC adapter/live Registry ACK 與 SQLite 讀回，另以真實 SQLite max_page_count 強制 V2 SQLITE_FULL 並確認 rollback、uncertain stop。正式健康 API/GUI、全磁碟預算與實機保留政策尚未完成。

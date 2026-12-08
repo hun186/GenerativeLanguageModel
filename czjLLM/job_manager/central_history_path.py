@@ -14,6 +14,9 @@ from .central_singleton import _private_directory, _private_file, _identity
 HISTORY_FILENAME = "terminal-history.sqlite3"
 # Preliminary file inspection ceiling only; not a retention/disk policy.
 MAX_DATABASE_BYTES = 16 * 1024 * 1024
+# Advisory pre-write available-space floor: budget room for main DB growth,
+# rollback journal and other filesystem use. Not a reservation or quota.
+MIN_FREE_HISTORY_BYTES = 64 * 1024 * 1024
 
 
 def preflight_history_directory(directory):
@@ -148,6 +151,18 @@ def _offline_operation(directory, *, after=None, packet=None, write=False,
         if (len(header) != 100 or header[:16] != b"SQLite format 3\x00"
                 or header[18:20] != b"\x01\x01" or not still_current()):
             return None
+        # A definite V2 pre-write refusal is distinguishable from an
+        # uncertain transaction. Use the opened directory's filesystem,
+        # not the working directory or total capacity. This is advisory:
+        # concurrent writers, quotas and journal overhead can still fail.
+        if write and version == 2:
+            space = os.fstatvfs(dir_fd)
+            if type(space.f_frsize) is not int or space.f_frsize <= 0:
+                return None
+            if type(space.f_bavail) is not int or space.f_bavail < 0:
+                return None
+            if space.f_bavail * space.f_frsize < MIN_FREE_HISTORY_BYTES:
+                return "storage_budget_exceeded" if still_current() else None
         mode = "rw" if write else "ro"
         connection = sqlite3.connect((path / HISTORY_FILENAME).as_uri() + "?mode=" + mode,
                                      uri=True, timeout=0)
