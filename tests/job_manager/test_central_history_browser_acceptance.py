@@ -53,6 +53,60 @@ def _until(fn, *, timeout=12):
     pytest.fail("bounded browser/fixture condition not observed", pytrace=False)
 
 
+def _decode_driver_reply(status, raw, stage):
+    """Strict W3C envelope; classify failure without exposing raw replies."""
+    prefix = "WebDriver " + stage + " HTTP " + str(status) + ": "
+    if len(raw) > 512*1024:
+        raise RuntimeError(prefix+"response_over_budget")
+    try:
+        data = json.loads(raw)
+    except (ValueError, UnicodeError):
+        raise RuntimeError(prefix+"non_json_response") from None
+    if type(data) is not dict or "value" not in data:
+        raise RuntimeError(prefix+"missing_w3c_value")
+    value = data["value"]
+    if status != 200:
+        code = value.get("error") if isinstance(value, dict) else None
+        known = {"unknown error", "timeout", "invalid session id",
+                 "session not created", "no such window", "no such element",
+                 "element not interactable", "element click intercepted",
+                 "invalid argument", "javascript error"}
+        category = code if isinstance(code, str) and code in known else "other"
+        msg = value.get("message", "") if isinstance(value, dict) else ""
+        network = next((item for item in (
+            "ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION_REFUSED",
+            "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED",
+            "ERR_TIMED_OUT", "ERR_ADDRESS_UNREACHABLE",
+            "ERR_BLOCKED_BY_CLIENT", "ERR_SSL_PROTOCOL_ERROR",
+            "ERR_CERT_AUTHORITY_INVALID", "ERR_PROXY_CONNECTION_FAILED",
+        ) if isinstance(msg, str) and re.search(r"\b"+item+r"\b", msg)), "unspecified")
+        startup = next((label for phrase,label in (
+            ("DevToolsActivePort", "devtools_port"),
+            ("Chrome failed to start", "chrome_start"),
+            ("Chrome instance exited", "chrome_exit"),
+            ("only supports Chrome version", "version_mismatch"),
+            ("user data directory is already in use", "profile_in_use"),
+            ("unable to connect to renderer", "renderer_connection"),
+        ) if isinstance(msg, str) and phrase in msg), "unspecified")
+        raise RuntimeError(prefix+category+" / "+network+" / "+startup)
+    return value
+
+
+def test_history_webdriver_response_classification():
+    assert _decode_driver_reply(200,b'{"value":null}',"session_command") is None
+    assert _decode_driver_reply(200,b'{"value":{"sessionId":"fixture"}}',"create_session") == {"sessionId":"fixture"}
+    for status,raw,expected in (
+        (500,b'private invalid response',"non_json_response"),
+        (200,b'{"private":"never emit"}',"missing_w3c_value"),
+        (500,b'{"value":{"error":"session not created","message":"Chrome instance exited PRIVATE"}}',"chrome_exit"),
+        (500,b'{"value":{"error":"unknown error","message":"net::ERR_NAME_NOT_RESOLVED PRIVATE"}}',"ERR_NAME_NOT_RESOLVED"),
+    ):
+        with pytest.raises(RuntimeError) as exc:
+            _decode_driver_reply(status,raw,"create_session")
+        assert expected in str(exc.value)
+        assert "PRIVATE" not in str(exc.value) and "private" not in str(exc.value)
+
+
 class _Driver:
     """Minimal local W3C WebDriver client; never log raw replies or access URL."""
     def __init__(self, port):
@@ -60,36 +114,25 @@ class _Driver:
         self.session = None
 
     def command(self, method, path, body=None):
+        # Use fixed stage names, never the session URL or command arguments.
+        stage = ("create_session" if path == "/session" else
+                 "readiness" if path == "/status" else "session_command")
         try:
-            with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=12)) as conn:
+            with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=25)) as conn:
                 data = None if body is None else json.dumps(body).encode("utf-8")
-                conn.request(method, path, body=data, headers={"Content-Type":"application/json"})
+                conn.request(method, path, body=data, headers={
+                    "Content-Type":"application/json; charset=utf-8",
+                    "Accept":"application/json","Connection":"close"})
                 reply = conn.getresponse()
+                status = reply.status
                 raw = reply.read(512*1024+1)
-                if len(raw) > 512*1024:
-                    raise ValueError("webdriver response over budget")
-                value = json.loads(raw)["value"]
-                if reply.status != 200:
-                    # Fixed categories only: never emit raw driver messages,
-                    # URLs, bearer fragments, stack traces or session IDs.
-                    code = value.get("error") if isinstance(value, dict) else None
-                    known = {"unknown error", "timeout", "invalid session id",
-                             "session not created", "no such window", "no such element",
-                             "element not interactable", "element click intercepted",
-                             "invalid argument", "javascript error"}
-                    category = code if isinstance(code, str) and code in known else "other"
-                    msg = value.get("message", "") if isinstance(value, dict) else ""
-                    network = next((item for item in (
-                        "ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION_REFUSED",
-                        "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED",
-                        "ERR_TIMED_OUT", "ERR_ADDRESS_UNREACHABLE",
-                        "ERR_BLOCKED_BY_CLIENT", "ERR_SSL_PROTOCOL_ERROR",
-                        "ERR_CERT_AUTHORITY_INVALID", "ERR_PROXY_CONNECTION_FAILED",
-                    ) if isinstance(msg, str) and re.search(r"\b"+item+r"\b", msg)), "unspecified")
-                    raise RuntimeError("local WebDriver failure: "+category+" / "+network)
-                return value
-        except (OSError, ValueError, KeyError, http.client.HTTPException):
-            raise RuntimeError("local WebDriver transport or response failure") from None
+        except (OSError, http.client.HTTPException) as exc:
+            kind = ("timeout" if isinstance(exc, TimeoutError) else
+                    "remote_disconnected" if isinstance(exc, http.client.RemoteDisconnected) else
+                    "connection_refused" if isinstance(exc, ConnectionRefusedError) else
+                    "transport")
+            raise RuntimeError("WebDriver "+stage+" "+kind) from None
+        return _decode_driver_reply(status, raw, stage)
 
     def ready(self):
         try:
@@ -168,13 +211,16 @@ def _browser(profile):
         result = driver.command("POST","/session",{"capabilities":{"alwaysMatch":{
             "browserName":"chrome","acceptInsecureCerts":False,
             "goog:chromeOptions":{"binary":chrome,"args":[
-                "--headless=new","--window-size=1280,900","--user-data-dir="+str(profile),
+                "--headless=new","--remote-debugging-pipe","--window-size=1280,900","--user-data-dir="+str(profile),
                 "--no-first-run","--no-default-browser-check","--disable-background-networking",
                 "--disable-sync","--disable-default-apps","--no-proxy-server",
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost, EXCLUDE [::1]",
             ]},
         }}})
+        if type(result) is not dict or type(result.get("sessionId")) is not str or not result["sessionId"]:
+            pytest.fail("WebDriver create_session missing valid session ID", pytrace=False)
         driver.session = result["sessionId"]
+        print("CENTRAL_HISTORY_WEBDRIVER_SESSION=created")
         driver.call("POST","/timeouts",{"pageLoad":10000,"script":3000,"implicit":0})
         _verify_driver_listeners(process, port)
         yield driver
@@ -248,6 +294,7 @@ def test_central_history_real_browser_service_to_sqlite(tmp_path):
             with _browser(Path(parent)/"chrome-profile") as browser:
                 # Navigate to the actual fixture, never substitute injected DOM.
                 browser.call("POST","/url",{"url":link})
+                print("CENTRAL_HISTORY_BROWSER_NAVIGATION=completed")
                 _until(lambda:browser.script(
                     'return !document.getElementById("history-panel").hidden'))
                 assert browser.script('return location.hash===""')
