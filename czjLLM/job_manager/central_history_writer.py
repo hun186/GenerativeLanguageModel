@@ -35,7 +35,7 @@ class DisposableHistoryWriter:
     """
 
     def __init__(self, directory, *, capacity=MAX_PENDING_BATCHES, version=1,
-                 enable_queries=False):
+                 enable_queries=False, _owner_lease=None):
         if sys.platform != "linux":
             raise ValueError("history writer requires Linux")
         if not isinstance(directory, (str, Path)):
@@ -49,6 +49,12 @@ class DisposableHistoryWriter:
             raise ValueError("invalid history writer version")
         if type(enable_queries) is not bool or (enable_queries and version != 2):
             raise ValueError("queries require explicit v2 writer")
+        if _owner_lease is not None:
+            from .central_history_owner import HistoryOwnerLease
+            if (type(_owner_lease) is not HistoryOwnerLease or version != 2
+                    or not _owner_lease.matches(path)):
+                raise ValueError("invalid history owner lease")
+        self._owner_lease = _owner_lease
         self._queries = enable_queries
         self._query_pending = None
         self._query_active = None
@@ -65,7 +71,7 @@ class DisposableHistoryWriter:
         self._halted = False
         self._submitted = 0
         self._counts = dict.fromkeys(sorted(self._results | {"uncertain", "discarded"}), 0)
-        self._thread = threading.Thread(target=self._run, daemon=True,
+        self._thread = threading.Thread(target=self._run_owned, daemon=True,
                                         name="central-disposable-history")
         self._thread.start()
 
@@ -160,9 +166,16 @@ class DisposableHistoryWriter:
         finally:
             self._condition.release()
 
+    def _owner_current(self):
+        return self._owner_lease is None or self._owner_lease.matches(self._directory)
+
     def _read_query(self, after):
         try:
+            if not self._owner_current():
+                return None
             view = read_offline_history_view(self._directory, after=after)
+            if not self._owner_current():
+                return None
             if view is None or view["store_version"] != 2:
                 return None
             payload = json.dumps(view, ensure_ascii=True, allow_nan=False,
@@ -170,6 +183,19 @@ class DisposableHistoryWriter:
             return payload if len(payload) <= MAX_HISTORY_VIEW_BYTES else None
         except Exception:
             return None
+
+    def _run_owned(self):
+        try:
+            self._run()
+        finally:
+            # The worker, not a timed-out join caller, releases ownership.
+            # No further filesystem operations occur after this point.
+            with self._condition:
+                self._closing = True
+                self._query_pending = self._query_cache = None
+                self._condition.notify_all()
+            if self._owner_lease is not None:
+                self._owner_lease.close()
 
     def _run(self):
         while True:
@@ -197,9 +223,12 @@ class DisposableHistoryWriter:
                     self._condition.notify_all()
                 continue
             try:
-                result = (append_offline_history_v2(self._directory, packet, metrics)
-                          if self._version == 2 else append_offline_history(self._directory, packet))
-                if type(result) is not str or result not in self._results:
+                result = None
+                if self._owner_current():
+                    result = (append_offline_history_v2(self._directory, packet, metrics)
+                              if self._version == 2 else append_offline_history(self._directory, packet))
+                if (not self._owner_current() or type(result) is not str
+                        or result not in self._results):
                     result = "uncertain"
             except Exception:
                 # No raw path, exception or data retention.

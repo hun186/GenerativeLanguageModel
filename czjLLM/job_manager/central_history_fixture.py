@@ -10,6 +10,7 @@ from pathlib import Path
 from .central_history_path import read_offline_history_page_v2
 from .central_history_writer import DisposableHistoryWriter
 from .central_history_admission import HistoryAdmission
+from .central_history_owner import HistoryOwnerLease
 
 
 def _overlaps(left, right):
@@ -41,6 +42,7 @@ class DisposableHistorySession:
         if not self.is_new:
             raise ValueError("fixture session already used")
         self._status = "unavailable"
+        lease = None
         try:
             path = self._directory.resolve()
             excluded = [Path(runtime_dir).resolve(), Path(__file__).resolve().parents[2]]
@@ -48,11 +50,16 @@ class DisposableHistorySession:
                 excluded.append(Path(pki_dir).resolve())
             if any(_overlaps(path, other) for other in excluded):
                 return None
+            lease = HistoryOwnerLease.try_acquire(self._directory)
+            if lease is None:
+                return None
             view = read_offline_history_page_v2(self._directory)
             if view is None or view["store_version"] != 2:
                 return None
             self._writer = DisposableHistoryWriter(self._directory, version=2,
-                                                   enable_queries=self._enable_queries)
+                                                   enable_queries=self._enable_queries,
+                                                   _owner_lease=lease)
+            lease = None  # worker now owns the lifetime lease
             self._admission = HistoryAdmission(registry, self._writer)
             self._status = "active"
             return self._admission
@@ -60,6 +67,9 @@ class DisposableHistorySession:
             if self._writer is not None:
                 self.finish()
             return None
+        finally:
+            if lease is not None:
+                lease.close()
 
     def dashboard_writer(self):
         """Internal fixture wiring; never a runtime configuration or credential."""
