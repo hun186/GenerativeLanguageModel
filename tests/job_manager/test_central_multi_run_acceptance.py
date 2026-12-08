@@ -1759,3 +1759,123 @@ def test_central_history_owner_retained_until_stalled_worker_exits(tmp_path,monk
     page=read_offline_history_page_v2(root)
     assert [r["run_id"] for r in decode_terminal_history(page["terminal_packet"])["records"]]==["1"*32]
     assert list(root.iterdir())==[db]
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux explicit disposable history provision")
+def test_central_history_provision_no_clobber_and_refusals(tmp_path,monkeypatch):
+    import sqlite3
+    import stat
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_provision as provision
+    from czjLLM.job_manager.central_history_owner import HistoryOwnerLease
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME, read_offline_history_page_v2
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history
+    from czjLLM.job_manager.central_terminal_history import decode_terminal_history
+
+    def directory(name):
+        root=tmp_path/name
+        root.mkdir(mode=0o700)
+        return root
+
+    root=directory("fresh store")
+    db=root/HISTORY_FILENAME
+    assert provision.provision_disposable_history_v2(root)=="created"
+    assert stat.S_IMODE(db.stat().st_mode)==0o600 and db.stat().st_nlink==1
+    assert list(root.iterdir())==[db]
+    page=read_offline_history_page_v2(root)
+    assert page["store_version"]==2
+    assert decode_terminal_history(page["terminal_packet"])["records"]==[]
+    before=db.read_bytes();inode=db.stat().st_ino
+    assert provision.provision_disposable_history_v2(root)=="existing_v2"
+    assert db.read_bytes()==before and db.stat().st_ino==inode
+    lease=HistoryOwnerLease.try_acquire(root)
+    assert lease is not None
+    try:
+        assert provision.provision_disposable_history_v2(root)=="unavailable"
+    finally:
+        lease.close()
+    legacy=directory("legacy")
+    old=legacy/HISTORY_FILENAME
+    with closing(sqlite3.connect(old)) as con:
+        assert initialize_disposable_history(con)=="initialized"
+    old.chmod(0o600);legacy_bytes=old.read_bytes()
+    assert provision.provision_disposable_history_v2(legacy)=="unsupported_version"
+    assert old.read_bytes()==legacy_bytes
+    corrupt=directory("corrupt")
+    bad=corrupt/HISTORY_FILENAME
+    bad.write_bytes(b"not a database");bad.chmod(0o600)
+    assert provision.provision_disposable_history_v2(corrupt)=="unavailable"
+    assert bad.read_bytes()==b"not a database"
+    leftover=root/(HISTORY_FILENAME+"-journal")
+    leftover.write_bytes(b"unknown journal")
+    assert provision.provision_disposable_history_v2(root)=="unavailable"
+    assert leftover.read_bytes()==b"unknown journal" and db.read_bytes()==before
+    residue=directory("staging residue")
+    (residue/".history-init-orphan").write_bytes(b"unknown stage")
+    assert provision.provision_disposable_history_v2(residue)=="unavailable"
+    assert (residue/".history-init-orphan").read_bytes()==b"unknown stage"
+    alias=tmp_path/"alias";alias.symlink_to(residue,target_is_directory=True)
+    assert provision.provision_disposable_history_v2(alias)=="unavailable"
+    insecure=directory("public");insecure.chmod(0o755)
+    assert provision.provision_disposable_history_v2(insecure)=="unavailable"
+    assert list(insecure.iterdir())==[]
+    assert provision.provision_disposable_history_v2(tmp_path/"missing")=="unavailable"
+    assert not (tmp_path/"missing").exists()
+    failure=directory("failed initialization")
+    with monkeypatch.context() as patch:
+        patch.setattr(provision,"initialize_disposable_history_v2",lambda _:None)
+        assert provision.provision_disposable_history_v2(failure)=="unavailable"
+    assert list(failure.iterdir())==[]
+    # An unexpected competing final name must never be overwritten or removed.
+    collision=directory("publication collision")
+    original_link=provision.os.link
+    def collision_link(src,dst,**kwargs):
+        fd=os.open(dst,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600,dir_fd=kwargs["dst_dir_fd"])
+        try:
+            os.write(fd,b"existing owner")
+        finally:
+            os.close(fd)
+        return original_link(src,dst,**kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(provision.os,"link",collision_link)
+        assert provision.provision_disposable_history_v2(collision)=="unavailable"
+    assert (collision/HISTORY_FILENAME).read_bytes()==b"existing owner"
+    assert list(collision.iterdir())==[collision/HISTORY_FILENAME]
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux competing provision processes")
+def test_central_history_provision_independent_process_race(tmp_path):
+    from czjLLM.job_manager.central_history_provision import provision_disposable_history_v2
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME,read_offline_history_page_v2
+    root=tmp_path/"competing provision"
+    root.mkdir(mode=0o700)
+    source=(
+        "import sys\n"
+        "from czjLLM.job_manager.central_history_provision import provision_disposable_history_v2\n"
+        "sys.stdin.readline()\n"
+        "print(provision_disposable_history_v2(sys.argv[1]))\n"
+    )
+    children=[]
+    try:
+        for _ in range(2):
+            children.append(subprocess.Popen([sys.executable,"-c",source,str(root)],
+                stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True))
+        for child in children:
+            child.stdin.write("start\n");child.stdin.flush()
+        results=[]
+        for child in children:
+            out,err=child.communicate(timeout=8)
+            assert child.returncode==0,err
+            results.append(out.strip())
+        assert results.count("created")==1
+        assert set(results)<={"created","existing_v2","unavailable"}
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill();child.communicate(timeout=5)
+    db=root/HISTORY_FILENAME
+    before=db.read_bytes()
+    assert list(root.iterdir())==[db] and db.stat().st_nlink==1
+    assert read_offline_history_page_v2(root)["store_version"]==2
+    assert provision_disposable_history_v2(root)=="existing_v2"
+    assert db.read_bytes()==before
