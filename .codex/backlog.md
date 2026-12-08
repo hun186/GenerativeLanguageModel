@@ -156,7 +156,7 @@
 - [x] #480 bounded writer merged d3feaf9; exact-head gates passed.
 - [x] #481 pre-terminal metric projection merged fe1f921; exact-head gates passed.
 - [x] #482 selected-page aggregate merged 777ed877; exact-head gates passed.
-- [x] #483 terminal transition capture accepted 6737190. [x] #484 paired v2 store 93ef8418. [ ] #491 offline path/writer and explicit disposable IPC adapter candidates; runtime activation, migration policy, provision, retention and physical UAT remain separate.
+- [x] #483 terminal transition capture accepted 6737190. [x] #484 paired v2 store 93ef8418. [x] #491 offline writer 369109d8. [ ] #492 IPC, #493 isolated lifecycle and bounded query candidates; runtime activation, migration policy, provision, retention and physical UAT remain separate.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
 - LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.

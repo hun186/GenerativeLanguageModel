@@ -1285,3 +1285,85 @@ def test_central_disposable_history_service_lifecycle(tmp_path):
         assert refused=={"status":"unavailable","admission":None,"writer":None}
     assert not absent.exists()
     assert (legacy/access.HISTORY_FILENAME).read_bytes()==old_bytes
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux private offline history query")
+def test_central_history_bounded_query_page_coverage_and_continuation(tmp_path):
+    import fcntl
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager import central_history_query as query
+    from czjLLM.job_manager import central_terminal_history_store as store
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history, project_terminal_observation
+
+    def make(name, init):
+        root=tmp_path/name
+        root.mkdir(mode=0o700)
+        db=root/access.HISTORY_FILENAME
+        with closing(sqlite3.connect(db)) as con:
+            assert init(con)=="initialized"
+        db.chmod(0o600)
+        return root
+
+    root=make("history view v2",store.initialize_disposable_history_v2)
+    legacy=make("history view v1",store.initialize_disposable_history)
+    empty=query.read_offline_history_view(root)
+    assert empty["records"]==[] and empty["aggregate"]["selected_runs"]==0
+    assert empty["next_after"] is None and empty["aggregate"]["audit_counts"] is None
+    assert query.read_offline_history_view(tmp_path/"missing") is None
+    assert query.read_offline_history_view(root,after="bad") is None
+    reg=RunRegistry(clock=lambda:10.)
+    gen="f"*32
+    terminal=RunObservation(2,2,2,2,"completed")
+    rid=format(1,"032x")
+    assert reg.publish(rid,gen,RunObservation(1,2,2,1),register=True)=="accepted"
+    assert reg.publish_diagnostic(rid,gen,DiagnosticObservation(
+        1,audit=("observed",4,1,None,None)))=="accepted"
+    status,metric=reg.publish_with_history(rid,gen,terminal)
+    assert status=="accepted" and metric is not None
+    # A full page contains one metric record and 255 unobserved rows.
+    for n in range(2,DEFAULT_MAX_RUNS+1):
+        assert reg.publish(format(n,"032x"),gen,terminal,register=True)=="accepted"
+    packet=project_terminal_history(encode_snapshot(reg))
+    assert access.append_offline_history_v2(root,packet,[metric])=="accepted"
+    extra=project_terminal_observation(format(DEFAULT_MAX_RUNS+1,"032x"),terminal)
+    assert access.append_offline_history_v2(root,extra)=="accepted"
+    assert access.append_offline_history(legacy,project_terminal_observation(rid,terminal))=="accepted"
+    before=(root/access.HISTORY_FILENAME).read_bytes()
+    page=query.read_offline_history_view(root)
+    assert len(page["records"])==DEFAULT_MAX_RUNS
+    assert page["next_after"]==format(DEFAULT_MAX_RUNS,"032x")
+    assert page["records"][0]["metric_record_present"] and page["records"][0]["audit_observed"]
+    assert not page["records"][1]["metric_record_present"]
+    assert not page["records"][0]["quality_observed"]
+    agg=page["aggregate"]
+    assert agg["selected_runs"]==DEFAULT_MAX_RUNS and agg["audit_runs"]==1
+    assert agg["audit_counts"]=={"calls":4,"failures":1}
+    assert agg["quality_counts"] is None
+    raw=json.dumps(page,ensure_ascii=True,allow_nan=False,separators=(",",":"))
+    assert len(raw.encode("ascii"))<=query.MAX_HISTORY_VIEW_BYTES
+    assert gen not in raw and "p95" not in raw and "metric_packets" not in raw
+    assert all(row["sink_readback_verified"] is False for row in page["records"])
+    following=query.read_offline_history_view(root,after=page["next_after"])
+    assert following["after"]==page["next_after"] and following["next_after"] is None
+    assert len(following["records"])==1 and following["aggregate"]["audit_counts"] is None
+    assert query.read_offline_history_view(root,after=following["records"][0]["run_id"])["records"]==[]
+    old=query.read_offline_history_view(legacy)
+    assert old["store_version"]==1 and old["aggregate"]["metric_record_runs"]==0
+    assert not old["records"][0]["metric_record_present"]
+    # Invalid or mismatched page never masquerades as a validated empty page.
+    saved=access.read_offline_history_page_v2(root)
+    assert query.project_history_page(saved,after=rid) is None
+    assert query.project_history_page({**saved,"store_version":True}) is None
+    assert query.project_history_page({**saved,"store_version":1}) is None
+    assert query.project_history_page({**saved,"metric_packets":(metric,metric)}) is None
+    assert query.project_history_page({**saved,"metric_packets":(b"bad",)}) is None
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        assert query.read_offline_history_view(root) is None
+    finally:
+        os.close(fd)
+    assert (root/access.HISTORY_FILENAME).read_bytes()==before
+    assert list(root.iterdir())==[root/access.HISTORY_FILENAME]
