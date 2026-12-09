@@ -2805,3 +2805,170 @@ def test_lan_diagnostics_no_start_no_bearer_and_config_match(tmp_path, monkeypat
             assert result["https"] == "not_checked"
         finally:
             server.close_managed()
+
+
+def test_managed_lan_history_https_restart_and_readback(tmp_path,monkeypatch):
+    """Real managed LAN TLS mode on loopback; no physical LAN or browser claim."""
+    import http.client
+    import socket
+    import tempfile
+    import time
+    from contextlib import closing
+    from urllib.parse import urlsplit
+    from czjLLM.job_manager.central_managed_config import lan_managed_from_environment
+    from czjLLM.job_manager.central_history_config import history_from_environment,managed_config_digest
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME,read_offline_history_page_v2
+    from czjLLM.job_manager.central_terminal_history import decode_terminal_history
+    from czjLLM.job_manager.central_history_metrics import aggregate_history_metrics
+    from czjLLM.job_manager.central_history_owner import HistoryOwnerLease
+    from czjLLM.job_manager.central_service import (
+        probe_service,query_dashboard_link,query_registry_config,publish_service,publish_diagnostic,
+    )
+    from czjLLM.job_manager.central_run_registry import RunObservation
+    from czjLLM.job_manager.central_diagnostics import DiagnosticObservation
+    from czjLLM.job_manager import central_service_client as launcher
+
+    def until(fn,timeout=15):
+        deadline=time.monotonic()+timeout
+        while time.monotonic()<deadline:
+            result=fn()
+            if result:
+                return result
+            time.sleep(.05)
+        pytest.fail("managed LAN history condition not observed",pytrace=False)
+
+    root=tmp_path/"lan-pki"
+    store=tmp_path/"history"
+    with tempfile.TemporaryDirectory(prefix="glm-lan-history-") as short:
+        runtime=Path(short)/"run"
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1",0))
+            port=reservation.getsockname()[1]
+        env={"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1",
+             "GLM_WEB_PORT":str(port),"GLM_CENTRAL_LAN_PKI_DIR":str(root),
+             "GLM_CENTRAL_HISTORY":"on","GLM_CENTRAL_HISTORY_DIR":str(store)}
+        tls,port=lan_managed_from_environment(env,runtime)
+        history=history_from_environment(env,runtime,dashboard_port=port,pki_dir=tls.directory)
+        expected=managed_config_digest(tls,port,history=history)
+        assert not root.exists() and not store.exists()
+        children=[]
+        original=subprocess.Popen
+        def tracked(args,*a,**kw):
+            if isinstance(args,list) and args[1:3]==["-m","czjLLM.job_manager.central_service"]:
+                assert args[3]==str(runtime)
+                proc=original(args,*a,**kw)
+                children.append(proc)
+                return proc
+            return original(args,*a,**kw)
+        monkeypatch.setattr(launcher.subprocess,"Popen",tracked)
+        gen="f"*32
+        running=RunObservation(1,2,2,1)
+        terminal=RunObservation(2,2,2,2,"completed")
+        def launch():
+            assert launcher.ensure_service(runtime,idle_timeout=6,startup_timeout=10,
+                       dashboard_port=port,operator_registry=tls,history_config=history)
+            assert query_registry_config(runtime)==expected
+            url=urlsplit(query_dashboard_link(runtime))
+            assert url.scheme=="https" and url.hostname=="127.0.0.1" and url.port==port
+            return url
+        def request(url,path,token=None,extra=None,method="GET",context=None):
+            headers={} if token is None else {"Authorization":"Bearer "+token}
+            headers.update(extra or {})
+            with closing(http.client.HTTPSConnection(url.hostname,url.port,timeout=5,
+                            context=context if context is not None else verified)) as conn:
+                conn.request(method,path,headers=headers)
+                res=conn.getresponse()
+                assert res.getheader("Cache-Control")=="no-store"
+                raw=res.read(128*1024+1)
+                assert len(raw)<=128*1024
+                return res.status,raw
+        def publish(rid,obs):
+            return launcher.publish_reconnecting(runtime,rid,gen,obs,dashboard_port=port,
+                        operator_registry=tls,history_config=history)
+        def page(url):
+            code,raw=request(url,"/api/history",url.fragment)
+            return json.loads(raw) if code==200 else None
+        def stop():
+            until(lambda:not probe_service(runtime))
+            assert children[-1].wait(timeout=5)==0
+            assert not (runtime/"central-service.sock").exists()
+        try:
+            url=launch()
+            rid="1"*32; keeper="2"*32
+            assert publish(keeper,running)=="accepted"
+            assert publish(rid,running)=="accepted"
+            identity=pki.ensure_server_identity(root,"127.0.0.1")
+            ca_bytes=identity.ca.read_bytes()
+            verified=ssl.create_default_context(cafile=str(identity.ca))
+            assert verified.check_hostname and verified.verify_mode==ssl.CERT_REQUIRED
+            assert not (root/"client-ca-v1").exists()
+            untrusted=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            with pytest.raises(ssl.SSLCertVerificationError):
+                request(url,"/",context=untrusted)
+            for path in ("/api/history","/api/history-health","/api/runs"):
+                assert request(url,path)[0]==401
+                assert request(url,path,"invalid")[0]==401
+                assert request(url,path,url.fragment,{"Origin":"https://example.invalid"})[0]==403
+                assert request(url,path,url.fragment,{"Host":"example.invalid"})[0]==403
+                assert request(url,path,url.fragment,{"Sec-Fetch-Site":"cross-site"})[0]==403
+                assert request(url,path,url.fragment,method="POST")[0]==405
+            code,html=request(url,"/")
+            assert code==200 and b'id="lan-access"' in html and b'id="history-panel"' in html
+            assert b'id="history-health-panel"' in html and url.fragment.encode() not in html
+            code,script=request(url,"/dashboard.js")
+            assert code==200 and b"requestAccess" in script and b"queryHistoryHealth" in script
+            assert url.fragment.encode() not in script and b"localStorage" not in script
+            # Same daemon cannot be silently changed to history OFF or another store.
+            assert not launcher.ensure_service(runtime,dashboard_port=port,operator_registry=tls)
+            wrong=history_from_environment({**env,"GLM_CENTRAL_HISTORY_DIR":str(tmp_path/"other")},
+                        runtime,dashboard_port=port,pki_dir=root)
+            assert not launcher.ensure_service(runtime,dashboard_port=port,operator_registry=tls,history_config=wrong)
+            assert not wrong.directory.exists()
+            assert publish_service(runtime,"3"*32,gen,terminal,register=True)=="configuration_mismatch"
+            assert publish_diagnostic(runtime,rid,gen,DiagnosticObservation(1,audit=("observed",4,1,None,None)),
+                                      expected_config=expected)=="accepted"
+            assert publish(rid,terminal)=="accepted"
+            def accepted():
+                code,raw=request(url,"/api/history-health",url.fragment)
+                data=json.loads(raw)
+                assert code==200 and data["independent_readback_verified"] is False
+                assert str(store).encode() not in raw and url.fragment.encode() not in raw
+                return data["writer"]["results"]["accepted"]==1
+            until(accepted)
+            first=until(lambda:page(url))
+            assert [r["run_id"] for r in first["records"]]==[rid]
+            assert first["aggregate"]["audit_counts"]=={"calls":4,"failures":1}
+            assert publish(keeper,terminal)=="accepted"
+            stop()
+            saved=read_offline_history_page_v2(store)
+            assert [r["run_id"] for r in decode_terminal_history(saved["terminal_packet"])["records"]]==[rid,keeper]
+            before=(store/HISTORY_FILENAME).read_bytes()
+            old_token=url.fragment
+            url=launch()
+            rid2="4"*32
+            assert publish(rid2,running)=="accepted"
+            assert identity.ca.read_bytes()==ca_bytes and url.fragment!=old_token
+            assert request(url,"/api/history",old_token)[0]==401
+            assert request(url,"/api/history-health",old_token)[0]==401
+            old_page=until(lambda:page(url))
+            assert [r["run_id"] for r in old_page["records"]]==[rid,keeper]
+            assert (store/HISTORY_FILENAME).read_bytes()==before
+            code,raw=request(url,"/api/history-health",url.fragment)
+            health=json.loads(raw)
+            assert code==200 and health["provision"]=="existing_v2"
+            assert health["writer"]["submitted"]==0
+            assert publish(rid2,terminal)=="accepted"
+            stop()
+            final=read_offline_history_page_v2(store)
+            assert [r["run_id"] for r in decode_terminal_history(final["terminal_packet"])["records"]]==[rid,keeper,rid2]
+            assert aggregate_history_metrics(final["terminal_packet"],final["metric_packets"])["audit_counts"]=={"calls":4,"failures":1}
+            assert list(store.iterdir())==[store/HISTORY_FILENAME]
+            lease=HistoryOwnerLease.try_acquire(store)
+            assert lease is not None
+            lease.close()
+        finally:
+            for child in children:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+    print("CENTRAL_MANAGED_HISTORY_LAN_FIXTURE=verified_https_restart_sqlite_pass")
