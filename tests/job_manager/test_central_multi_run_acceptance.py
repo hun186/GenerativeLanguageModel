@@ -1967,3 +1967,86 @@ def test_central_history_v2_real_page_full_is_uncertain(tmp_path,monkeypatch):
         assert access.read_offline_history_page_v2(root)==saved
     assert access.read_offline_history_page_v2(root)==saved
     assert list(root.iterdir())==[db]
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux explicit managed history config")
+def test_central_managed_history_config_default_and_identity(tmp_path,monkeypatch):
+    from czjLLM.job_manager.central_history_config import (
+        ManagedHistoryConfig, history_from_environment, managed_config_digest,
+    )
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    from czjLLM.job_manager.central_managed_config import registry_config_digest
+    runtime=tmp_path/"runtime"
+    pki=tmp_path/"pki"
+    monkeypatch.setattr(Path,"home",lambda:tmp_path)
+    assert history_from_environment({},runtime,dashboard_port=9010) is None
+    assert history_from_environment({"GLM_CENTRAL_HISTORY":"off"},runtime,dashboard_port=None) is None
+    config=history_from_environment({"GLM_CENTRAL_HISTORY":"on"},runtime,dashboard_port=9010,pki_dir=pki)
+    assert config.directory==tmp_path/".glm-central-history"
+    assert not config.directory.exists()
+    lan=LanMonitorTLS("192.168.1.10",pki)
+    assert managed_config_digest(lan,9010)==registry_config_digest(lan,9010)
+    assert managed_config_digest(None,9010) is None
+    digest=managed_config_digest(lan,9010,history=config)
+    assert len(digest)==64 and digest==managed_config_digest(lan,9010,history=config)
+    assert digest!=managed_config_digest(lan,9010)
+    assert digest!=managed_config_digest(None,9010,history=config)
+    assert digest!=managed_config_digest(lan,9011,history=config)
+    assert digest!=managed_config_digest(lan,9010,history=ManagedHistoryConfig(tmp_path/"other"))
+    for env,port in (
+        ({"GLM_CENTRAL_HISTORY":"yes"},9010),
+        ({"GLM_CENTRAL_HISTORY_DIR":str(config.directory)},9010),
+        ({"GLM_CENTRAL_HISTORY":"on"},None),
+        ({"GLM_CENTRAL_HISTORY":"on"},0),
+        ({"GLM_CENTRAL_HISTORY":"on","GLM_CENTRAL_HISTORY_DIR":"relative"},9010),
+        ({"GLM_CENTRAL_HISTORY":"on","GLM_CENTRAL_HISTORY_DIR":str(runtime/"history")},9010),
+        ({"GLM_CENTRAL_HISTORY":"on","GLM_CENTRAL_HISTORY_DIR":str(pki)},9010),
+        ({"GLM_CENTRAL_HISTORY":"on","GLM_CENTRAL_HISTORY_DIR":str(tmp_path)},9010),
+    ):
+        with pytest.raises(ValueError):
+            history_from_environment(env,runtime,dashboard_port=port,pki_dir=pki)
+    alias=tmp_path/"alias"
+    alias.symlink_to(runtime,target_is_directory=True)
+    with pytest.raises(ValueError):
+        history_from_environment({"GLM_CENTRAL_HISTORY":"on","GLM_CENTRAL_HISTORY_DIR":str(alias/"history")},
+                                 runtime,dashboard_port=9010,pki_dir=pki)
+    assert not config.directory.exists()
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux explicit managed history leaf provision")
+def test_central_managed_history_prepare_no_recursive_or_unsafe_creation(tmp_path):
+    import stat
+    from czjLLM.job_manager.central_history_config import ManagedHistoryConfig,prepare_history_store
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME,read_offline_history_page_v2
+    runtime=tmp_path/"runtime"
+    pki=tmp_path/"pki"
+    def prepare(path):
+        return prepare_history_store(ManagedHistoryConfig(path),runtime,pki_dir=pki)
+    root=tmp_path/"managed history"
+    assert prepare(root)=="created"
+    assert stat.S_IMODE(root.stat().st_mode)==0o700
+    db=root/HISTORY_FILENAME
+    before=db.read_bytes()
+    assert prepare(root)=="existing_v2"
+    assert db.read_bytes()==before and read_offline_history_page_v2(root)["store_version"]==2
+    assert prepare(runtime/"history")=="unavailable"
+    assert not runtime.exists()
+    assert prepare(pki)=="unavailable" and not pki.exists()
+    missing=tmp_path/"missing"/"history"
+    assert prepare(missing)=="unavailable" and not missing.parent.exists()
+    public=tmp_path/"public"
+    public.mkdir(mode=0o755)
+    assert prepare(public)=="unavailable" and stat.S_IMODE(public.stat().st_mode)==0o755
+    assert list(public.iterdir())==[]
+    alias=tmp_path/"alias"
+    alias.symlink_to(root,target_is_directory=True)
+    assert prepare(alias)=="unavailable"
+    assert db.read_bytes()==before and alias.is_symlink()
+    occupied=tmp_path/"occupied"
+    occupied.write_bytes(b"do not replace")
+    assert prepare(occupied)=="unavailable" and occupied.read_bytes()==b"do not replace"
+    residue=tmp_path/"residue"
+    residue.mkdir(mode=0o700)
+    (residue/"unknown").write_bytes(b"keep")
+    assert prepare(residue)=="unavailable"
+    assert (residue/"unknown").read_bytes()==b"keep"
