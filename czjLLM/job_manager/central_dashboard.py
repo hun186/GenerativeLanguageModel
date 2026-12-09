@@ -83,6 +83,11 @@ class DashboardServer(HTTPServer):
         self.access = secrets.token_urlsafe(32)
         self._cached_at = None
         self._cached = None
+        # Linux LAN listener may be restarted on the same fixed port while
+        # closed TCP connections remain in TIME_WAIT. SO_REUSEADDR does not
+        # allow a second live listener; SO_REUSEPORT is deliberately unused.
+        # Keep legacy loopback/manual/mTLS binding policy unchanged.
+        self.allow_reuse_address = self._lan_tls is not None
         super().__init__((self._bind_host, port), _Handler)
 
     @property
