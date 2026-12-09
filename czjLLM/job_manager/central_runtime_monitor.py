@@ -7,8 +7,9 @@ import threading
 import uuid
 
 from czjLLM.job_manager.central_run_registry import RunObservation
-from czjLLM.job_manager.central_managed_config import registry_from_environment, maintenance_from_environment, registry_config_digest, lan_managed_from_environment
+from czjLLM.job_manager.central_managed_config import registry_from_environment, maintenance_from_environment, lan_managed_from_environment
 from czjLLM.job_manager.central_pki import PKIUnavailable
+from czjLLM.job_manager.central_history_config import history_from_environment, managed_config_digest
 from czjLLM.job_manager.central_service_client import publish_reconnecting
 
 
@@ -17,12 +18,13 @@ class CentralRuntimeMonitor:
 
     def __init__(self, runtime_dir, *, interval=5, idle_timeout=7200,
                  dashboard_port=None, operator_registry=None,
-                 maintenance_days=None, maintenance_interval=3600):
+                 maintenance_days=None, maintenance_interval=3600, history_config=None):
         self.runtime_dir = runtime_dir
         self.interval = interval
         self.idle_timeout = idle_timeout
         self.dashboard_port = dashboard_port
         self.operator_registry = operator_registry
+        self.history_config = history_config
         self.maintenance_days = maintenance_days
         self.maintenance_interval = maintenance_interval
         self.run_id = uuid.uuid4().hex
@@ -54,7 +56,10 @@ class CentralRuntimeMonitor:
             lan = lan_managed_from_environment(os.environ, runtime)
             if lan is not None:
                 transport, port = lan
-                return cls(runtime, dashboard_port=port, operator_registry=transport)
+                history = history_from_environment(os.environ, runtime, dashboard_port=port,
+                                                   pki_dir=transport.directory)
+                return cls(runtime, dashboard_port=port, operator_registry=transport,
+                           history_config=history)
             if "GLM_CENTRAL_LAN_PKI_DIR" in os.environ:
                 raise ValueError("LAN PKI directory requires LAN mode")
             configured = registry_from_environment(os.environ)
@@ -62,9 +67,11 @@ class CentralRuntimeMonitor:
                 os.environ, registry_configured=configured is not None)
             if configured is not None:
                 registry, port = configured
-                return cls(root / ("glm-central-" + str(os.geteuid())),
-                           dashboard_port=port, operator_registry=registry,
-                           maintenance_days=days, maintenance_interval=maintenance_interval)
+                history = history_from_environment(os.environ, runtime, dashboard_port=port,
+                                                   pki_dir=registry.directory)
+                return cls(runtime, dashboard_port=port, operator_registry=registry,
+                           maintenance_days=days, maintenance_interval=maintenance_interval,
+                           history_config=history)
             port = None
             if (os.environ.get("GLM_WEB_REMOTE", "off") == "off"
                     and os.environ.get("GLM_WEB_HOST", "127.0.0.1") == "127.0.0.1"):
@@ -74,9 +81,9 @@ class CentralRuntimeMonitor:
                         port = candidate
                 except ValueError:
                     pass
-            return cls(root / ("glm-central-" + str(os.geteuid())),
-                       dashboard_port=port)
-        except (OSError, ValueError, PKIUnavailable):
+            history = history_from_environment(os.environ, runtime, dashboard_port=port)
+            return cls(runtime, dashboard_port=port, history_config=history)
+        except (OSError, ValueError, RuntimeError, PKIUnavailable):
             return None
 
     def configure_documents(self, meter_path, audit_path):
@@ -84,9 +91,9 @@ class CentralRuntimeMonitor:
         if self._thread is not None or self._document_reporter is not None:
             return
         binding = {}
-        if self.operator_registry is not None:
-            binding["expected_config"] = registry_config_digest(
-                self.operator_registry, self.dashboard_port,
+        if self.operator_registry is not None or self.history_config is not None:
+            binding["expected_config"] = managed_config_digest(
+                self.operator_registry, self.dashboard_port, history=self.history_config,
                 maintenance_days=self.maintenance_days, maintenance_interval=self.maintenance_interval)
         from czjLLM.job_manager.central_document_reporter import CentralDocumentReporter
         self._document_reporter = CentralDocumentReporter(
@@ -150,6 +157,7 @@ class CentralRuntimeMonitor:
                     self.runtime_dir, self.run_id, self.generation, obs,
                     idle_timeout=self.idle_timeout, dashboard_port=self.dashboard_port,
                     **({"operator_registry": self.operator_registry} if self.operator_registry is not None else {}),
+                    **({"history_config": self.history_config} if self.history_config is not None else {}),
                     **({"maintenance_days": self.maintenance_days,
                         "maintenance_interval": self.maintenance_interval}
                        if self.maintenance_days is not None else {}))
