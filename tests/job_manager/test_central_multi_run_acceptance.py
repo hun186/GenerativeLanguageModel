@@ -1879,3 +1879,91 @@ def test_central_history_provision_independent_process_race(tmp_path):
     assert read_offline_history_page_v2(root)["store_version"]==2
     assert provision_disposable_history_v2(root)=="existing_v2"
     assert db.read_bytes()==before
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux disposable history capacity")
+def test_central_history_storage_budget_known_refusal_and_live_ack(tmp_path,monkeypatch):
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager.central_history_provision import provision_disposable_history_v2
+    from czjLLM.job_manager.central_history_fixture import DisposableHistorySession
+    from czjLLM.job_manager.central_terminal_history import decode_terminal_history
+
+    root=tmp_path/"storage budget"
+    root.mkdir(mode=0o700)
+    assert provision_disposable_history_v2(root)=="created"
+    db=root/access.HISTORY_FILENAME
+    before=db.read_bytes()
+    reg=RunRegistry(clock=lambda:10.)
+    fixture=DisposableHistorySession(root,enable_queries=True)
+    admission=fixture.start(reg,tmp_path/"runtime")
+    assert admission is not None
+    w=fixture.dashboard_writer()
+    generation="f"*32
+    def terminal(n):
+        rid=format(n,"032x")
+        return admission.publish(reg,rid,generation,RunObservation(1,1,1,1,"completed"),register=True)
+    try:
+        with monkeypatch.context() as patch:
+            # Simulate insufficient *available* blocks. Keep actual SQLite,
+            # registry, owner, queue and filesystem identities in the test.
+            patch.setattr(access.os,"fstatvfs",lambda fd:SimpleNamespace(
+                f_frsize=4096,f_bavail=0,f_blocks=10**9))
+            assert terminal(1)=="accepted"
+            _until(lambda:w.snapshot()["results"]["storage_budget_exceeded"]==1)
+            receipt=w.snapshot()
+            assert receipt["submitted"]==1 and receipt["results"]["accepted"]==0
+            assert receipt["results"]["uncertain"]==0 and not receipt["halted"]
+            assert admission.snapshot()["admission"]["queued"]==1
+            assert reg.snapshot()["counts"]["completed"]==1
+            assert db.read_bytes()==before
+            assert decode_terminal_history(access.read_offline_history_page_v2(root)["terminal_packet"])["records"]==[]
+        # A later *different* terminal event can succeed; no implicit replay
+        # or removal of previously refused rows. Busy is not auto-retried.
+        assert terminal(2)=="accepted"
+        _until(lambda:w.snapshot()["results"]["accepted"]==1)
+        assert reg.snapshot()["counts"]["completed"]==2
+    finally:
+        fixture.finish()
+    result=fixture.receipt()
+    assert result["status"]=="worker_stopped"
+    assert result["writer"]["results"]["storage_budget_exceeded"]==1
+    assert result["writer"]["results"]["accepted"]==1
+    page=access.read_offline_history_page_v2(root)
+    assert [r["run_id"] for r in decode_terminal_history(page["terminal_packet"])["records"]]==[format(2,"032x")]
+    assert list(root.iterdir())==[db]
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux real SQLite page capacity")
+def test_central_history_v2_real_page_full_is_uncertain(tmp_path,monkeypatch):
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager.central_history_provision import provision_disposable_history_v2
+    from czjLLM.job_manager.central_history_writer import DisposableHistoryWriter
+    from czjLLM.job_manager.central_terminal_history import project_terminal_history,project_terminal_observation
+    root=tmp_path/"v2 page cap"
+    root.mkdir(mode=0o700)
+    assert provision_disposable_history_v2(root)=="created"
+    db=root/access.HISTORY_FILENAME
+    terminal=RunObservation(1,1,1,1,"completed")
+    first=project_terminal_observation(format(1,"032x"),terminal)
+    assert access.append_offline_history_v2(root,first)=="accepted"
+    saved=access.read_offline_history_page_v2(root)
+    reg=RunRegistry(clock=lambda:10.)
+    for n in range(2,258):
+        assert reg.publish(format(n,"032x"),"f"*32,terminal,register=True)=="accepted"
+    batch=project_terminal_history(encode_snapshot(reg))
+    # Actual SQLite max_page_count forces SQLITE_FULL inside the transaction,
+    # not a simulated SQL exception. Its outcome is conservatively uncertain
+    # until readback. Keep the prior accepted row and do not replay the batch.
+    with monkeypatch.context() as patch:
+        patch.setattr(access,"MAX_DATABASE_BYTES",db.stat().st_size)
+        w=DisposableHistoryWriter(root,version=2)
+        try:
+            _until(lambda:w.submit(batch)=="queued")
+            _until(lambda:w.snapshot()["results"]["uncertain"]==1)
+            assert w.snapshot()["halted"] and w.snapshot()["results"]["accepted"]==0
+            assert w.submit(first)=="closed"
+        finally:
+            assert w.close(timeout=5)
+        assert access.read_offline_history_page_v2(root)==saved
+    assert access.read_offline_history_page_v2(root)==saved
+    assert list(root.iterdir())==[db]
