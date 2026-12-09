@@ -374,3 +374,141 @@ def test_history_webdriver_stage_specific_timeout(monkeypatch):
         assert "budget="+str(budget)+"s" in str(exc.value)
         assert "private detail" not in str(exc.value)
     assert budgets==[3,75,25]
+
+
+def test_central_managed_history_runtime_browser(tmp_path,monkeypatch):
+    """Real environment selection, detached daemon, reporter, browser and reopen.
+
+    Only the runtime directory and idle/heartbeat reporting cadence are
+    overridden for the disposable fixture. No production source or sink.
+    """
+    from types import SimpleNamespace
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+    from czjLLM.job_manager.central_history_config import managed_config_digest
+    from czjLLM.job_manager.central_service import query_registry_config,query_service_snapshot
+    from czjLLM.job_manager import central_service_client as launcher
+
+    # Never inherit local monitoring or PKI settings into this test.
+    for name in tuple(os.environ):
+        if name.startswith(("GLM_CENTRAL_","GLM_WEB_")) or name=="GLM_UI_MODE":
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GLM_UI_MODE","central")
+    monkeypatch.setenv("GLM_WEB_REMOTE","off")
+    monkeypatch.setenv("GLM_WEB_HOST","127.0.0.1")
+    original_popen=subprocess.Popen
+    with tempfile.TemporaryDirectory(prefix="glm-managed-browser-") as parent:
+        parent=Path(parent)
+        allowed_runtime=set()
+        children=[]
+        monitors=[]
+        def tracked_popen(args,*a,**kw):
+            managed=(isinstance(args,list) and len(args)>=4 and
+                     args[1:3]==["-m","czjLLM.job_manager.central_service"])
+            if managed:
+                assert args[3] in allowed_runtime
+            child=original_popen(args,*a,**kw)
+            if managed:
+                children.append(child)
+            return child
+        monkeypatch.setattr(launcher.subprocess,"Popen",tracked_popen)
+
+        def make_monitor(runtime,port):
+            monitor=CentralRuntimeMonitor.from_environment()
+            assert monitor is not None and monitor.dashboard_port==port
+            monitor.runtime_dir=runtime
+            monitor.idle_timeout=6
+            monitor.interval=.25
+            monitors.append(monitor)
+            return monitor
+
+        def scenario(name,unsafe):
+            runtime=parent/("run-"+name)
+            store=tmp_path/("history-"+name)
+            allowed_runtime.add(str(runtime))
+            if unsafe:
+                store.mkdir(mode=0o755)
+            with socket.socket() as reservation:
+                reservation.bind(("127.0.0.1",0))
+                port=reservation.getsockname()[1]
+            monkeypatch.setenv("GLM_WEB_PORT",str(port))
+            monkeypatch.setenv("GLM_CENTRAL_HISTORY","on")
+            monkeypatch.setenv("GLM_CENTRAL_HISTORY_DIR",str(store))
+            keeper=make_monitor(runtime,port)
+            assert keeper.history_config.directory==store
+            if not unsafe:
+                assert not store.exists()
+            keeper.start(SimpleNamespace(total=2,n=2),SimpleNamespace(n=1))
+            _until(lambda:keeper.last_status in ("accepted","duplicate"),timeout=15)
+            digest=managed_config_digest(None,port,history=keeper.history_config)
+            assert query_registry_config(runtime)==digest
+            target=make_monitor(runtime,port)
+            completed=SimpleNamespace(n=1)
+            target.start(SimpleNamespace(total=2,n=2),completed)
+            _until(lambda:target.last_status in ("accepted","duplicate"))
+            assert publish_diagnostic(runtime,target.run_id,target.generation,DiagnosticObservation(
+                1,audit=("observed",4,1,None,None)),expected_config=digest)=="accepted"
+            completed.n=2
+            target.finish("completed")
+            _until(lambda:any(r["run_id"]==target.run_id and r["state"]=="completed"
+                for r in (query_service_snapshot(runtime) or {}).get("runs",[])))
+            target.close()
+            link=_until(lambda:query_dashboard_link(runtime))
+            return keeper,target,store,link
+
+        try:
+            keeper,target,store,link=scenario("valid",False)
+            _check_dashboard_transport(link)
+            with _browser(parent/"profile") as browser:
+                browser.call("POST","/url",{"url":link})
+                _until(lambda:browser.script('return !document.getElementById("history-health-panel").hidden'))
+                browser.click("#history-health-refresh")
+                _until(lambda:browser.script('return document.getElementById("history-health-status").textContent.startsWith("可承接")'))
+                # A healthy worker may still have a pending write. Refresh
+                # manually until the actual accepted outcome is observed.
+                def observed_save():
+                    if browser.script('return document.getElementById("history-health-refresh").disabled'):
+                        return False
+                    if browser.script('return [...document.querySelectorAll("#history-health-data dt")].some(e=>e.textContent==="已回報保存成功批次"&&e.nextElementSibling.textContent==="1")'):
+                        return True
+                    browser.click("#history-health-refresh")
+                    return False
+                _until(observed_save)
+                browser.click("#history-first")
+                _until(lambda:browser.script('return document.getElementById("history-status").textContent==="本頁查詢完成（1 筆）"'))
+                assert browser.script('return document.querySelector("#history-data tbody tr td").textContent==="'+target.run_id+'"')
+                assert browser.script('return document.getElementById("history-data").textContent.includes("25.00% (1/4)")')
+                browser.call("POST","/refresh",{})
+                _until(lambda:browser.script('return document.getElementById("history-health-panel").hidden&&document.getElementById("history-health-data").children.length===0&&document.getElementById("history-panel").hidden'))
+                assert browser.script('return location.hash===""&&localStorage.length===0&&sessionStorage.length===0')
+                keeper.finish("completed")
+                keeper.close()
+                _until(lambda:not probe_service(keeper.runtime_dir),timeout=15)
+                page=read_offline_history_page_v2(store)
+                rows=decode_terminal_history(page["terminal_packet"])["records"]
+                assert {r["run_id"] for r in rows}=={keeper.run_id,target.run_id}
+                assert aggregate_history_metrics(page["terminal_packet"],page["metric_packets"])["audit_counts"]=={"calls":4,"failures":1}
+                assert list(store.iterdir())==[store/HISTORY_FILENAME]
+                # Separate actual daemon with a refused store: same browser
+                # can see live status and explicit failure, no history data.
+                refused,other,bad,bad_link=scenario("refused",True)
+                browser.call("POST","/url",{"url":bad_link})
+                _until(lambda:browser.script('return !document.getElementById("history-health-panel").hidden'))
+                assert browser.script('return document.getElementById("history-panel")===null')
+                browser.click("#history-health-refresh")
+                _until(lambda:browser.script('return document.getElementById("history-health-status").textContent.includes("未通過")'))
+                assert browser.script('return document.getElementById("history-health-data").textContent.includes("未知")')
+                assert browser.script('return document.getElementById("runs").textContent.includes("'+other.run_id+'")')
+                refused.finish("completed")
+                refused.close()
+                _until(lambda:not probe_service(refused.runtime_dir),timeout=15)
+                assert list(bad.iterdir())==[]
+            assert children and all(child.wait(timeout=5)==0 for child in children)
+        finally:
+            for monitor in monitors:
+                monitor.close()
+            # Only process handles actually created by the tracked fixture.
+            for child in children:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+    print("CENTRAL_MANAGED_HISTORY_BROWSER_FIXTURE=real_runtime_loopback_health_sqlite_pass")

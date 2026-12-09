@@ -156,7 +156,7 @@
 - [x] #480 bounded writer merged d3feaf9; exact-head gates passed.
 - [x] #481 pre-terminal metric projection merged fe1f921; exact-head gates passed.
 - [x] #482 selected-page aggregate merged 777ed877; exact-head gates passed.
-- [x] #483 terminal transition capture accepted 6737190. [x] #484 paired v2 store 93ef8418. [x] #491 offline writer 369109d8. [x] #492 IPC 88c94de7. [x] #493 isolated lifecycle a5fe80ae. [x] #494 query 4d979438. [x] #495 ee44fa4f, #496 563d8616, #497 01d87b7b. [x] #498 real browser E2E 74935fac. [x] H1 #500 f456cd6a. [x] H2 #501 28db452b. [x] H3 #502 96667a9d. [x] H4A #503 1eb2ea48. [ ] H4B wiring/health, H5/H6 UAT; see docs/usage/web_monitor_central_history_activation_plan.md.
+- [x] #483 terminal transition capture accepted 6737190. [x] #484 paired v2 store 93ef8418. [x] #491 offline writer 369109d8. [x] #492 IPC 88c94de7. [x] #493 isolated lifecycle a5fe80ae. [x] #494 query 4d979438. [x] #495 ee44fa4f, #496 563d8616, #497 01d87b7b. [x] #498 real browser E2E 74935fac. [x] H1 #500 f456cd6a. [x] H2 #501 28db452b. [x] H3 #502 96667a9d. [x] H4A #503 1eb2ea48. [x] H4B #504 f6eff54f. [ ] H4C health, H5 managed browser/TLS, H6 UAT; see docs/usage/web_monitor_central_history_activation_plan.md.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
 - LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
