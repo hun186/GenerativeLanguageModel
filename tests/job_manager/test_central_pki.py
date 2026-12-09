@@ -2865,8 +2865,11 @@ def test_managed_lan_history_https_restart_and_readback(tmp_path,monkeypatch):
         running=RunObservation(1,2,2,1)
         terminal=RunObservation(2,2,2,2,"completed")
         def launch():
-            assert launcher.ensure_service(runtime,idle_timeout=6,startup_timeout=10,
+            ready=launcher.ensure_service(runtime,idle_timeout=6,startup_timeout=10,
                        dashboard_port=port,operator_registry=tls,history_config=history)
+            if not ready:
+                pytest.fail("managed LAN history launch failed; owned child return codes: "+
+                            str([child.poll() for child in children]),pytrace=False)
             assert query_registry_config(runtime)==expected
             url=urlsplit(query_dashboard_link(runtime))
             assert url.scheme=="https" and url.hostname=="127.0.0.1" and url.port==port
@@ -2972,3 +2975,37 @@ def test_managed_lan_history_https_restart_and_readback(tmp_path,monkeypatch):
                     child.kill()
                     child.wait(timeout=5)
     print("CENTRAL_MANAGED_HISTORY_LAN_FIXTURE=verified_https_restart_sqlite_pass")
+
+
+def test_lan_https_same_port_rebind_without_concurrent_listener(tmp_path):
+    import http.client
+    import socket
+    from contextlib import closing
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    tls=LanMonitorTLS("127.0.0.1",tmp_path/"pki-rebind")
+    runtime=tmp_path/"runtime"
+    with DashboardServer(runtime,0,tls=tls) as first:
+        port=first.server_port
+        assert first.socket.getsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR)==1
+        if hasattr(socket,"SO_REUSEPORT"):
+            assert first.socket.getsockopt(socket.SOL_SOCKET,socket.SO_REUSEPORT)==0
+        first.start_managed()
+        try:
+            # An active listener is exclusive even with address reuse.
+            with closing(socket.socket()) as rival:
+                rival.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+                with pytest.raises(OSError):
+                    rival.bind(("127.0.0.1",port))
+            context=ssl.create_default_context(cafile=str(tls.directory/"identity-v1"/"ca.pem"))
+            with closing(http.client.HTTPSConnection("127.0.0.1",port,context=context,timeout=5)) as conn:
+                conn.request("GET","/")
+                res=conn.getresponse()
+                assert res.status==200
+                res.read()
+        finally:
+            first.close_managed()
+    with DashboardServer(runtime,port,tls=tls) as second:
+        assert second.server_port==port and second.access!=first.access
+    with DashboardServer(runtime,0) as legacy:
+        assert legacy.socket.getsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR)==0
