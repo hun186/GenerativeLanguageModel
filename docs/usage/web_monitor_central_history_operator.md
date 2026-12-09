@@ -37,3 +37,6 @@ IP 僅示例，必須是服務網路命名空間實際配置的 IPv4。Docker br
 隔離 Hosted 比較採 OFF/ON/ON/OFF 順序，每次新服務、16 個相同任務、每個三次 IPC（register/diagnostic/terminal）、相同 .15 秒節奏與 0.75 秒固定 settle；四次相同 live snapshot。採 ready 後至 idle exit 前的 CPU 秒、RSS 取樣值、procfs I/O、IPC nearest-rank P50/P95/max，獨立重開 SQLite 檢查 ON 的全部 16 筆與 audit；OFF 不建立 store。RSS 是取樣最大值，不是 OS 真正 peak；未量測 browser、GPU、實體 LAN、整個 GLM pipeline 或 SQL/ES sink；不制定硬性效能門檻或從小樣本外推正式吞吐。實際數值需以 CI receipt 為準。
 
 參考既有文件：web_monitor_central_lan_https.md、web_monitor_central_operator_acceptance.md、web_monitor_central_history_activation_plan.md。
+
+
+初次 Hosted 實測證據已保存於 [web_monitor_central_history_resource_evidence.md](web_monitor_central_history_resource_evidence.md)，包括逐輪原始 receipt、計算方法與限制。工作負載固定節奏，不能把耗時差異視為正式推論吞吐損失。正式版本及資源門檻仍待核准。
