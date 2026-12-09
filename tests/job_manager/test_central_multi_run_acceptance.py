@@ -1446,10 +1446,19 @@ def test_central_history_query_worker_serializes_reads_and_writes(tmp_path, monk
     receipt=w.snapshot()
     assert receipt["submitted"]==receipt["results"]["accepted"]==3
     assert receipt["results"]["uncertain"]==0
+    query=receipt["query"]
+    reasons=query["request_reasons"]
+    assert reasons["invalid_request"]==1 and reasons["other_cursor_busy"]>=1
+    assert reasons["write_priority"]>=1 and reasons["same_cursor_pending"]>=1
+    assert reasons["cache_hit"]>=2 and reasons["cache_unavailable"]>=1
+    assert reasons["closed"]>=1 and reasons["scheduled"]>=4
+    assert query["read_results"]["invalidated"]==1
+    assert query["read_results"]["ready"]>=2 and query["read_results"]["unavailable"]>=1
     assert len(original(root)["records"])==3
     default=worker.DisposableHistoryWriter(root,version=2)
     try:
         assert default.request_history_page()==("disabled",None)
+        assert "query" not in default.snapshot()
     finally:
         assert default.close(timeout=5)
 
@@ -2403,6 +2412,7 @@ def test_central_managed_history_concurrent_readers_resource_observation(tmp_pat
                     "elapsed_seconds":round(elapsed,6),"service":_resource_delta(before,after),
                     "rss_sample_max_kib":max(rss),"http_counts":dict(counts),
                     "admission":admitted,"writer_results":writer["results"],
+                    "query_observation":writer["query"],
                     "independent_reopen_rows":saved})
             finally:
                 stop.set()
