@@ -155,7 +155,7 @@ def _apply_bound_registration(registry, packet, registry_config, *, history_admi
     return apply_packet(registry, packet[prefix_len+65:], history_admission=history_admission)
 
 
-def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None, registry_config=None, history_admission=None):
+def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None, registry_config=None, history_admission=None, require_bound=False):
     """One bounded request on a connected same-UID Linux Unix seqpacket.
 
     Return True only if a complete allowed reply was sent. Unauthorized peers receive
@@ -180,12 +180,20 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
         elif len(packet) > comparison.MAX_COMPARISON_PACKET:
             status = "invalid_request"
         elif packet.startswith(comparison.WRITE):
+            if require_bound:
+                status = "configuration_mismatch"
+                reply = json.dumps({"schema": 1, "status": status}, separators=(",", ":")).encode("ascii")
+                return conn.send(reply) == len(reply)
             try:
                 run_id, generation, seq, data = comparison.decode_update(packet)
                 status = registry.publish_comparison(run_id, generation, seq, data)
             except ValueError:
                 status = "invalid_request"
         elif packet.startswith(activity.WRITE):
+            if require_bound:
+                status = "configuration_mismatch"
+                reply = json.dumps({"schema": 1, "status": status}, separators=(",", ":")).encode("ascii")
+                return conn.send(reply) == len(reply)
             try:
                 run_id, generation, sequence, data = activity.decode_update(packet)
                 status = registry.publish_worker_activity(run_id, generation, sequence, data)
@@ -206,6 +214,10 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
             except ValueError:
                 status = "invalid_request"
         elif packet.startswith(quality.WRITE):
+            if require_bound:
+                status = "configuration_mismatch"
+                reply = json.dumps({"schema": 1, "status": status}, separators=(",", ":")).encode("ascii")
+                return conn.send(reply) == len(reply)
             try:
                 run_id, generation, sequence, data = quality.decode_update(packet)
                 status = registry.publish_quality(run_id, generation, sequence, data)
@@ -235,6 +247,10 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
             reply = encode_snapshot(registry)
             return conn.send(reply) == len(reply)
         elif packet.startswith(WRITE_PREFIX):
+            if require_bound:
+                status = "configuration_mismatch"
+                reply = json.dumps({"schema": 1, "status": status}, separators=(",", ":")).encode("ascii")
+                return conn.send(reply) == len(reply)
             try:
                 run_id, generation, obs = decode_update(packet)
                 status = registry.publish_diagnostic(run_id, generation, obs)
@@ -250,7 +266,8 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
             status = _apply_bound_registration(registry, packet, registry_config,
                                                history_admission=history_admission)
         else:
-            status = apply_packet(registry, packet, history_admission=history_admission)
+            status = ("configuration_mismatch" if require_bound else
+                      apply_packet(registry, packet, history_admission=history_admission))
         if status not in _STATUSES:
             return False
         reply = json.dumps({"schema": 1, "status": status},

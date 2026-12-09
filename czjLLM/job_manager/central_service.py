@@ -30,7 +30,7 @@ from czjLLM.job_manager.central_singleton import SingletonLease, SingletonUnavai
 from czjLLM.job_manager.web_monitor_tls import _valid_bind
 from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
 from czjLLM.job_manager.central_managed_config import (
-    CONFIG_REQUEST, registry_config_digest, validate_maintenance_policy,
+    CONFIG_REQUEST, validate_maintenance_policy,
 )
 
 from czjLLM.job_manager import central_audit_comparison as comparison
@@ -218,7 +218,7 @@ def _remove_stale(path):
 
 def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                 dashboard_port=None, operator_registry=None, maintenance_days=None,
-                maintenance_interval=3600, _history_fixture=None):
+                maintenance_interval=3600, _history_fixture=None, history_config=None):
     """Hold singleton through cleanup; serialize admission vs idle closure.
 
     No other thread mutates the registry. A request not yet accepted when
@@ -243,6 +243,16 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
         pki = Path(operator_registry.directory).resolve()
         if runtime == pki or runtime in pki.parents or pki in runtime.parents:
             raise ValueError("runtime and persistent PKI directories must be separate")
+    from czjLLM.job_manager.central_history_config import (
+        validate_history_location, managed_config_digest, prepare_history_store,
+    )
+    if history_config is not None:
+        if _history_fixture is not None:
+            raise ValueError("history config and fixture are mutually exclusive")
+        validate_history_location(history_config, path.parent,
+                                  None if operator_registry is None else operator_registry.directory)
+        managed_config_digest(operator_registry, dashboard_port, history=history_config,
+                              maintenance_days=maintenance_days, maintenance_interval=maintenance_interval)
     if _history_fixture is not None:
         from czjLLM.job_manager.central_history_fixture import DisposableHistorySession
         if type(_history_fixture) is not DisposableHistorySession or not _history_fixture.is_new:
@@ -265,6 +275,18 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                 path.chmod(0o600)
                 listener.listen(16)
                 listener.settimeout(0.2)
+                if history_config is not None:
+                    from czjLLM.job_manager.central_history_fixture import DisposableHistorySession
+                    # Only the runtime singleton owner may prepare the store.
+                    # Storage refusal does not prevent live monitoring.
+                    config_digest = managed_config_digest(operator_registry, dashboard_port,
+                        history=history_config, maintenance_days=maintenance_days,
+                        maintenance_interval=maintenance_interval)
+                    result = prepare_history_store(history_config, path.parent,
+                        pki_dir=None if operator_registry is None else operator_registry.directory)
+                    if result in ("created", "existing_v2"):
+                        _history_fixture = DisposableHistorySession(history_config.directory,
+                                                                    enable_queries=True)
                 if _history_fixture is not None:
                     history_admission = _history_fixture.start(
                         registry, path.parent,
@@ -287,7 +309,7 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                                      if history_started else None))
                         dashboard.start_managed()
                         if operator_registry is not None:
-                            config_digest = registry_config_digest(operator_registry, dashboard_port,
+                            config_digest = managed_config_digest(operator_registry, dashboard_port, history=history_config,
                                 maintenance_days=maintenance_days, maintenance_interval=maintenance_interval)
                     except (OSError, ValueError, RuntimeError):
                         if dashboard is not None:
@@ -295,6 +317,10 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         dashboard = None
                         if operator_registry is not None:
                             return 3
+                        if history_config is not None and history_started:
+                            _history_fixture.finish()
+                            history_admission = None
+                            history_started = False
                 while not registry.shutdown_eligible():
                     try:
                         conn, _ = listener.accept()
@@ -304,7 +330,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         handle_registration(conn, registry, allow_readiness=True, allow_snapshot=True,
                                             dashboard_link=(dashboard.available_operator_url if dashboard is not None else None),
                                             registry_config=config_digest,
-                                            history_admission=history_admission)
+                                            history_admission=history_admission,
+                                            require_bound=history_config is not None)
                 return 0
             finally:
                 try:
@@ -329,6 +356,7 @@ def main():
     parser.add_argument("--idle-timeout", type=float, default=7200)
     parser.add_argument("--heartbeat-timeout", type=float, default=20)
     parser.add_argument("--dashboard-port", type=int, default=None)
+    parser.add_argument("--history-dir")
     parser.add_argument("--lan-pki-dir")
     parser.add_argument("--lan-host")
     parser.add_argument("--operator-pki-dir")
@@ -357,10 +385,15 @@ def main():
             operator_registry = LanMonitorTLS(args.lan_host, Path(args.lan_pki_dir))
         elif args.operator_pki_dir is not None:
             operator_registry = OperatorRegistryTLS(*registry_args)
+        history_config = None
+        if args.history_dir is not None:
+            from czjLLM.job_manager.central_history_config import ManagedHistoryConfig
+            history_config = ManagedHistoryConfig(args.history_dir)
         return run_service(args.runtime_dir, idle_timeout=args.idle_timeout,
                            heartbeat_timeout=args.heartbeat_timeout, dashboard_port=args.dashboard_port,
                            operator_registry=operator_registry, maintenance_days=args.maintenance_days,
-                           maintenance_interval=args.maintenance_interval)
+                           maintenance_interval=args.maintenance_interval,
+                           history_config=history_config)
     except (OSError, ValueError, SingletonUnavailable, OverflowError, PKIUnavailable):
         return 3
 

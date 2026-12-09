@@ -2050,3 +2050,64 @@ def test_central_managed_history_prepare_no_recursive_or_unsafe_creation(tmp_pat
     (residue/"unknown").write_bytes(b"keep")
     assert prepare(residue)=="unavailable"
     assert (residue/"unknown").read_bytes()==b"keep"
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux managed history actual daemon fixture")
+def test_central_managed_history_service_config_binding_and_refusal(tmp_path):
+    import socket
+    from czjLLM.job_manager.central_history_config import ManagedHistoryConfig,managed_config_digest
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME,read_offline_history_page_v2
+    from czjLLM.job_manager.central_terminal_history import decode_terminal_history
+    from czjLLM.job_manager.central_service import (
+        probe_service,query_registry_config,query_service_snapshot,publish_service,
+        publish_diagnostic,query_dashboard_link,
+    )
+    from czjLLM.job_manager.central_service_client import ensure_service,publish_reconnecting
+    with tempfile.TemporaryDirectory(prefix="glm-history-config-") as parent:
+        parent=Path(parent)
+        for name,unsafe in (("valid",False),("refused",True)):
+            runtime=parent/("run-"+name)
+            store=tmp_path/("store-"+name)
+            if unsafe:
+                store.mkdir(mode=0o755)
+            with socket.socket() as reservation:
+                reservation.bind(("127.0.0.1",0))
+                port=reservation.getsockname()[1]
+            config=ManagedHistoryConfig(store)
+            digest=managed_config_digest(None,port,history=config)
+            child=subprocess.Popen([sys.executable,"-m","czjLLM.job_manager.central_service",
+                str(runtime),"--idle-timeout","3","--dashboard-port",str(port),
+                "--history-dir",str(store)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            try:
+                _until(lambda:probe_service(runtime))
+                assert query_registry_config(runtime)==digest
+                assert ensure_service(runtime,dashboard_port=port,history_config=config)
+                wrong=ManagedHistoryConfig(tmp_path/"other")
+                assert not ensure_service(runtime,dashboard_port=port,history_config=wrong)
+                assert not wrong.directory.exists()
+                rid="1"*32; gen="f"*32
+                running=RunObservation(1,2,2,1)
+                assert publish_service(runtime,rid,gen,running,register=True)=="configuration_mismatch"
+                assert publish_service(runtime,rid,gen,running,register=True,
+                    expected_config="0"*64)=="configuration_mismatch"
+                assert query_service_snapshot(runtime)["runs"]==[]
+                assert publish_reconnecting(runtime,rid,gen,running,dashboard_port=port,
+                    history_config=config)=="accepted"
+                obs=DiagnosticObservation(1,audit=("observed",4,1,None,None))
+                assert publish_diagnostic(runtime,rid,gen,obs)=="configuration_mismatch"
+                assert publish_diagnostic(runtime,rid,gen,obs,expected_config=digest)=="accepted"
+                assert query_dashboard_link(runtime)
+                assert publish_reconnecting(runtime,rid,gen,RunObservation(2,2,2,2,"completed"),
+                    dashboard_port=port,history_config=config)=="accepted"
+                assert query_service_snapshot(runtime)["counts"]["completed"]==1
+                assert child.wait(timeout=12)==0
+            finally:
+                if child.poll() is None:
+                    child.kill();child.wait(timeout=5)
+            if unsafe:
+                assert list(store.iterdir())==[]
+            else:
+                assert (store/HISTORY_FILENAME).is_file()
+                page=read_offline_history_page_v2(store)
+                assert [r["run_id"] for r in decode_terminal_history(page["terminal_packet"])["records"]]==[rid]
+                assert len(page["metric_packets"])==1
