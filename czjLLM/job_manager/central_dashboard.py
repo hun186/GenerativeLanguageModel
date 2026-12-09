@@ -27,7 +27,7 @@ class DashboardServer(HTTPServer):
     def __init__(self, runtime_dir, port, *, snapshot_provider=None, diagnostic_provider=None,
                  comparison_provider=None, quality_provider=None, worker_activity_provider=None,
                  tls=None, operator_registry=None, maintenance_days=None, maintenance_interval=3600,
-                 _history_writer=None):
+                 _history_writer=None, _history_health=None):
         if sys.platform != "linux" or type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Linux dashboard only")
         if tls is not None and type(tls) not in (MonitorTLS, LanMonitorTLS):
@@ -44,6 +44,11 @@ class DashboardServer(HTTPServer):
             if (type(_history_writer) is not DisposableHistoryWriter
                     or not _history_writer.queries_enabled):
                 raise ValueError("explicit query-enabled history fixture required")
+        if _history_health is not None:
+            from czjLLM.job_manager.central_history_health import HistoryHealth
+            if type(_history_health) is not HistoryHealth:
+                raise ValueError("invalid history health provider")
+        self._history_health = _history_health
         self._history_writer = _history_writer
         self._operator_registry = operator_registry
         self._lan_tls = tls if type(tls) is LanMonitorTLS else None
@@ -316,6 +321,9 @@ class _Handler(BaseHTTPRequestHandler):
         if self.server._history_writer is not None:
             from czjLLM.job_manager.central_history_dashboard_assets import history_assets
             html, css, js = history_assets(html, css, js)
+        if self.server._history_health is not None:
+            from czjLLM.job_manager.central_history_health_assets import history_health_assets
+            html, css, js = history_health_assets(html, css, js)
         assets = {"/": (html, "text/html; charset=utf-8"),
                   "/dashboard.css": (css, "text/css; charset=utf-8"),
                   "/dashboard.js": (js, "text/javascript; charset=utf-8")}
@@ -328,7 +336,8 @@ class _Handler(BaseHTTPRequestHandler):
         activity_view = re.fullmatch(r"/api/runs/([0-9a-f]{32})/worker-activity", self.path)
         history_page = (re.fullmatch(r"/api/history(?:/([0-9a-f]{32}))?", self.path)
                         if self.server._history_writer is not None else None)
-        if self.path != "/api/runs" and detail is None and diagnostic is None and grouped is None and quality_view is None and activity_view is None and history_page is None:
+        history_health = self.path == "/api/history-health" and self.server._history_health is not None
+        if self.path != "/api/runs" and detail is None and diagnostic is None and grouped is None and quality_view is None and activity_view is None and history_page is None and not history_health:
             return self._send(404, "not found")
         supplied = self.headers.get_all("Authorization")
         expected = "Bearer " + self.server.access
@@ -336,6 +345,15 @@ class _Handler(BaseHTTPRequestHandler):
                 or not supplied[0].isascii()
                 or not hmac.compare_digest(supplied[0], expected)):
             return self._send(401, "unauthorized")
+        if history_health:
+            try:
+                body = json.dumps(self.server._history_health.snapshot(), ensure_ascii=True,
+                                  allow_nan=False, separators=(",", ":"))
+                if len(body) > 4096:
+                    raise ValueError("health response over budget")
+            except Exception:
+                return self._send(503, '{"status":"unavailable"}', "application/json")
+            return self._send(200, body, "application/json")
         if history_page is not None:
             from czjLLM.job_manager.central_history_query import MAX_HISTORY_VIEW_BYTES
             status, payload = self.server._history_writer.request_history_page(

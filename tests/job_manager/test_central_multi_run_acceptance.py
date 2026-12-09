@@ -1898,6 +1898,9 @@ def test_central_history_storage_budget_known_refusal_and_live_ack(tmp_path,monk
     admission=fixture.start(reg,tmp_path/"runtime")
     assert admission is not None
     w=fixture.dashboard_writer()
+    from czjLLM.job_manager.central_history_health import HistoryHealth
+    health=HistoryHealth("created",fixture)
+    assert health.snapshot()["status"]=="accepting"
     generation="f"*32
     def terminal(n):
         rid=format(n,"032x")
@@ -1913,6 +1916,8 @@ def test_central_history_storage_budget_known_refusal_and_live_ack(tmp_path,monk
             receipt=w.snapshot()
             assert receipt["submitted"]==1 and receipt["results"]["accepted"]==0
             assert receipt["results"]["uncertain"]==0 and not receipt["halted"]
+            assert health.snapshot()["status"]=="refusals_observed"
+            assert health.snapshot()["writer"]["results"]["storage_budget_exceeded"]==1
             assert admission.snapshot()["admission"]["queued"]==1
             assert reg.snapshot()["counts"]["completed"]==1
             assert db.read_bytes()==before
@@ -2096,10 +2101,37 @@ def test_central_managed_history_service_config_binding_and_refusal(tmp_path):
                 obs=DiagnosticObservation(1,audit=("observed",4,1,None,None))
                 assert publish_diagnostic(runtime,rid,gen,obs)=="configuration_mismatch"
                 assert publish_diagnostic(runtime,rid,gen,obs,expected_config=digest)=="accepted"
-                assert query_dashboard_link(runtime)
+                link=query_dashboard_link(runtime)
+                assert link
+                token=urlsplit(link).fragment
+                def health_request(path,auth=True):
+                    from contextlib import closing
+                    with closing(http.client.HTTPConnection("127.0.0.1",port,timeout=2)) as conn:
+                        conn.request("GET",path,headers={"Authorization":"Bearer "+token} if auth else {})
+                        res=conn.getresponse()
+                        assert res.getheader("Cache-Control")=="no-store"
+                        return res.status,res.read()
+                assert health_request("/api/history-health",False)[0]==401
+                assert health_request("/api/history-health?path=x")[0]==404
+                assert b'id="history-health-panel"' in health_request("/")[1]
+                status,raw=health_request("/api/history-health")
+                data=json.loads(raw)
+                assert status==200 and data["scope"]=="current_service_generation"
+                assert data["independent_readback_verified"] is False
+                assert str(store).encode() not in raw and token.encode() not in raw
+                if unsafe:
+                    assert data["status"]=="unavailable" and data["writer"] is None
+                    assert health_request("/api/history")[0]==404
+                else:
+                    assert data["status"]=="accepting" and data["writer"]["submitted"]==0
                 assert publish_reconnecting(runtime,rid,gen,RunObservation(2,2,2,2,"completed"),
                     dashboard_port=port,history_config=config)=="accepted"
                 assert query_service_snapshot(runtime)["counts"]["completed"]==1
+                if not unsafe:
+                    def saved():
+                        code,raw=health_request("/api/history-health")
+                        return code==200 and json.loads(raw)["writer"]["results"]["accepted"]==1
+                    _until(saved)
                 assert child.wait(timeout=12)==0
             finally:
                 if child.poll() is None:
@@ -2111,3 +2143,20 @@ def test_central_managed_history_service_config_binding_and_refusal(tmp_path):
                 page=read_offline_history_page_v2(store)
                 assert [r["run_id"] for r in decode_terminal_history(page["terminal_packet"])["records"]]==[rid]
                 assert len(page["metric_packets"])==1
+
+
+def test_central_managed_history_health_assets_default_and_reset():
+    from czjLLM.job_manager.central_dashboard_assets import HTML,CSS,JS,LAN_HTML,LAN_CSS,LAN_JS
+    from czjLLM.job_manager.central_history_dashboard_assets import history_assets
+    from czjLLM.job_manager.central_history_health_assets import history_health_assets
+    for original in ((HTML,CSS,JS),(LAN_HTML,LAN_CSS,LAN_JS)):
+        assert "history-health-panel" not in original[0]
+        for base in (original,history_assets(*original)):
+            h,c,j=history_health_assets(*base)
+            assert 'id="history-health-panel"' in h
+            assert 'function clear(message){\n resetHistoryHealth();' in j
+            assert 'function render(data){\n revealHistoryHealth();' in j
+            assert 'fetch("/api/history-health"' in j
+            assert 'localStorage' not in j and 'sessionStorage' not in j and 'innerHTML' not in j
+            if base!=original:
+                assert 'resetHistoryPanel();resetHistoryHealth();return;' in j
