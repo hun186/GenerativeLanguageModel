@@ -271,6 +271,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
             config_digest = None
             history_admission = None
             history_started = False
+            history_health = None
+            provision_result = None
             try:
                 path.chmod(0o600)
                 listener.listen(16)
@@ -284,6 +286,7 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         maintenance_interval=maintenance_interval)
                     result = prepare_history_store(history_config, path.parent,
                         pki_dir=None if operator_registry is None else operator_registry.directory)
+                    provision_result = result
                     if result in ("created", "existing_v2"):
                         _history_fixture = DisposableHistorySession(history_config.directory,
                                                                     enable_queries=True)
@@ -292,6 +295,9 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         registry, path.parent,
                         None if operator_registry is None else operator_registry.directory)
                     history_started = True
+                if history_config is not None:
+                    from czjLLM.job_manager.central_history_health import HistoryHealth
+                    history_health = HistoryHealth(provision_result, _history_fixture)
                 if dashboard_port is not None:
                     from czjLLM.job_manager.central_dashboard import DashboardServer
                     try:
@@ -306,7 +312,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                     maintenance_days=maintenance_days,
                                                     maintenance_interval=maintenance_interval,
                                                     _history_writer=(_history_fixture.dashboard_writer()
-                                                                     if history_started else None))
+                                                                     if history_started else None),
+                                                    _history_health=history_health)
                         dashboard.start_managed()
                         if operator_registry is not None:
                             config_digest = managed_config_digest(operator_registry, dashboard_port, history=history_config,
