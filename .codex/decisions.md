@@ -163,3 +163,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - P0 Docker: independent opt-in bind; no weakening TLS/Host/Origin/bearer, no guessing external identity or auto firewall changes. Zero-script-IP requires trusted deployment metadata; Docker/Windows validation pending.
 
 - P0 portable LAN identity candidate: trusted one-line deployment host file, explicit native unique-address auto mode, known containers refuse inference; existing explicit/default loopback unchanged. No per-script IP after deployment metadata; no automatic CA rotation. See LAN runbook.
+
+- P0 Docker candidate requires actual bridge publish verified TLS and authenticated live read, strict denials and disposable owned cleanup in Hosted Linux; loopback host publication only, physical LAN/Windows separate.
