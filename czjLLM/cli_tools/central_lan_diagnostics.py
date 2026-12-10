@@ -10,8 +10,9 @@ import ssl
 import sys
 
 from czjLLM.job_manager.central_managed_config import (
-    lan_managed_from_environment, registry_config_digest,
+    lan_managed_from_environment,
 )
+from czjLLM.job_manager.central_history_config import history_from_environment, managed_config_digest
 from czjLLM.job_manager.central_service import probe_service, query_registry_config
 from czjLLM.job_manager.central_pki import (
     IDENTITY, PKIUnavailable, _trusted_parent, _private_dir, _private_file,
@@ -86,7 +87,8 @@ def collect(runtime, env):
         if configured is None:
             return result
         config, port = configured
-        expected = registry_config_digest(config, port)
+        history = history_from_environment(env, runtime, dashboard_port=port, pki_dir=config.directory)
+        expected = managed_config_digest(config, port, history=history)
     except (OSError, ValueError, RuntimeError):
         return result
     result["host"], result["port"] = config.host, port

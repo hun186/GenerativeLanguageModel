@@ -3109,6 +3109,54 @@ def test_lan_portable_deployment_identity(tmp_path, monkeypatch):
         lan_from_environment({**env,"GLM_WEB_HOST":"auto"}, runtime, root)
 
 
+def test_lan_startup_receipt_safe_and_bounded(tmp_path, monkeypatch, capfd):
+    from czjLLM.job_manager import central_lan_startup as startup
+    from czjLLM.job_manager import central_runtime_monitor as monitor
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    from czjLLM.job_manager.central_history_config import managed_config_digest
+    cfg = LanMonitorTLS("192.168.254.254", tmp_path/"pki", "0.0.0.0")
+    runtime = tmp_path/"run"
+    monkeypatch.setattr(startup, "_local_bind", lambda _: False)
+    assert startup.observe_lan_startup(runtime, cfg, 9010, None, None) == "namespace_bind_unavailable"
+    monkeypatch.setattr(startup, "_local_bind", lambda _: True)
+    monkeypatch.setattr(startup, "probe_service", lambda _: False)
+    assert startup.observe_lan_startup(runtime, cfg, 9010, None, None) == "registry_unavailable"
+    monkeypatch.setattr(startup, "probe_service", lambda _: True)
+    monkeypatch.setattr(startup, "query_registry_config", lambda _: "0"*64)
+    assert startup.observe_lan_startup(runtime, cfg, 9010, None, None) == "configuration_mismatch"
+    monkeypatch.setattr(startup, "query_registry_config", lambda _: managed_config_digest(cfg, 9010))
+    assert startup.observe_lan_startup(runtime, cfg, 9010, None, None) == "registration_unconfirmed"
+    monkeypatch.setattr(startup, "_tls_probe", lambda *_: "https_unavailable")
+    assert startup.observe_lan_startup(runtime, cfg, 9010, None, "accepted") == "https_unverified"
+    monkeypatch.setattr(startup, "_tls_probe", lambda *_: "verified_api_denied")
+    assert startup.observe_lan_startup(runtime, cfg, 9010, None, "accepted") == "local_https_verified"
+    startup.emit_lan_notice("local_https_verified", cfg, 9010)
+    out = capfd.readouterr().err
+    assert "https://192.168.254.254:9010/" in out and "external reachability not verified" in out
+    assert str(tmp_path) not in out and "Bearer" not in out
+    reporter = monitor.CentralRuntimeMonitor(runtime, dashboard_port=9010, operator_registry=cfg)
+    values = iter(("registry_unavailable", "registry_unavailable", "local_https_verified"))
+    calls = []
+    def observed(*args):
+        calls.append(True)
+        return next(values)
+    monkeypatch.setattr(monitor, "observe_lan_startup", observed)
+    clock = [10.0]
+    monkeypatch.setattr(monitor.time, "monotonic", lambda: clock[0])
+    reporter._observe_lan_startup()
+    reporter._observe_lan_startup()
+    clock[0] += 31
+    reporter._observe_lan_startup()
+    clock[0] += 31
+    reporter._observe_lan_startup()
+    clock[0] += 31
+    reporter._observe_lan_startup()
+    assert len(calls) == 3
+    out = capfd.readouterr().err
+    assert out.count("registry_unavailable") == 1 and out.count("local_https_verified") == 1
+    assert not runtime.exists() and not cfg.directory.exists()
+
+
 
 def test_native_lan_auto_enumerates_secondary_ipv4(monkeypatch):
     import json
@@ -3131,3 +3179,105 @@ def test_native_lan_auto_enumerates_secondary_ipv4(monkeypatch):
     monkeypatch.setattr(identity.shutil, "which", lambda *_a, **_kw: None)
     with pytest.raises(ValueError):
         identity.native_private_addresses()
+
+
+def test_lan_startup_slow_probe_does_not_block_terminal_registration(tmp_path, monkeypatch):
+    import threading
+    from types import SimpleNamespace
+    from czjLLM.job_manager import central_runtime_monitor as monitor
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+    probe_entered, release_probe, terminal_seen = threading.Event(), threading.Event(), threading.Event()
+    cfg = LanMonitorTLS("192.168.254.254", tmp_path/"pki", "0.0.0.0")
+    runtime = tmp_path/"run"
+    def publish(_runtime, _run_id, _generation, observation, **_kw):
+        if observation.state == "completed":
+            terminal_seen.set()
+        return "accepted"
+    def blocked_probe(*args):
+        probe_entered.set()
+        release_probe.wait(10)
+        return "local_https_verified"
+    monkeypatch.setattr(monitor, "publish_reconnecting", publish)
+    monkeypatch.setattr(monitor, "observe_lan_startup", blocked_probe)
+    reporter = monitor.CentralRuntimeMonitor(runtime, interval=.05, dashboard_port=9010,
+                                             operator_registry=cfg)
+    bars = SimpleNamespace(total=2, n=2)
+    try:
+        reporter.start(bars, bars)
+        assert probe_entered.wait(3)
+        reporter.finish("completed")
+        assert terminal_seen.is_set()
+        assert not release_probe.is_set()
+    finally:
+        reporter.close()
+        release_probe.set()
+        if reporter._lan_notice_thread is not None:
+            reporter._lan_notice_thread.join(timeout=3)
+
+
+def test_lan_invalid_configuration_notice_is_not_compute_thread(monkeypatch):
+    import threading
+    from czjLLM.job_manager import central_runtime_monitor as monitor
+    entered, release = threading.Event(), threading.Event()
+    def invalid(*args):
+        raise ValueError("private test detail")
+    def notice(status, *_args):
+        assert status == "configuration_rejected"
+        assert threading.current_thread() is not threading.main_thread()
+        entered.set()
+        release.wait(5)
+    monkeypatch.setenv("GLM_UI_MODE", "central")
+    monkeypatch.setenv("GLM_WEB_REMOTE", "lan")
+    monkeypatch.setattr(monitor, "lan_managed_from_environment", invalid)
+    monkeypatch.setattr(monitor, "emit_lan_notice", notice)
+    try:
+        assert monitor.CentralRuntimeMonitor.from_environment() is None
+        assert entered.wait(3)
+    finally:
+        release.set()
+
+
+def test_lan_notice_full_stderr_pipe_does_not_block_or_abort(tmp_path):
+    """Real subprocess, full stderr pipe held undrained through process exit."""
+    import fcntl
+    import os
+    import subprocess
+    import sys
+    import textwrap
+    reader, writer = os.pipe()
+    original_flags = fcntl.fcntl(writer, fcntl.F_GETFL)
+    child = None
+    try:
+        # Fill before launch and restore original blocking mode. Child must
+        # not change flags shared with the parent or need the pipe drained.
+        os.set_blocking(writer, False)
+        while True:
+            try:
+                os.write(writer, b"x" * 4096)
+            except BlockingIOError:
+                break
+        os.set_blocking(writer, True)
+        code = textwrap.dedent("""
+            import threading
+            from czjLLM.job_manager.central_lan_startup import emit_lan_notice
+            from types import SimpleNamespace
+            cfg = SimpleNamespace(host="192.168.254.254")
+            worker = threading.Thread(target=lambda: (
+                emit_lan_notice("configuration_rejected"),
+                emit_lan_notice("local_https_verified", cfg, 9010)
+            ), daemon=True)
+            worker.start()
+            worker.join(timeout=2)
+            assert not worker.is_alive()
+        """)
+        child = subprocess.Popen([sys.executable, "-c", code],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=writer)
+        assert child.wait(timeout=8) == 0
+        assert fcntl.fcntl(writer, fcntl.F_GETFL) == original_flags
+    finally:
+        if child is not None and child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+        os.close(writer)
+        os.close(reader)
