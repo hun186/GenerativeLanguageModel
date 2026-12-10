@@ -45,6 +45,11 @@ def _tls_probe(config, port):
     except (OSError, ValueError, PKIUnavailable):
         return "ca_unavailable"
     conn = http.client.HTTPSConnection(config.host, port, context=context, timeout=3)
+    # Local listener probe preserves advertised TLS identity and HTTP Host.
+    if config.bind_host != config.host:
+        target = "127.0.0.1" if config.bind_host == "0.0.0.0" else config.bind_host
+        conn._create_connection = lambda address, *a, **kw: socket.create_connection(
+            (target, address[1]), *a, **kw)
     try:
         conn.request("GET", "/api/runs", headers={"Connection": "close"})
         response = conn.getresponse()
@@ -60,7 +65,7 @@ def _tls_probe(config, port):
 def collect(runtime, env):
     result = {"schema": 1, "scope": "local_lan_diagnostics",
               "status": "invalid_configuration", "host": None, "port": None,
-              "namespace_bind": "not_checked", "container_hint": None,
+              "namespace_bind": "not_checked", "bind_host": None, "container_hint": None,
               "registry": "not_checked", "configuration": "not_checked",
               "https": "not_checked", "windows_reachability_verified": False,
               "browser_trust_verified": False, "production_deployed": False}
@@ -85,7 +90,8 @@ def collect(runtime, env):
     except (OSError, ValueError, RuntimeError):
         return result
     result["host"], result["port"] = config.host, port
-    result["namespace_bind"] = "available" if _local_bind(config.host) else "unavailable"
+    result["bind_host"] = config.bind_host
+    result["namespace_bind"] = "available" if _local_bind(config.bind_host) else "unavailable"
     if not probe_service(runtime):
         result["registry"] = "unavailable"
         result["status"] = "registry_unavailable"

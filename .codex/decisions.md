@@ -159,3 +159,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - 2026-12-06 CENTRAL-05 owner scope correction: ordinary exact-head CI/scan/Codex Code Review, resolved findings, parents, existing owner and UAT gates; extra independent review optional unless explicitly required. No obsolete V1 management tools; preserve history, no rollout. AGENTS.md; #468 comment 7441083556.
 
 - CENTRAL-06 activation plan: retain default OFF; no silent migration, automatic deletion or retry after uncertain commit. Prove single persistent-store owner and bounded failure first; configuration/lifecycle, retention and physical approval separate. See docs/usage/web_monitor_central_history_activation_plan.md.
+
+- P0 Docker: independent opt-in bind; no weakening TLS/Host/Origin/bearer, no guessing external identity or auto firewall changes. Zero-script-IP requires trusted deployment metadata; Docker/Windows validation pending.

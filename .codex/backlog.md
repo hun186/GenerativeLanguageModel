@@ -161,3 +161,5 @@
 
 - LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
 - Exact precompact .codex/archive/backlog.md-20261207-lan-precompact.md (cf0138eb9ca6034b4e9e125c0dbbf25f0556725a); full previous contents retained, no gate changes.
+
+- [ ] P0 CENTRAL Docker portability: independent bind candidate; exact-head CI/Review; actual Docker publish TLS/Host/Origin/bearer and physical Windows UAT; trusted host-side automatic identity and startup diagnostics. Prioritize over H5 query fairness; preserve #509–511.

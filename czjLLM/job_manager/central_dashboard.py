@@ -69,7 +69,8 @@ class DashboardServer(HTTPServer):
              self._lan_ca_pin) = self._lan_tls.context_state()
         else:
             self._tls_context = transport.context() if transport is not None else None
-        self._bind_host = transport.host if transport is not None else "127.0.0.1"
+        self._advertised_host = transport.host if transport is not None else "127.0.0.1"
+        self._bind_host = self._lan_tls.bind_host if self._lan_tls is not None else self._advertised_host
         self.runtime_dir = runtime_dir
         self.snapshot_provider = snapshot_provider
         self.diagnostic_provider = diagnostic_provider
@@ -93,14 +94,14 @@ class DashboardServer(HTTPServer):
     @property
     def origin(self):
         scheme = "https" if self._tls_context is not None else "http"
-        authority = self._bind_host if scheme == "https" and self.server_port == 443 else self._bind_host + ":" + str(self.server_port)
+        authority = self._advertised_host if scheme == "https" and self.server_port == 443 else self._advertised_host + ":" + str(self.server_port)
         return scheme + "://" + authority
 
     @property
     def authorities(self):
-        values = [self._bind_host + ":" + str(self.server_port)]
+        values = [self._advertised_host + ":" + str(self.server_port)]
         if self._tls_context is not None and self.server_port == 443:
-            values.append(self._bind_host)
+            values.append(self._advertised_host)
         return tuple(values)
 
     @property

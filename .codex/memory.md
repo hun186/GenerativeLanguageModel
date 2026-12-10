@@ -150,3 +150,5 @@
 
 - LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
 - Exact precompact .codex/archive/memory.md-20261207-lan-precompact.md (3c89b427b9531f57fe7b69c6e9fa58cf381947b4); full previous contents retained, no gate changes.
+
+- 2026-12-10 P0 candidate: operator Docker bridge bind failed EADDRNOTAVAIL for host IP, CA/leaf existed, no container listener. Opt-in independent LAN listener, legacy digest retained; Hosted CI/Review, Docker NAT, Windows UAT and zero-IP setup pending. No deployment.

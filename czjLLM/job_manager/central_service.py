@@ -237,7 +237,8 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
         if type(operator_registry) is LanMonitorTLS:
             if maintenance_days is not None:
                 raise ValueError("LAN maintenance policy is not configurable here")
-            lan_from_environment({"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":operator_registry.host},
+            lan_from_environment({"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":operator_registry.host,
+                                  "GLM_WEB_BIND":operator_registry.bind_host},
                                  path.parent, operator_registry.directory)
         runtime = path.parent.resolve()
         pki = Path(operator_registry.directory).resolve()
@@ -366,6 +367,7 @@ def main():
     parser.add_argument("--history-dir")
     parser.add_argument("--lan-pki-dir")
     parser.add_argument("--lan-host")
+    parser.add_argument("--lan-bind")
     parser.add_argument("--operator-pki-dir")
     parser.add_argument("--operator-host")
     parser.add_argument("--expected-server-ca-sha256")
@@ -379,6 +381,8 @@ def main():
             args.dashboard_port is None or not all(value is not None for value in registry_args)):
         parser.error("registry HTTPS requires a dashboard port, PKI directory, host and both pins")
     lan_args = (args.lan_pki_dir, args.lan_host)
+    if args.lan_bind is not None and not all(lan_args):
+        parser.error("--lan-bind requires explicit LAN HTTPS")
     if any(v is not None for v in lan_args) and (not all(lan_args) or args.dashboard_port is None
             or any(v is not None for v in registry_args)):
         parser.error("LAN HTTPS requires host, PKI directory and port, without mTLS settings")
@@ -389,7 +393,7 @@ def main():
         operator_registry = None
         if args.lan_pki_dir is not None:
             from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
-            operator_registry = LanMonitorTLS(args.lan_host, Path(args.lan_pki_dir))
+            operator_registry = LanMonitorTLS(args.lan_host, Path(args.lan_pki_dir), args.lan_bind)
         elif args.operator_pki_dir is not None:
             operator_registry = OperatorRegistryTLS(*registry_args)
         history_config = None

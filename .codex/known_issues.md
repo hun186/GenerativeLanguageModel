@@ -164,3 +164,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - CENTRAL-05 #423–456 engineering accepted; disposable fixtures are not a sandbox or physical LAN/browser, encrypted backup, maintenance, resource or deployment approval. Actual operator UAT and unrelated mandatory privacy/security gates remain open.
 
 - CENTRAL-06 real Chrome loopback E2E passed #498; physical Windows LAN TLS, production lifetime ownership, crash recovery, capacity/retention and live sink evidence remain open. Fixture drain timeout is not durable success.
+
+- P0 Docker bridge: host IP not assigned inside container; PKI creation alone does not imply listener. Candidate separate bind; NAT, trusted external identity, startup receipts and physical UAT pending.

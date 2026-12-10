@@ -3009,3 +3009,51 @@ def test_lan_https_same_port_rebind_without_concurrent_listener(tmp_path):
         assert second.server_port==port and second.access!=first.access
     with DashboardServer(runtime,0) as legacy:
         assert legacy.socket.getsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR)==0
+
+def test_lan_independent_listener_and_advertised_identity(tmp_path):
+    """Actual TLS listener, separate IP SAN/Host and bind; no Docker NAT claim."""
+    import http.client
+    import socket
+    from czjLLM.job_manager.central_lan_tls import LanMonitorTLS, lan_from_environment
+    from czjLLM.job_manager.central_managed_config import registry_config_digest, lan_managed_from_environment
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.cli_tools.central_lan_diagnostics import _tls_probe
+    host = "192.168.254.254"
+    root = tmp_path / "pki"
+    runtime = tmp_path / "run"
+    runtime.mkdir(mode=0o700)
+    env = {"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":host, "GLM_WEB_BIND":"0.0.0.0"}
+    tls = lan_from_environment(env, runtime, str(root))
+    assert tls.host == host and tls.bind_host == "0.0.0.0"
+    legacy = LanMonitorTLS(host, root)
+    assert registry_config_digest(tls, 9010) != registry_config_digest(legacy, 9010)
+    assert registry_config_digest(legacy, 9010) == registry_config_digest(LanMonitorTLS(host, root, host), 9010)
+    for bad in ("8.8.8.8", "::", "", "example.invalid"):
+        with pytest.raises(ValueError):
+            LanMonitorTLS(host, root, bad)
+    with pytest.raises(ValueError):
+        LanMonitorTLS("0.0.0.0", root)
+    with pytest.raises(ValueError):
+        LanMonitorTLS("127.0.0.1", root, "0.0.0.0")
+    with pytest.raises(ValueError):
+        lan_managed_from_environment({"GLM_WEB_BIND":"0.0.0.0"}, runtime)
+    with DashboardServer(runtime, 0, tls=tls, snapshot_provider=lambda: ()) as server:
+        try:
+            server.start_managed()
+            port = server.server_port
+            assert server.server_address[0] == "0.0.0.0"
+            assert server.origin == f"https://{host}:{port}"
+            assert server.authorities == (f"{host}:{port}",)
+            assert _tls_probe(tls, port) == "verified_api_denied"
+            context = ssl.create_default_context(cafile=str(root/"identity-v1"/"ca.pem"))
+            for headers in ({"Host":f"127.0.0.1:{port}"}, {"Origin":"https://example.invalid"}):
+                conn = http.client.HTTPSConnection(host, port, timeout=3, context=context)
+                conn._create_connection = lambda address, *a, **kw: socket.create_connection(("127.0.0.1", address[1]), *a, **kw)
+                try:
+                    conn.request("GET", "/api/runs", headers=headers)
+                    assert conn.getresponse().status == 403
+                finally:
+                    conn.close()
+        finally:
+            server.close_managed()
+
