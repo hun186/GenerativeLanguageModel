@@ -2160,3 +2160,99 @@ def test_central_managed_history_health_assets_default_and_reset():
             assert 'localStorage' not in j and 'sessionStorage' not in j and 'innerHTML' not in j
             if base!=original:
                 assert 'resetHistoryPanel();resetHistoryHealth();return;' in j
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux owned service and procfs resource fixture")
+def test_central_managed_history_off_on_resource_comparison(tmp_path):
+    """Paired paced IPC work; no production performance or GPU claims."""
+    import socket
+    import math
+    from czjLLM.job_manager.central_history_config import ManagedHistoryConfig,managed_config_digest
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME,read_offline_history_page_v2
+    from czjLLM.job_manager.central_terminal_history import decode_terminal_history
+    from czjLLM.job_manager.central_history_metrics import aggregate_history_metrics
+    from czjLLM.job_manager.central_service import (
+        probe_service,query_registry_config,query_service_snapshot,publish_service,publish_diagnostic,
+    )
+    rows=16
+    gen="f"*32
+    results=[]
+    with tempfile.TemporaryDirectory(prefix="glm-history-ab-") as parent:
+        for trial,enabled in enumerate((False,True,True,False),1):
+            runtime=Path(parent)/("run-"+str(trial))
+            store=tmp_path/("store-"+str(trial))
+            with socket.socket() as reservation:
+                reservation.bind(("127.0.0.1",0))
+                port=reservation.getsockname()[1]
+            args=[sys.executable,"-m","czjLLM.job_manager.central_service",str(runtime),
+                  "--idle-timeout","4","--dashboard-port",str(port)]
+            config=ManagedHistoryConfig(store) if enabled else None
+            if enabled:
+                args.extend(("--history-dir",str(store)))
+            digest=managed_config_digest(None,port,history=config)
+            proc=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL)
+            try:
+                _until(lambda:probe_service(runtime))
+                assert query_registry_config(runtime)==digest
+                before=_proc_sample(proc.pid)
+                rss=[before["rss_kib"]]
+                latencies=[]
+                start=time.monotonic()
+                def measured(fn):
+                    t=time.monotonic()
+                    assert fn()=="accepted"
+                    latencies.append((time.monotonic()-t)*1000)
+                for n in range(1,rows+1):
+                    rid=format(n,"032x")
+                    measured(lambda:publish_service(runtime,rid,gen,RunObservation(1,1,1,0),
+                              register=True,expected_config=digest))
+                    measured(lambda:publish_diagnostic(runtime,rid,gen,
+                              DiagnosticObservation(1,audit=("observed",4,1,None,None)),
+                              expected_config=digest))
+                    measured(lambda:publish_service(runtime,rid,gen,RunObservation(2,1,1,1,"completed"),
+                              expected_config=digest))
+                    # Identical cadence and snapshot workload in both modes.
+                    if n%4==0:
+                        assert query_service_snapshot(runtime)["counts"]["completed"]==n
+                    rss.append(_proc_sample(proc.pid)["rss_kib"])
+                    time.sleep(.15)
+                time.sleep(.75)
+                after=_proc_sample(proc.pid)
+                rss.append(after["rss_kib"])
+                elapsed=time.monotonic()-start
+                assert len(latencies)==rows*3
+                assert query_service_snapshot(runtime)["counts"]["completed"]==rows
+                assert proc.wait(timeout=12)==0
+                assert not (runtime/"central-service.sock").exists()
+                persisted=None
+                db_bytes=None
+                if enabled:
+                    page=read_offline_history_page_v2(store)
+                    records=decode_terminal_history(page["terminal_packet"])["records"]
+                    assert [r["run_id"] for r in records]==[format(n,"032x") for n in range(1,rows+1)]
+                    assert aggregate_history_metrics(page["terminal_packet"],page["metric_packets"])["audit_counts"]=={"calls":4*rows,"failures":rows}
+                    assert list(store.iterdir())==[store/HISTORY_FILENAME]
+                    persisted=len(records)
+                    db_bytes=(store/HISTORY_FILENAME).stat().st_size
+                else:
+                    assert not store.exists()
+                ordered=sorted(latencies)
+                results.append({"trial":trial,"history":"on" if enabled else "off",
+                    "terminal_acks":rows,"ipc_calls":len(latencies),
+                    "elapsed_seconds":round(elapsed,6),
+                    "ipc_ms_p50":round(ordered[math.ceil(len(ordered)*.5)-1],6),
+                    "ipc_ms_p95":round(ordered[math.ceil(len(ordered)*.95)-1],6),
+                    "ipc_ms_max":round(ordered[-1],6),
+                    "rss_sample_max_kib":max(rss),"service":_resource_delta(before,after),
+                    "independent_reopen_rows":persisted,"database_bytes":db_bytes})
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+    assert len(results)==4
+    print("CENTRAL_MANAGED_HISTORY_AB="+json.dumps({
+        "schema":1,"scope":"paced_disposable_loopback_ipc_fixture",
+        "order":["off","on","on","off"],"rows_per_trial":rows,
+        "timing":"after_ready_through_fixed_settle_before_idle_exit",
+        "results":results},sort_keys=True,allow_nan=False))
