@@ -74,8 +74,8 @@ def registry_from_environment(env):
 def lan_managed_from_environment(env, runtime_dir):
     """Pure selection; certificate generation belongs to the daemon."""
     if env.get("GLM_WEB_REMOTE") != "lan":
-        if "GLM_WEB_BIND" in env:
-            raise ValueError("GLM_WEB_BIND requires explicit LAN HTTPS")
+        if any(k in env for k in ("GLM_WEB_BIND", "GLM_CENTRAL_LAN_HOST_FILE")):
+            raise ValueError("LAN listener/identity settings require explicit LAN HTTPS")
         return None
     raw = env.get("GLM_WEB_PORT", "9010")
     if not raw.isascii() or not raw.isdecimal() or len(raw) > 5 or not 1 <= int(raw) <= 65535:

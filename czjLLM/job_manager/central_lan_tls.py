@@ -8,6 +8,7 @@ from .central_pki import (ensure_server_identity, PKIUnavailable, IDENTITY, _set
                           _trusted_parent, _private_dir, _acquire, _validate, _leaf_state)
 from .central_singleton import SingletonUnavailable
 from .web_monitor_tls import _valid_bind
+from .central_lan_identity import select_lan_identity
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,6 @@ def lan_from_environment(env, runtime_dir, pki_dir=None):
     for other in (Path(runtime_dir).resolve(), Path(__file__).resolve().parents[2]):
         if resolved == other or resolved in other.parents or other in resolved.parents:
             raise ValueError("LAN PKI must be separate from runtime and checkout")
-    return LanMonitorTLS(env.get("GLM_WEB_HOST", "127.0.0.1"), root,
-                         env.get("GLM_WEB_BIND"))
+    host, default_bind = select_lan_identity(env)
+    return LanMonitorTLS(host, root, env.get("GLM_WEB_BIND", default_bind))
 

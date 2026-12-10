@@ -3057,3 +3057,77 @@ def test_lan_independent_listener_and_advertised_identity(tmp_path):
         finally:
             server.close_managed()
 
+
+def test_lan_portable_deployment_identity(tmp_path, monkeypatch):
+    from czjLLM.job_manager.central_lan_tls import lan_from_environment
+    from czjLLM.job_manager.central_managed_config import lan_managed_from_environment
+    from czjLLM.job_manager import central_lan_identity as identity
+    from czjLLM.job_manager.central_pki import PKIUnavailable
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    env = {"GLM_WEB_REMOTE":"lan"}
+    root, runtime = tmp_path/"pki", tmp_path/"run"
+    assert lan_from_environment(env, runtime, root).host == "127.0.0.1"
+    host_file = tmp_path/".glm-central-lan-host"
+    host_file.write_text("192.168.254.254\n", encoding="ascii")
+    host_file.chmod(0o600)
+    cfg = lan_from_environment(env, runtime, root)
+    assert cfg.host == "192.168.254.254" and cfg.bind_host == "0.0.0.0"
+    assert lan_from_environment({**env,"GLM_WEB_HOST":"auto"}, runtime, root) == cfg
+    assert lan_from_environment({**env,"GLM_WEB_HOST":"127.0.0.1"}, runtime, root).host == "127.0.0.1"
+    with pytest.raises(ValueError):
+        lan_from_environment({**env,"GLM_WEB_HOST":"192.168.1.1","GLM_CENTRAL_LAN_HOST_FILE":str(host_file)}, runtime, root)
+    with pytest.raises(ValueError):
+        lan_managed_from_environment({"GLM_CENTRAL_LAN_HOST_FILE":str(host_file)}, runtime)
+    host_file.chmod(0o666)
+    with pytest.raises(ValueError):
+        lan_from_environment(env, runtime, root)
+    host_file.chmod(0o600)
+    for bad in ("8.8.8.8", "0.0.0.0", "127.0.0.1", "192.168.1.1\nextra"):
+        host_file.write_text(bad, encoding="ascii")
+        with pytest.raises(ValueError):
+            lan_from_environment(env, runtime, root)
+    host_file.unlink()
+    target = tmp_path/"target"
+    target.write_text("192.168.1.1\n", encoding="ascii")
+    host_file.symlink_to(target)
+    with pytest.raises((OSError, ValueError, PKIUnavailable)):
+        lan_from_environment(env, runtime, root)
+    host_file.unlink()
+    assert not root.exists()
+    assert not runtime.exists()
+    # Model namespace enumeration without assuming the runner is bare metal.
+    real_exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda self: False if str(self) in ("/.dockerenv","/run/.containerenv") else real_exists(self))
+    monkeypatch.setattr(identity, "native_private_addresses", lambda: ("192.168.1.9",))
+    cfg = lan_from_environment({**env,"GLM_WEB_HOST":"auto"}, runtime, root)
+    assert cfg.host == cfg.bind_host == "192.168.1.9"
+    monkeypatch.setattr(identity, "native_private_addresses", lambda: ("192.168.1.9","172.17.0.1"))
+    with pytest.raises(ValueError):
+        lan_from_environment({**env,"GLM_WEB_HOST":"auto"}, runtime, root)
+    monkeypatch.setattr(Path, "exists", lambda self: True if str(self)=="/.dockerenv" else real_exists(self))
+    with pytest.raises(ValueError):
+        lan_from_environment({**env,"GLM_WEB_HOST":"auto"}, runtime, root)
+
+
+
+def test_native_lan_auto_enumerates_secondary_ipv4(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from czjLLM.job_manager import central_lan_identity as identity
+    monkeypatch.setattr(identity.shutil, "which", lambda *_a, **_kw: "/usr/sbin/ip")
+    records = [{"addr_info":[{"family":"inet","local":"127.0.0.1"}]},
+               {"addr_info":[{"family":"inet","local":"192.168.1.9"},
+                             {"family":"inet","local":"192.168.1.10","secondary":True}]}]
+    def result(*args, **kwargs):
+        assert args[0] == ["/usr/sbin/ip","-j","-4","address","show"]
+        return SimpleNamespace(stdout=json.dumps(records).encode("ascii"))
+    monkeypatch.setattr(identity.subprocess, "run", result)
+    assert identity.native_private_addresses() == ("192.168.1.10","192.168.1.9")
+    records[1]["addr_info"][0]["local"] = "8.8.8.8"
+    assert identity.native_private_addresses() == ("192.168.1.10",)
+    records[1]["addr_info"][0].pop("local")
+    with pytest.raises(ValueError):
+        identity.native_private_addresses()
+    monkeypatch.setattr(identity.shutil, "which", lambda *_a, **_kw: None)
+    with pytest.raises(ValueError):
+        identity.native_private_addresses()
