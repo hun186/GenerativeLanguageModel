@@ -44,3 +44,16 @@ No process is started or stopped, no firewall/Docker settings are modified, no c
 ## Engineering closeout — 2026-12-07
 
 Accepted main `73fe4360ba6d0c9c3140054bc8b7d678cbae86ce`: #485 standalone, #486 managed autostart, #487 renewal, #488 access entry/onboarding, #489 diagnostics all merged after exact-head applicable Hosted CI (4 jobs), ten disposable security fixtures, changed-line secret scan and formal Codex Code Review clean. Final #489 CI 47794342031, exact-head fixture job 146544209429, acceptance comment 7478829664. Prior #486 credential regression also passed. See PR #489 comment 7476874893 for physical UAT checklist. No physical Windows/Docker reachability or browser verification, production activation, firewall modification, active job restart or actual sink readback is claimed. Windows trust requires independent public CA fingerprint verification and local IT approval. Use current environment and coordinated maintenance; do not override a dirty checkout. Existing mTLS and loopback modes remain supported. Deferred #484 history work remains separate.
+
+## Docker Bridge independent listener (candidate; not accepted)
+
+Operator evidence: private host address cannot bind inside a bridge container, despite PKI creation. Explicit LAN HTTPS candidate supports independent GLM_WEB_BIND; absent it, exact-interface bind and legacy digest remain unchanged. For approved container topology:
+
+    export GLM_UI_MODE=central
+    export GLM_WEB_REMOTE=lan
+    export GLM_WEB_BIND=0.0.0.0
+    export GLM_WEB_HOST=192.168.1.100
+    export GLM_WEB_PORT=9010
+
+Keep GLM_WEB_HOST as the verified private IPv4 used by browsers. Publish only on intended LAN interface and restrict firewall. No wildcard advertised identity, public IP, arbitrary Host/Origin or HTTP fallback. Existing PKI remains bound to advertised IP. Local TLS probe is not NAT proof. External port must match in this slice. No Docker socket, routing or firewall changes. Trusted deployment configuration can supply the external identity outside the application launch script; zero-IP auto setup remains follow-up since a container cannot reliably infer the published host IP. Hosted gates, actual Docker NAT and physical Windows UAT pending.
+

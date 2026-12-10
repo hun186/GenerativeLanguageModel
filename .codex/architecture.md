@@ -150,3 +150,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - 05E4G verified private stage, state pin, file/dir fsync, atomic Linux no-replace publication into absent destination; no activation.
 
 - CENTRAL-06 isolated history chain accepted through #498: terminal capture -> bounded serialized writer/query worker -> private SQLite v2 -> authorized page API -> optional GUI. Activation requires persistent-store ownership across service generations, not just runtime singleton. See history activation plan; normal startup unchanged.
+
+- CENTRAL LAN candidate separates explicit listener address from advertised TLS/HTTP identity; detached launcher passes it, config digest binds both when different; default/mTLS/local unchanged. NAT proof pending.

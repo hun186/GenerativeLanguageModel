@@ -519,3 +519,15 @@ def test_central05_closeout_preserves_exact_preedit_history(name, expected):
     assert len(active.splitlines()) <= 200
     attrs = (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
     assert f".codex/archive/{stem} -text" in attrs
+
+
+@pytest.mark.parametrize("name,expected", [["memory","8e9d83818ad3d436d727e407b3b4da469072d957"],["backlog","0eb5b5f1125ae46d6484bdbc2d610bb3bc96442a"]])
+def test_20261210_docker_p0_precompact_exact(name, expected):
+    stem = f"{name}.md-20261210-docker-p0-precompact.md"
+    archive = _ROOT / ".codex" / "archive" / stem
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha(archive.read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40_000
+    assert len(active.splitlines()) <= 200
+    assert ".codex/archive/*-20261210-docker-p0-precompact.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()

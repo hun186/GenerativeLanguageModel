@@ -42,6 +42,8 @@ def registry_config_digest(registry, port, *, maintenance_days=None, maintenance
         if maintenance_days is not None:
             raise ValueError("LAN maintenance policy is not configurable here")
         value = ["lan-v1", str(registry.directory), registry.host, port]
+        if registry.bind_host != registry.host:
+            value = ["lan-v2", str(registry.directory), registry.host, registry.bind_host, port]
     else:
         value = [2, str(Path(registry.directory)), registry.host, port,
                  registry.server_pin, registry.client_pin, maintenance_days, maintenance_interval]
@@ -72,6 +74,8 @@ def registry_from_environment(env):
 def lan_managed_from_environment(env, runtime_dir):
     """Pure selection; certificate generation belongs to the daemon."""
     if env.get("GLM_WEB_REMOTE") != "lan":
+        if "GLM_WEB_BIND" in env:
+            raise ValueError("GLM_WEB_BIND requires explicit LAN HTTPS")
         return None
     raw = env.get("GLM_WEB_PORT", "9010")
     if not raw.isascii() or not raw.isdecimal() or len(raw) > 5 or not 1 <= int(raw) <= 65535:

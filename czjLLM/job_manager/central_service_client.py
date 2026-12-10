@@ -70,6 +70,8 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
         if type(operator_registry) is LanMonitorTLS:
             args.extend(("--lan-pki-dir", str(operator_registry.directory),
                          "--lan-host", operator_registry.host))
+            if operator_registry.bind_host != operator_registry.host:
+                args.extend(("--lan-bind", operator_registry.bind_host))
         elif operator_registry is not None:
             args.extend(("--operator-pki-dir", str(operator_registry.directory),
                          "--operator-host", operator_registry.host,

@@ -15,14 +15,22 @@ class LanMonitorTLS:
     """Explicit server-only TLS, separate from the existing mTLS modes.
 
     The existing API bearer remains mandatory. No per-user authorization,
-    public/wildcard listener, plaintext fallback or implicit PKI replacement.
+    public advertised identity, plaintext fallback or implicit PKI replacement.
+    A wildcard listener requires an explicit independent bind setting.
     """
     host: str
     directory: Path
+    bind_host: str | None = None
 
     def __post_init__(self):
         if not _valid_bind(self.host):
             raise ValueError("LAN HTTPS requires an explicit private IPv4")
+        bind = self.host if self.bind_host is None else self.bind_host
+        if not isinstance(bind, str) or (bind != "0.0.0.0" and not _valid_bind(bind)):
+            raise ValueError("invalid LAN listener IPv4")
+        if bind != self.host and self.host == "127.0.0.1":
+            raise ValueError("separate LAN bind requires a private advertised IPv4")
+        object.__setattr__(self, "bind_host", bind)
         root = Path(self.directory)
         if not root.is_absolute() or root == root.parent or ".." in root.parts:
             raise ValueError("invalid LAN PKI directory")
@@ -73,5 +81,6 @@ def lan_from_environment(env, runtime_dir, pki_dir=None):
     for other in (Path(runtime_dir).resolve(), Path(__file__).resolve().parents[2]):
         if resolved == other or resolved in other.parents or other in resolved.parents:
             raise ValueError("LAN PKI must be separate from runtime and checkout")
-    return LanMonitorTLS(env.get("GLM_WEB_HOST", "127.0.0.1"), root)
+    return LanMonitorTLS(env.get("GLM_WEB_HOST", "127.0.0.1"), root,
+                         env.get("GLM_WEB_BIND"))
 
