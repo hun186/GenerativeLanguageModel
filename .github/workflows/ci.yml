@@ -85,6 +85,10 @@ jobs:
           CZJLLM_HISTORY_BROWSER_FIXTURE: "1"
         run: python -m pytest -q -s tests/job_manager/test_central_history_browser_acceptance.py --maxfail=1 --disable-warnings
 
+      - name: Central Docker bridge published HTTPS acceptance
+        timeout-minutes: 10
+        run: python tests/job_manager/central_docker_published_https_fixture.py
+
       - name: Central Registry authorization numeric evidence
         run: python -m pytest -q -s tests/job_manager/test_central_pki.py -k authorization_measured_generations_and_ipc --maxfail=1 --disable-warnings
       - name: Verify stopped-producer interrupted JSONL rotation recovery
