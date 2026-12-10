@@ -156,10 +156,12 @@
 - [x] #480 bounded writer merged d3feaf9; exact-head gates passed.
 - [x] #481 pre-terminal metric projection merged fe1f921; exact-head gates passed.
 - [x] #482 selected-page aggregate merged 777ed877; exact-head gates passed.
-- [x] #483 terminal transition capture accepted 6737190. [x] #484 paired v2 store 93ef8418. [x] #491 offline writer 369109d8. [x] #492 IPC 88c94de7. [x] #493 isolated lifecycle a5fe80ae. [x] #494 query 4d979438. [x] #495 ee44fa4f, #496 563d8616, #497 01d87b7b. [x] #498 real browser E2E 74935fac. [x] H1 #500 f456cd6a. [x] H2 #501 28db452b. [x] H3 #502 96667a9d. [x] H4A #503 1eb2ea48. [x] H4B #504 f6eff54f. [ ] H4C health, H5 managed browser/TLS, H6 UAT; see docs/usage/web_monitor_central_history_activation_plan.md.
+- [x] #483–504 accepted history capture, V2 store, writer/IPC/query/browser and H1–H4B. Exact commits in precompact archive. [ ] H4C/H5/H6 follow-ups and physical UAT; see history activation plan.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
 - LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
 - Exact precompact .codex/archive/backlog.md-20261207-lan-precompact.md (cf0138eb9ca6034b4e9e125c0dbbf25f0556725a); full previous contents retained, no gate changes.
 
 - [ ] P0 CENTRAL Docker portability: independent bind candidate; exact-head CI/Review; actual Docker publish TLS/Host/Origin/bearer and physical Windows UAT; trusted host-side automatic identity and startup diagnostics. Prioritize over H5 query fairness; preserve #509–511.
+
+- Exact precompact .codex/archive/backlog.md-20261210-docker-p0-precompact.md (0eb5b5f1125ae46d6484bdbc2d610bb3bc96442a); #512 initial CI 48461295027 failed active memory size only at observed gate (40040 bytes); Review clean; full rerun required.
