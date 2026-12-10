@@ -161,3 +161,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - CENTRAL-06 activation plan: retain default OFF; no silent migration, automatic deletion or retry after uncertain commit. Prove single persistent-store owner and bounded failure first; configuration/lifecycle, retention and physical approval separate. See docs/usage/web_monitor_central_history_activation_plan.md.
 
 - P0 Docker: independent opt-in bind; no weakening TLS/Host/Origin/bearer, no guessing external identity or auto firewall changes. Zero-script-IP requires trusted deployment metadata; Docker/Windows validation pending.
+
+- P0 portable LAN identity candidate: trusted one-line deployment host file, explicit native unique-address auto mode, known containers refuse inference; existing explicit/default loopback unchanged. No per-script IP after deployment metadata; no automatic CA rotation. See LAN runbook.
