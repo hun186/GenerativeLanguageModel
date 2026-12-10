@@ -4,6 +4,7 @@ from pathlib import Path
 import stat
 import sys
 import threading
+import time
 import uuid
 
 from czjLLM.job_manager.central_run_registry import RunObservation
@@ -11,6 +12,8 @@ from czjLLM.job_manager.central_managed_config import registry_from_environment,
 from czjLLM.job_manager.central_pki import PKIUnavailable
 from czjLLM.job_manager.central_history_config import history_from_environment, managed_config_digest
 from czjLLM.job_manager.central_service_client import publish_reconnecting
+from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
+from czjLLM.job_manager.central_lan_startup import observe_lan_startup, emit_lan_notice
 
 
 class CentralRuntimeMonitor:
@@ -38,6 +41,10 @@ class CentralRuntimeMonitor:
         self._quality_reporter = None
         self.last_status = None
         self.last_observation = None
+        self._lan_notice_seen = set()
+        self._lan_next_observation = 0.0
+        self._lan_notice_wake = threading.Event()
+        self._lan_notice_thread = None
 
     @classmethod
     def from_environment(cls):
@@ -84,7 +91,40 @@ class CentralRuntimeMonitor:
             history = history_from_environment(os.environ, runtime, dashboard_port=port)
             return cls(runtime, dashboard_port=port, history_config=history)
         except (OSError, ValueError, RuntimeError, PKIUnavailable):
+            if os.environ.get("GLM_WEB_REMOTE") == "lan":
+                # Even a blocked stderr must not delay the compute caller.
+                try:
+                    threading.Thread(target=emit_lan_notice, args=("configuration_rejected",),
+                                     name="glm-central-lan-notice", daemon=True).start()
+                except RuntimeError:
+                    pass
             return None
+
+    def _observe_lan_startup(self):
+        if type(self.operator_registry) is not LanMonitorTLS:
+            return
+        now = time.monotonic()
+        if "local_https_verified" in self._lan_notice_seen or now < self._lan_next_observation:
+            return
+        self._lan_next_observation = now + 30
+        status = observe_lan_startup(self.runtime_dir, self.operator_registry,
+                                     self.dashboard_port, self.history_config, self.last_status)
+        if not self._stop.is_set() and self._terminal is None and status not in self._lan_notice_seen:
+            self._lan_notice_seen.add(status)
+            emit_lan_notice(status, self.operator_registry, self.dashboard_port)
+
+    def _lan_notice_loop(self):
+        # Independent from the sole registration writer. A slow TLS probe or
+        # stderr cannot postpone terminal publication or compute completion.
+        while not self._stop.is_set() and self._terminal is None:
+            self._lan_notice_wake.wait(30)
+            self._lan_notice_wake.clear()
+            if self._stop.is_set() or self._terminal is not None:
+                return
+            if self.last_observation is not None:
+                self._observe_lan_startup()
+            if "local_https_verified" in self._lan_notice_seen:
+                return
 
     def configure_documents(self, meter_path, audit_path):
         """Bind the producer's exact run-local sources before starting."""
@@ -110,6 +150,13 @@ class CentralRuntimeMonitor:
             target=self._run, args=(scheduled_bar, completed_bar),
             name="glm-central-reporter", daemon=True)
         self._thread.start()
+        if type(self.operator_registry) is LanMonitorTLS:
+            try:
+                self._lan_notice_thread = threading.Thread(
+                    target=self._lan_notice_loop, name="glm-central-lan-notice", daemon=True)
+                self._lan_notice_thread.start()
+            except RuntimeError:
+                self._lan_notice_thread = None
         if self._document_reporter is not None:
             try:
                 self._document_reporter.start()
@@ -165,6 +212,8 @@ class CentralRuntimeMonitor:
                 self.last_status = None
             if state != "running":
                 return
+            if type(self.operator_registry) is LanMonitorTLS:
+                self._lan_notice_wake.set()
             # A terminal request received during IPC wakes the single writer.
             if self._terminal is None:
                 self._wake.wait(self.interval)
@@ -187,12 +236,14 @@ class CentralRuntimeMonitor:
                 pass
             self._terminal = (state, counts)
             self._wake.set()
+            self._lan_notice_wake.set()
         self._thread.join(timeout=2)
 
     def close(self):
         """No terminal inference on exceptional unwind or lost contact."""
         self._stop.set()
         self._wake.set()
+        self._lan_notice_wake.set()
         if self._document_reporter is not None:
             self._document_reporter.close()
         if self._quality_reporter is not None:
