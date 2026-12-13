@@ -2422,3 +2422,82 @@ def test_central_managed_history_concurrent_readers_resource_observation(tmp_pat
     print("CENTRAL_MANAGED_HISTORY_READERS="+json.dumps({"schema":1,
         "scope":"paced_loopback_http_clients_not_browsers","rows_per_trial":rows,
         "results":output},sort_keys=True,allow_nan=False))
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux real V2 history query cache")
+def test_central_history_multi_cursor_cache_budget_and_write_invalidation(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager import central_history_writer as worker
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history_v2
+    from czjLLM.job_manager.central_terminal_history import project_terminal_observation
+
+    root=tmp_path/"multi cache"
+    root.mkdir(mode=0o700)
+    path=root/access.HISTORY_FILENAME
+    with closing(sqlite3.connect(path)) as db:
+        assert initialize_disposable_history_v2(db)=="initialized"
+    path.chmod(0o600)
+    # Keep real SQLite work and worker lifecycle. Extend TTL only in this
+    # test to avoid a scheduling race on slow CI runners.
+    monkeypatch.setattr(worker,"QUERY_TTL_SECONDS",30.0)
+    monkeypatch.setattr(worker,"QUERY_INTERVAL_SECONDS",0.01)
+    original=worker.read_offline_history_view
+    calls=[]
+    def tracked(directory, *, after=None):
+        calls.append(after)
+        return original(directory,after=after)
+    monkeypatch.setattr(worker,"read_offline_history_view",tracked)
+    w=worker.DisposableHistoryWriter(root,version=2,enable_queries=True)
+    def wait_for(fn, status):
+        deadline=time.monotonic()+4
+        while time.monotonic()<deadline:
+            result=fn()
+            if (result[0] if isinstance(result,tuple) else result)==status:
+                return result
+            time.sleep(.01)
+        pytest.fail("expected cache/worker status not observed")
+    def query(cursor):
+        return wait_for(lambda:w.request_history_page(after=cursor),"ready")[1]
+    def put(n):
+        packet=project_terminal_observation(format(n,"032x"),RunObservation(1,1,1,1,"completed"))
+        wait_for(lambda:w.submit(packet),"queued")
+        _until(lambda:w.snapshot()["results"]["accepted"]==n)
+    try:
+        put(1)
+        first=query(None)
+        cursor=format(1,"032x")
+        second=query(cursor)
+        assert json.loads(first)["records"][0]["run_id"]==cursor
+        assert json.loads(second)["records"]==[]
+        assert query(None)==first and query(cursor)==second
+        assert calls==[None,cursor]
+        put(2)
+        assert len(json.loads(query(None))["records"])==2
+        assert len(json.loads(query(cursor))["records"])==1
+        assert calls==[None,cursor,None,cursor]
+        # Bounded LRU with actual stored pages.
+        extra=[format(n,"032x") for n in (3,4,5)]
+        for key in extra:
+            query(key)
+        with w._condition:
+            assert len(w._query_cache)==worker.MAX_QUERY_CACHE_PAGES
+            assert None not in w._query_cache
+            # Exercise hard payload budget and TTL with deterministic time.
+            w._query_cache.clear()
+            limit=worker.MAX_QUERY_CACHE_BYTES
+            w._store_query_cache(None,b"a"*(limit//2),100.0)
+            w._store_query_cache(cursor,b"b"*(limit//2),101.0)
+            w._store_query_cache(extra[0],b"c",102.0)
+            assert list(w._query_cache)==[cursor,extra[0]]
+            assert sum(len(p) for p,_ in w._query_cache.values())<=limit
+            w._expire_query_cache(131.0)
+            assert list(w._query_cache)==[extra[0]]
+            w._expire_query_cache(132.0)
+            assert not w._query_cache
+        assert w.snapshot()["results"]["uncertain"]==0
+    finally:
+        assert w.close(timeout=5)
+    assert not w._query_cache
+    assert len(original(root)["records"])==2
