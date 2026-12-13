@@ -22,6 +22,11 @@ MAX_PENDING_BATCHES = 8
 MAX_SUBMITTED_BATCHES = 4096
 QUERY_TTL_SECONDS = 2.0
 QUERY_INTERVAL_SECONDS = 1.0
+MAX_QUERY_COUNTER = (1 << 31) - 1
+_QUERY_REASONS = ("invalid_request", "closed", "lock_contention", "write_priority",
+                  "cache_hit", "cache_unavailable", "same_cursor_pending",
+                  "other_cursor_busy", "rate_limited", "scheduled")
+_QUERY_READ_RESULTS = ("ready", "unavailable", "invalidated")
 _RESULTS = frozenset({"accepted", "duplicate", "identity_conflict",
                       "capacity_exceeded", "invalid_request"})
 
@@ -60,6 +65,10 @@ class DisposableHistoryWriter:
         self._query_active = None
         self._query_cache = None
         self._query_last_started = None
+        # Separate tiny receipt lock; never taken by write submission.
+        self._query_receipt_lock = threading.Lock()
+        self._query_reasons = dict.fromkeys(_QUERY_REASONS, 0)
+        self._query_read_results = dict.fromkeys(_QUERY_READ_RESULTS, 0)
         self._version = version
         self._results = _RESULTS | ({"unsupported_version", "storage_budget_exceeded"}
                                     if version == 2 else set())
@@ -124,6 +133,14 @@ class DisposableHistoryWriter:
     def queries_enabled(self):
         return self._queries
 
+    def _query_count(self, counters, reason):
+        with self._query_receipt_lock:
+            counters[reason] = min(MAX_QUERY_COUNTER, counters[reason] + 1)
+
+    def _query_reply(self, reason, status, payload=None):
+        self._query_count(self._query_reasons, reason)
+        return status, payload
+
     def request_history_page(self, *, after=None):
         """Nonblocking cache/poll admission; no database or serialization work.
 
@@ -134,36 +151,38 @@ class DisposableHistoryWriter:
         if not self._queries:
             return "disabled", None
         if after is not None and (type(after) is not str or len(after) != 32):
-            return "invalid_request", None
+            return self._query_reply("invalid_request", "invalid_request")
         if after is not None:
             try:
                 _identifier(after)
             except ValueError:
-                return "invalid_request", None
+                return self._query_reply("invalid_request", "invalid_request")
         if not self._condition.acquire(blocking=False):
-            return "busy", None
+            return self._query_reply("lock_contention", "busy")
         try:
             if self._closing or self._halted:
-                return "closed", None
+                return self._query_reply("closed", "closed")
             if self._queue or self._in_flight:
-                return "busy", None
+                return self._query_reply("write_priority", "busy")
             now = time.monotonic()
             if self._query_cache is not None:
                 key, payload, completed = self._query_cache
                 if now - completed >= QUERY_TTL_SECONDS:
                     self._query_cache = None
                 elif key == after:
-                    return ("ready", payload) if payload is not None else ("unavailable", None)
+                    return (self._query_reply("cache_hit", "ready", payload) if payload is not None
+                            else self._query_reply("cache_unavailable", "unavailable"))
             outstanding = self._query_active or self._query_pending
             if outstanding is not None:
-                return ("pending", None) if outstanding[0] == after else ("busy", None)
+                return (self._query_reply("same_cursor_pending", "pending") if outstanding[0] == after
+                        else self._query_reply("other_cursor_busy", "busy"))
             if (self._query_last_started is not None
                     and now - self._query_last_started < QUERY_INTERVAL_SECONDS):
-                return "busy", None
+                return self._query_reply("rate_limited", "busy")
             self._query_cache = None
             self._query_pending = (after,)
             self._condition.notify()
-            return "pending", None
+            return self._query_reply("scheduled", "pending")
         finally:
             self._condition.release()
 
@@ -221,6 +240,10 @@ class DisposableHistoryWriter:
                     self._query_active = None
                     if not self._closing and self._submitted == revision:
                         self._query_cache = (query[0], payload, time.monotonic())
+                        outcome = "ready" if payload is not None else "unavailable"
+                    else:
+                        outcome = "invalidated"
+                    self._query_count(self._query_read_results, outcome)
                     self._condition.notify_all()
                 continue
             try:
@@ -247,10 +270,16 @@ class DisposableHistoryWriter:
     def snapshot(self):
         """Detached numeric receipt; queued/active never means persisted."""
         with self._condition:
-            return {"submitted": self._submitted, "queued": len(self._queue),
-                    "in_flight": int(self._in_flight), "capacity": self._capacity,
-                    "closing": self._closing, "halted": self._halted,
-                    "results": dict(self._counts)}
+            receipt = {"submitted": self._submitted, "queued": len(self._queue),
+                       "in_flight": int(self._in_flight), "capacity": self._capacity,
+                       "closing": self._closing, "halted": self._halted,
+                       "results": dict(self._counts)}
+        if self._queries:
+            with self._query_receipt_lock:
+                receipt["query"] = {"request_reasons": dict(self._query_reasons),
+                                    "read_results": dict(self._query_read_results),
+                                    "counter_limit": MAX_QUERY_COUNTER}
+        return receipt
 
     def close(self, *, timeout=0):
         """Stop admission, request drain, wait at most the supplied join budget.
