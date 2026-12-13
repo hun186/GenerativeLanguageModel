@@ -37,6 +37,13 @@ async function queryHistoryHealth(){
   for(const [k,label] of [["busy","忙碌拒絕"],["closed","關閉拒絕"],["queue_full","佇列滿"],["submission_limit","提交次數上限"],["invalid_request","無效提交"],["batch_too_large","批次過大"],["unavailable","入列不可用"]])add(label,a&&a.admission[k]);
   add("待處理批次",w&&w.queued);add("處理中批次",w&&w.in_flight);
   for(const [k,label] of [["accepted","已回報保存成功批次"],["duplicate","重複批次"],["storage_budget_exceeded","磁碟空間門檻拒絕"],["capacity_exceeded","容量拒絕"],["identity_conflict","身分衝突"],["invalid_request","無效保存請求"],["unsupported_version","版本拒絕"],["uncertain","結果不確定"],["discarded","未執行即捨棄"]])add(label,r&&r[k]);
+  const q=w&&w.query;
+  if(q){
+   fields.append(node("dt","查詢觀測範圍"),node("dd","本服務世代 API 呼叫次數，非使用者查詢成功率"));
+   for(const [k,label] of [["scheduled","排入新查詢"],["same_cursor_pending","相同頁面等待"],["other_cursor_busy","不同頁面忙碌"],["write_priority","寫入優先"],["rate_limited","查詢頻率限制"],["lock_contention","短暫鎖競爭"],["cache_hit","快取命中"],["cache_unavailable","快取不可用"],["closed","已關閉"],["invalid_request","無效查詢"]])add(label,q.request_reasons[k]);
+   for(const [k,label] of [["ready","實際讀取就緒"],["unavailable","實際讀取不可用"],["invalidated","讀取結果已失效"]])add(label,q.read_results[k]);
+   add("單一計數飽和上限",q.counter_limit);
+  }
   healthData.replaceChildren(fields);healthStatus.textContent=states[d.status];
  }catch(_){if(current())healthStatus.textContent="儲存狀態未知，請手動重試。";}
  finally{clearTimeout(timer);if(current()){healthController=null;healthButton.disabled=false;}}
