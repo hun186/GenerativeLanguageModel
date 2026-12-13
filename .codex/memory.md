@@ -145,12 +145,14 @@
 - 2026-12-06: #469 1fb471b; #373 8f563df; #371 cb956dc; #372 1964cda; #355/#352/#353 merged with applicable gates. #457–468 and #389 closed without merge, history retained. #372 credential regression passed; real provider A/B and physical acceptance pending, defaults unchanged.
 - 2026-12-06: #354 merged f6c4f7f after exact-head CI/scan/Review and ten fixtures; disposable only. Compaction preserves full preceding memory and backlog at .codex/archive/memory.md-20261206-102115.md and .codex/archive/backlog.md-20261206-102115.md; original blob SHAs f3f61485b9c977e18548e99a8934d6de917ea977, c2d953ab0c658f08302c51f43bdc7fd3aa0d9af9; open requirements retained.
 - 2026-12-06: central repair-method counts #470 merged 07ead29 after exact-head CI/scan/Review and ten fixtures; reuses #373 and existing quality path, preserves v1 read and config-bound fallback; no live deployment. #393/#394 original branches retained pending scope reconciliation.
-- Central history #471–504 accepted in stages; #483/484 terminal/V2, #491–498 writer/IPC/query/browser, #500–504 H1–H4B; exact SHAs in precompact archive. Health/browser/TLS follow-ups; history default OFF, physical UAT and activation open.
+- Central history #471–504 accepted in stages; #483/484 terminal/V2, #491–498 writer/IPC/query/browser, #500–504 H1–H4B; exact SHAs in precompact archive. H4C #505 7de2c4b8, H5A #507 02e82faa, H5B #508 39331fb2 merged; H5C #509 re-integrated candidate; H5D/E #510/511 pending. History default OFF; physical UAT/activation open.
 - Archive-first compaction at 5e8e135f96188a293f67474f27cdd2dfec93e3c4: exact prior memory and backlog blobs retained at .codex/archive/memory.md-20261207-010400.md (a55bb8a5f32ae713df8ef3a4323fe924e7f508a6) and .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c). Only redundant historical accepted-stage summaries compacted; unresolved work and safety constraints retained.
 
 - LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
 - Exact precompact .codex/archive/memory.md-20261207-lan-precompact.md (3c89b427b9531f57fe7b69c6e9fa58cf381947b4); full previous contents retained, no gate changes.
 
-- 2026-12-10 P0 candidate: operator Docker bridge bind failed EADDRNOTAVAIL for host IP, CA/leaf existed, no container listener. Opt-in independent LAN listener, legacy digest retained; Hosted CI/Review, Docker NAT, Windows UAT and zero-IP setup pending. No deployment.
+- P0 #512–516 merged (5a084dff, cfd6714c, d2ca267e, 62e19dbb, e0a7ff9e); exact-head CI/scan/Review and ten fixtures; Docker bridge TLS PASS. Physical LAN/Windows UAT, one-way sync and rollout pending. LAN runbook.
 
 - Exact precompact .codex/archive/memory.md-20261210-docker-p0-precompact.md (8e9d83818ad3d436d727e407b3b4da469072d957); #512 initial CI 48461295027 failed active memory size only at observed gate (40040 bytes); Review clean; full rerun required.
+
+- Exact precloseout archive memory.md-20261213-p0-closeout.md (47b5752d3b400e9c692044c7e6f7f62f219048f4); prior details retained.

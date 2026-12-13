@@ -531,3 +531,13 @@ def test_20261210_docker_p0_precompact_exact(name, expected):
     assert len(active.encode("utf-8")) < 40_000
     assert len(active.splitlines()) <= 200
     assert ".codex/archive/*-20261210-docker-p0-precompact.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("name,expected", [("memory","47b5752d3b400e9c692044c7e6f7f62f219048f4"),("backlog","8edd7c24e433dd4bb0000884cd80d521f2dfa7f1")])
+def test_p0_closeout_exact_archive(name, expected):
+    stem = f"{name}.md-20261213-p0-closeout.md"
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha((_ROOT / ".codex" / "archive" / stem).read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
+    assert ".codex/archive/*-20261213-p0-closeout.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
