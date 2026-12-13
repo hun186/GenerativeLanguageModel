@@ -2256,3 +2256,159 @@ def test_central_managed_history_off_on_resource_comparison(tmp_path):
         "order":["off","on","on","off"],"rows_per_trial":rows,
         "timing":"after_ready_through_fixed_settle_before_idle_exit",
         "results":results},sort_keys=True,allow_nan=False))
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux managed history concurrent HTTP fixture")
+def test_central_managed_history_concurrent_readers_resource_observation(tmp_path):
+    """Compare same paced producer with zero/four active HTTP clients.
+
+    Query contention is allowed to report busy/pending; live ACK is separate
+    from historical admission. Reconcile actual refusals rather than retrying
+    a terminal write or silently assuming persistence.
+    """
+    import math
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
+    from collections import Counter
+    from czjLLM.job_manager.central_history_config import ManagedHistoryConfig,managed_config_digest
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME,read_offline_history_page_v2
+    from czjLLM.job_manager.central_terminal_history import decode_terminal_history
+    from czjLLM.job_manager.central_history_metrics import aggregate_history_metrics
+    from czjLLM.job_manager.central_service import (
+        probe_service,query_registry_config,query_dashboard_link,query_service_snapshot,
+        publish_service,publish_diagnostic,
+    )
+    rows=16
+    gen="f"*32
+    output=[]
+    with tempfile.TemporaryDirectory(prefix="glm-history-readers-") as parent:
+        for clients in (0,4):
+            runtime=Path(parent)/("run-"+str(clients))
+            store=tmp_path/("history-"+str(clients))
+            with socket.socket() as reservation:
+                reservation.bind(("127.0.0.1",0))
+                port=reservation.getsockname()[1]
+            digest=managed_config_digest(None,port,history=ManagedHistoryConfig(store))
+            proc=subprocess.Popen([sys.executable,"-m","czjLLM.job_manager.central_service",
+                str(runtime),"--idle-timeout","8","--dashboard-port",str(port),
+                "--history-dir",str(store)],stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            stop=threading.Event()
+            try:
+                _until(lambda:probe_service(runtime))
+                assert query_registry_config(runtime)==digest
+                link=urlsplit(_until(lambda:query_dashboard_link(runtime)))
+                def get(path):
+                    with closing(http.client.HTTPConnection("127.0.0.1",port,timeout=3)) as conn:
+                        conn.request("GET",path,headers={"Authorization":"Bearer "+link.fragment})
+                        res=conn.getresponse()
+                        assert res.getheader("Cache-Control")=="no-store"
+                        raw=res.read(128*1024+1)
+                        assert len(raw)<=128*1024 and link.fragment.encode() not in raw
+                        return res.status,json.loads(raw)
+                def reader(index,ready):
+                    ready.set()
+                    counts=Counter()
+                    # Distinct cursor choices exercise the shared query slot.
+                    cursor="" if index%2==0 else "/"+format(8,"032x")
+                    while not stop.is_set():
+                        for path in ("/api/runs","/api/history-health","/api/history"+cursor):
+                            if stop.is_set():
+                                break
+                            code,data=get(path)
+                            if path.startswith("/api/history") and path!="/api/history-health":
+                                assert code in (200,202,503)
+                                if code==200:
+                                    assert data["scope"]=="selected_terminal_page"
+                                    assert len(data["records"])<=256
+                                else:
+                                    assert data["status"] in ("pending","busy","unavailable")
+                                counts["history_"+str(code)]+=1
+                            else:
+                                assert code==200
+                                counts["live" if path=="/api/runs" else "health"]+=1
+                        stop.wait(.2)
+                    return counts
+                def summary(values):
+                    ordered=sorted(values)
+                    return {"p50":round(ordered[math.ceil(len(ordered)*.5)-1],6),
+                            "p95":round(ordered[math.ceil(len(ordered)*.95)-1],6),
+                            "max":round(ordered[-1],6)}
+                before=_proc_sample(proc.pid)
+                rss=[before["rss_kib"]]
+                latencies=[]
+                started=time.monotonic()
+                counts=Counter()
+                with ThreadPoolExecutor(max_workers=max(1,clients)) as pool:
+                    events=[threading.Event() for _ in range(clients)]
+                    futures=[pool.submit(reader,i,event) for i,event in enumerate(events)]
+                    try:
+                        assert all(event.wait(3) for event in events)
+                        def measured(fn):
+                            t=time.monotonic()
+                            assert fn()=="accepted"
+                            latencies.append((time.monotonic()-t)*1000)
+                        for n in range(1,rows+1):
+                            rid=format(n,"032x")
+                            measured(lambda:publish_service(runtime,rid,gen,RunObservation(1,1,1,0),
+                                      register=True,expected_config=digest))
+                            measured(lambda:publish_diagnostic(runtime,rid,gen,
+                                      DiagnosticObservation(1,audit=("observed",4,1,None,None)),
+                                      expected_config=digest))
+                            measured(lambda:publish_service(runtime,rid,gen,RunObservation(2,1,1,1,"completed"),
+                                      expected_config=digest))
+                            rss.append(_proc_sample(proc.pid)["rss_kib"])
+                            time.sleep(.2)
+                        time.sleep(.75)
+                        after=_proc_sample(proc.pid)
+                        rss.append(after["rss_kib"])
+                        elapsed=time.monotonic()-started
+                    finally:
+                        stop.set()
+                    for future in futures:
+                        counts.update(future.result(timeout=10))
+                if clients:
+                    assert counts["live"]>=clients and counts["health"]>=clients
+                    assert sum(v for k,v in counts.items() if k.startswith("history_"))>=clients
+                assert len(latencies)==rows*3
+                assert query_service_snapshot(runtime)["counts"]["completed"]==rows
+                def settled():
+                    code,data=get("/api/history-health")
+                    assert code==200
+                    w=data["writer"]
+                    a=data["admission"]
+                    return data if a["terminal_accepted"]==rows and not w["queued"] and not w["in_flight"] else None
+                health=_until(settled,seconds=4)
+                admitted=health["admission"]["admission"]
+                writer=health["writer"]
+                assert sum(admitted.values())==rows
+                assert admitted["queued"]==writer["submitted"]==sum(writer["results"].values())
+                assert writer["results"]["uncertain"]==0 and not writer["halted"]
+                def ready_page():
+                    code,data=get("/api/history")
+                    return data if code==200 else None
+                page=_until(ready_page,seconds=4)
+                assert len(page["records"])==writer["results"]["accepted"]
+                assert proc.wait(timeout=12)==0
+                reopened=read_offline_history_page_v2(store)
+                records=decode_terminal_history(reopened["terminal_packet"])["records"]
+                saved=len(records)
+                assert saved==writer["results"]["accepted"] and saved>0
+                assert aggregate_history_metrics(reopened["terminal_packet"],reopened["metric_packets"])["audit_counts"]=={"calls":4*saved,"failures":saved}
+                assert [r["run_id"] for r in records]==[r["run_id"] for r in page["records"]]
+                assert list(store.iterdir())==[store/HISTORY_FILENAME]
+                output.append({"clients":clients,"terminal_acks":rows,
+                    "ipc_calls":len(latencies),"ipc_ms":summary(latencies),
+                    "elapsed_seconds":round(elapsed,6),"service":_resource_delta(before,after),
+                    "rss_sample_max_kib":max(rss),"http_counts":dict(counts),
+                    "admission":admitted,"writer_results":writer["results"],
+                    "independent_reopen_rows":saved})
+            finally:
+                stop.set()
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+    print("CENTRAL_MANAGED_HISTORY_READERS="+json.dumps({"schema":1,
+        "scope":"paced_loopback_http_clients_not_browsers","rows_per_trial":rows,
+        "results":output},sort_keys=True,allow_nan=False))
