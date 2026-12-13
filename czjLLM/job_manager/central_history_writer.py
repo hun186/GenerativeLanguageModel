@@ -3,7 +3,7 @@
 Explicit opt-in object, not a service integration. The existing offline
 append owns all database operations. Queue admission is never a durable ACK.
 """
-from collections import deque
+from collections import OrderedDict, deque
 import json
 import math
 from pathlib import Path
@@ -22,6 +22,8 @@ MAX_PENDING_BATCHES = 8
 MAX_SUBMITTED_BATCHES = 4096
 QUERY_TTL_SECONDS = 2.0
 QUERY_INTERVAL_SECONDS = 1.0
+MAX_QUERY_CACHE_PAGES = 4
+MAX_QUERY_CACHE_BYTES = MAX_HISTORY_VIEW_BYTES
 MAX_QUERY_COUNTER = (1 << 31) - 1
 _QUERY_REASONS = ("invalid_request", "closed", "lock_contention", "write_priority",
                   "cache_hit", "cache_unavailable", "same_cursor_pending",
@@ -63,7 +65,7 @@ class DisposableHistoryWriter:
         self._queries = enable_queries
         self._query_pending = None
         self._query_active = None
-        self._query_cache = None
+        self._query_cache = OrderedDict()
         self._query_last_started = None
         # Separate tiny receipt lock; never taken by write submission.
         self._query_receipt_lock = threading.Lock()
@@ -123,7 +125,7 @@ class DisposableHistoryWriter:
                 return "queue_full"
             self._queue.append((packet, metrics))
             self._submitted += 1
-            self._query_cache = None
+            self._query_cache.clear()
             self._condition.notify()
             return "queued"
         finally:
@@ -144,7 +146,8 @@ class DisposableHistoryWriter:
     def request_history_page(self, *, after=None):
         """Nonblocking cache/poll admission; no database or serialization work.
 
-        At most one outstanding cursor and one immutable cached response.
+        At most one outstanding cursor and four immutable cached responses.
+        The combined payload budget is unchanged from the old single page.
         A ready page is a recent selected-page observation, not a live
         snapshot or a persistence receipt. Writes invalidate the cache.
         """
@@ -165,13 +168,12 @@ class DisposableHistoryWriter:
             if self._queue or self._in_flight:
                 return self._query_reply("write_priority", "busy")
             now = time.monotonic()
-            if self._query_cache is not None:
-                key, payload, completed = self._query_cache
-                if now - completed >= QUERY_TTL_SECONDS:
-                    self._query_cache = None
-                elif key == after:
-                    return (self._query_reply("cache_hit", "ready", payload) if payload is not None
-                            else self._query_reply("cache_unavailable", "unavailable"))
+            self._expire_query_cache(now)
+            if after in self._query_cache:
+                payload, _ = self._query_cache[after]
+                self._query_cache.move_to_end(after)
+                return (self._query_reply("cache_hit", "ready", payload) if payload is not None
+                        else self._query_reply("cache_unavailable", "unavailable"))
             outstanding = self._query_active or self._query_pending
             if outstanding is not None:
                 return (self._query_reply("same_cursor_pending", "pending") if outstanding[0] == after
@@ -179,12 +181,30 @@ class DisposableHistoryWriter:
             if (self._query_last_started is not None
                     and now - self._query_last_started < QUERY_INTERVAL_SECONDS):
                 return self._query_reply("rate_limited", "busy")
-            self._query_cache = None
             self._query_pending = (after,)
             self._condition.notify()
             return self._query_reply("scheduled", "pending")
         finally:
             self._condition.release()
+
+    def _expire_query_cache(self, now):
+        # Called under the condition lock; LRU order is not expiry order.
+        for key, (_, completed) in tuple(self._query_cache.items()):
+            if now - completed >= QUERY_TTL_SECONDS:
+                del self._query_cache[key]
+
+    def _store_query_cache(self, key, payload, now):
+        # All payloads are immutable and independently size-checked by
+        # _read_query. A negative result uses one entry, no payload bytes.
+        self._expire_query_cache(now)
+        self._query_cache.pop(key, None)
+        if payload is not None and len(payload) > MAX_QUERY_CACHE_BYTES:
+            return
+        self._query_cache[key] = (payload, now)
+        while (len(self._query_cache) > MAX_QUERY_CACHE_PAGES
+               or sum(len(p) for p, _ in self._query_cache.values()
+                      if p is not None) > MAX_QUERY_CACHE_BYTES):
+            self._query_cache.popitem(last=False)
 
     def _owner_current(self):
         return self._owner_lease is None or self._owner_lease.matches(self._directory)
@@ -212,7 +232,8 @@ class DisposableHistoryWriter:
             # No further filesystem operations occur after this point.
             with self._condition:
                 self._closing = True
-                self._query_pending = self._query_cache = None
+                self._query_pending = None
+                self._query_cache.clear()
                 self._condition.notify_all()
             if self._owner_lease is not None:
                 self._owner_lease.close()
@@ -239,7 +260,7 @@ class DisposableHistoryWriter:
                 with self._condition:
                     self._query_active = None
                     if not self._closing and self._submitted == revision:
-                        self._query_cache = (query[0], payload, time.monotonic())
+                        self._store_query_cache(query[0], payload, time.monotonic())
                         outcome = "ready" if payload is not None else "unavailable"
                     else:
                         outcome = "invalidated"
@@ -264,7 +285,8 @@ class DisposableHistoryWriter:
                     self._halted = self._closing = True
                     self._counts["discarded"] += len(self._queue)
                     self._queue.clear()
-                    self._query_pending = self._query_cache = None
+                    self._query_pending = None
+                    self._query_cache.clear()
                 self._condition.notify_all()
 
     def snapshot(self):
@@ -293,7 +315,8 @@ class DisposableHistoryWriter:
             raise ValueError("invalid history drain timeout")
         with self._condition:
             self._closing = True
-            self._query_pending = self._query_cache = None
+            self._query_pending = None
+            self._query_cache.clear()
             self._condition.notify_all()
         self._thread.join(timeout)
         return not self._thread.is_alive()
