@@ -167,3 +167,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - P0 Docker candidate requires actual bridge publish verified TLS and authenticated live read, strict denials and disposable owned cleanup in Hosted Linux; loopback host publication only, physical LAN/Windows separate.
 
 - P0 startup receipt candidate: fixed local bind/registry/config/registration/verified TLS observations in monitor worker, one notice per status, 30s bounded until verified; no private link or exception dump, no compute dependency, no external reachability claim.
+
+- P0 host-side metadata helper candidate: read-only private IPv4 selection on approved host interface, unique default-route convenience with operator verification; container-side explicit no-clobber install as GLM user. No Docker socket, CA rotation or daemon changes.

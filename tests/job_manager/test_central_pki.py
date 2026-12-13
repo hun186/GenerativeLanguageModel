@@ -3281,3 +3281,48 @@ def test_lan_notice_full_stderr_pipe_does_not_block_or_abort(tmp_path):
             child.wait(timeout=5)
         os.close(writer)
         os.close(reader)
+
+
+def test_lan_host_provision_detect_and_install(tmp_path, monkeypatch):
+    from czjLLM.cli_tools import central_lan_host_identity as provision
+    from czjLLM.job_manager.central_lan_identity import read_deployment_host
+    real_exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda self: False if str(self) in ("/.dockerenv","/run/.containerenv") else real_exists(self))
+    routes = [{"dev":"eth0"}]
+    records = [{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.168.254.254"}]}]
+    def ip(*args):
+        if args == ("route","show","default"):
+            return routes
+        assert args == ("address","show","dev","eth0")
+        return records
+    monkeypatch.setattr(provision, "_ip_json", ip)
+    address = provision.detect_host_address()
+    assert address == "192.168.254.254"
+    routes.append({"dev":"eth1"})
+    with pytest.raises(ValueError):
+        provision.detect_host_address()
+    assert provision.detect_host_address("eth0") == address
+    records[0]["addr_info"].append({"family":"inet","local":"192.168.254.253","secondary":True})
+    with pytest.raises(ValueError):
+        provision.detect_host_address("eth0")
+    root = tmp_path/"home"
+    root.mkdir(mode=0o700)
+    path = root/".glm-central-lan-host"
+    assert provision.install_host_address((address+"\n").encode("ascii"), root) == "installed"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert read_deployment_host(path) == address
+    before = path.read_bytes()
+    assert provision.install_host_address(before, root) == "unchanged"
+    for raw in (b"192.168.254.253\n", b"8.8.8.8\n", b"0.0.0.0\n", b"192.168.1.1\nextra"):
+        with pytest.raises(ValueError):
+            provision.install_host_address(raw, root)
+        assert path.read_bytes() == before
+    other = tmp_path/"other"
+    other.mkdir(mode=0o700)
+    (other/".glm-central-lan-host").symlink_to(path)
+    with pytest.raises((ValueError, OSError)):
+        provision.install_host_address(before, other)
+    assert path.read_bytes() == before
+    monkeypatch.setattr(Path, "exists", lambda self: True if str(self)=="/.dockerenv" else real_exists(self))
+    with pytest.raises(ValueError):
+        provision.detect_host_address("eth0")
