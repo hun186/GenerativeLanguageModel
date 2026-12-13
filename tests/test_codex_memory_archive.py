@@ -541,3 +541,13 @@ def test_p0_closeout_exact_archive(name, expected):
     assert stem in active and expected in active
     assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
     assert ".codex/archive/*-20261213-p0-closeout.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("name,expected",[("memory","48eb049ca8d23f3539bf2f63f0f36aa458315ccf"),("backlog","ae52076a87adb44b559cae37cae2f61ee917b1a5")])
+def test_history_h5e_exact_archive(name,expected):
+    stem=f"{name}.md-20261213-history-h5e.md"
+    active=(_ROOT/".codex"/f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha((_ROOT/".codex"/"archive"/stem).read_bytes())==expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8"))<40000 and len(active.splitlines())<=200
+    assert ".codex/archive/*-20261213-history-h5e.md -text" in (_ROOT/".gitattributes").read_text(encoding="utf-8").splitlines()

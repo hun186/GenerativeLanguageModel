@@ -147,23 +147,17 @@
 - [x] Central repair analysis #471 merged 3dfbfea: bounded v3 compatibility, exact-head gates passed.
 - [x] #472 LLM-assisted success method attribution merged ea3ffe8; exact-head gates passed.
 - [x] #473 document schema ratio merged 4595052; exact-head gates passed. Retain #393/#394 until remaining requirements reconciled.
-- [x] #474 terminal-history projection merged 190d863; exact-head gates passed.
-- [x] #475 disposable SQLite reopen/atomicity merged 5303ccc; exact-head gates passed.
-- [x] #476 indexed capacity/process-exit merged 5e8e135; exact-head gates passed.
-- [x] #477 read-only private history path preflight merged fbe0720; exact-head gates passed.
-- [x] #478 offline read-only reopen merged c58e6fd; exact-head gates passed.
-- [x] #479 offline append merged 72f99b2; exact-head gates passed.
-- [x] #480 bounded writer merged d3feaf9; exact-head gates passed.
-- [x] #481 pre-terminal metric projection merged fe1f921; exact-head gates passed.
-- [x] #482 selected-page aggregate merged 777ed877; exact-head gates passed.
-- [x] #483–504 accepted history capture, V2 store, writer/IPC/query/browser and H1–H4B. Exact commits in precompact archive. [x] #505/#507/#508 H4C/H5A/B. [ ] H5C–E/H6 physical UAT; see activation plan.
+- [x] #474 190d863 terminal history; #475 5303ccc SQLite; #476 5e8e135 capacity; #477 fbe0720 path; #478 c58e6fd reopen; #479 72f99b2 append; #480 d3feaf9 writer; #481 fe1f921 metrics; #482 777ed877 aggregate. All exact-head gates passed.
+- [x] #483–504 accepted history capture, V2 store, writer/IPC/query/browser and H1–H4B. Exact commits in precompact archive. [x] #505/#507/#508 H4C/H5A/B. [x] #509–511 H5C–E. [ ] H5F/G and H6 physical UAT; see activation plan.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
 - LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
 - Exact precompact .codex/archive/backlog.md-20261207-lan-precompact.md (cf0138eb9ca6034b4e9e125c0dbbf25f0556725a); full previous contents retained, no gate changes.
 
-- [x] P0 Docker #512–516 engineering merged e0a7ff9e; isolated CI/Review/Docker PASS. [ ] Physical H100/Windows UAT, one-way sync, rollout. Resume H5C–E #509–511; history OFF.
+- [x] P0 Docker #512–516 engineering merged e0a7ff9e; isolated CI/Review/Docker PASS. [ ] Physical H100/Windows UAT, one-way sync, rollout. H5F #517/H5G pending; history OFF.
 
-- Exact precompact .codex/archive/backlog.md-20261210-docker-p0-precompact.md (0eb5b5f1125ae46d6484bdbc2d610bb3bc96442a); #512 initial CI 48461295027 failed active memory size only at observed gate (40040 bytes); Review clean; full rerun required.
+- Exact precompact .codex/archive/backlog.md-20261210-docker-p0-precompact.md (0eb5b5f1125ae46d6484bdbc2d610bb3bc96442a); #512 initial size failure superseded.
 
 - Exact precloseout archive backlog.md-20261213-p0-closeout.md (8edd7c24e433dd4bb0000884cd80d521f2dfa7f1); prior details retained.
+
+- Exact archive backlog.md-20261213-history-h5e.md (ae52076a87adb44b559cae37cae2f61ee917b1a5).
