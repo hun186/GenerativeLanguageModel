@@ -3591,3 +3591,73 @@ def test_browser_session_atomic_rotation_preserves_other_sessions(monkeypatch):
     assert len(accepted)==1
     assert not store.allows(old) and store.allows(accepted[0]) and store.allows(other)
     assert len(store._entries)==2 and store.issue() is None
+
+
+def test_lan_header_deadline_allows_following_authenticated_logout(tmp_path):
+    """Owned loopback TLS fixture: incomplete headers cannot monopolize admission."""
+    import http.client
+    import socket
+    import threading
+    import time
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+    runtime, root = tmp_path/"run", tmp_path/"pki"
+    tls = lan_from_environment({"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1"},
+                               runtime, root)
+    with DashboardServer(runtime,0,tls=tls,
+                         snapshot_provider=lambda:{"schema":1,"runs":[]}) as server:
+        started, stop = threading.Event(), threading.Event()
+        errors = []
+        worker = None
+        try:
+            server.start_managed()
+            context = ssl.create_default_context(cafile=str(root/"identity-v1"/"ca.pem"))
+            origin = {"Origin":server.origin,"Sec-Fetch-Site":"same-origin"}
+            def request(method,path,headers):
+                with http.client.HTTPSConnection("127.0.0.1",server.server_port,
+                                                  context=context,timeout=5) as conn:
+                    conn.request(method,path,headers=headers)
+                    response=conn.getresponse()
+                    result=response.status,response.getheader("Set-Cookie")
+                    response.read()
+                    return result
+            status, cookie = request("POST","/api/auth/login",
+                                     {**origin,"Authorization":"Bearer "+server.access})
+            assert status==204 and cookie
+            browser = {"Cookie":cookie.split(";",1)[0],"Sec-Fetch-Site":"same-origin"}
+            assert request("GET","/api/runs",browser)[0]==200
+
+            def incomplete_request():
+                try:
+                    with socket.create_connection(("127.0.0.1",server.server_port),timeout=3) as raw:
+                        with context.wrap_socket(raw,server_hostname="127.0.0.1") as peer:
+                            peer.sendall(b"GET / HTTP/1.1\\r\\n")
+                            started.set()
+                            # Keep a bounded owned connection progressing more
+                            # frequently than the inactivity timeout; never
+                            # finish the header block.
+                            for _ in range(24):
+                                if stop.wait(0.2):
+                                    return
+                                try:
+                                    peer.sendall(b"X-Fixture: pending\\r\\n")
+                                except OSError:
+                                    return
+                except OSError:
+                    if not started.is_set():
+                        errors.append("fixture connection failed")
+                        started.set()
+            worker=threading.Thread(target=incomplete_request,daemon=True)
+            worker.start()
+            assert started.wait(3) and not errors
+            before=time.monotonic()
+            status, cleared=request("POST","/api/auth/logout",{**origin,**browser})
+            elapsed=time.monotonic()-before
+            assert status==204 and cleared.endswith("; Max-Age=0")
+            assert elapsed<4.5, "following authenticated request exceeded admission budget"
+            assert request("GET","/api/runs",browser)[0]==401
+            print("CENTRAL_LAN_HEADER_DEADLINE=bounded_following_logout_pass",flush=True)
+        finally:
+            stop.set()
+            if worker is not None:
+                worker.join(timeout=5)
+            server.close_managed()

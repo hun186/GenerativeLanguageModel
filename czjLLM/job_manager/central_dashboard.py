@@ -1,6 +1,7 @@
 """CENTRAL-04B1 explicit loopback diagnostic dashboard; independent of daemon."""
 import argparse
 import hmac
+import io
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -294,7 +295,47 @@ class DashboardServer(HTTPServer):
         return self._cached
 
 
+# Separate from the existing one-second socket inactivity timeout. A
+# continuously progressing peer still has a finite LAN admission budget.
+_LAN_HEADER_DEADLINE_SECONDS = 2.0
+
+
+class _LANHeaderReader(io.RawIOBase):
+    """Owned request-reader only; no new thread, no change to socket ownership."""
+
+    def __init__(self, connection):
+        super().__init__()
+        self._connection = connection
+        self._deadline = time.monotonic() + _LAN_HEADER_DEADLINE_SECONDS
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("LAN request header deadline exceeded")
+        conn = self._connection
+        original_timeout = conn.gettimeout()
+        timeout = remaining if original_timeout is None else min(remaining, original_timeout)
+        conn.settimeout(timeout)
+        try:
+            return conn.recv_into(buffer)
+        finally:
+            # Preserve the existing response timeout; do not change TLS
+            # context, provider execution, or socket lifetime.
+            conn.settimeout(original_timeout)
+
+
 class _Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        if self.server._lan_tls is not None:
+            # Setup precedes the first read. The old file has no buffered
+            # request bytes, and closing it leaves the owned socket open.
+            self.rfile.close()
+            self.rfile = io.BufferedReader(_LANHeaderReader(self.connection))
+
     def log_message(self, *args):
         pass
 
