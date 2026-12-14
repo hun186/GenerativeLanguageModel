@@ -3344,3 +3344,53 @@ def test_lan_notice_survives_real_console_stream_wrapper(monkeypatch, capfd):
     out = capfd.readouterr().err
     assert "[GLM Central LAN] registration_unconfirmed:" in out
     assert "Bearer" not in out
+
+
+def test_browser_sessions_expiry_capacity_generation_and_logout(monkeypatch):
+    from czjLLM.job_manager import central_browser_session as session
+    clock = [100.0]
+    monkeypatch.setattr(session.time, "monotonic", lambda: clock[0])
+    store = session.BrowserSessions(ttl=10, capacity=2)
+    first, second = store.issue(), store.issue()
+    assert first != second and len(first) == len(second) == 43
+    assert store.allows(first) and store.allows(second)
+    assert not session.BrowserSessions().allows(first)
+    assert not store.allows(None) and not store.allows(first + " ")
+    assert first.encode() not in store._entries
+    assert store.issue() is None and store.allows(first)
+    clock[0] = 109.0
+    assert store.allows(first)
+    assert store.revoke(second) and not store.allows(second)
+    assert not store.revoke(second)
+    third = store.issue()
+    clock[0] = 110.0
+    assert not store.allows(first) and store.allows(third)
+    assert store.issue() is not None
+    store.clear()
+    assert not store.allows(third) and not store._entries
+
+
+def test_browser_sessions_concurrent_capacity_and_no_eviction():
+    from concurrent.futures import ThreadPoolExecutor
+    from czjLLM.job_manager.central_browser_session import BrowserSessions
+    store = BrowserSessions(capacity=8)
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        tokens = list(pool.map(lambda _: store.issue(), range(64)))
+    accepted = [value for value in tokens if value is not None]
+    assert len(accepted) == len(set(accepted)) == 8
+    assert all(store.allows(value) for value in accepted)
+    assert store.issue() is None
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert all(pool.map(store.revoke, accepted))
+    assert not any(store.allows(value) for value in accepted)
+    assert store.issue() is not None
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ttl": 0}, {"ttl": 28801}, {"ttl": True},
+    {"capacity": 0}, {"capacity": 65}, {"capacity": True},
+])
+def test_browser_sessions_refuse_unbounded_policy(kwargs):
+    from czjLLM.job_manager.central_browser_session import BrowserSessions
+    with pytest.raises(ValueError):
+        BrowserSessions(**kwargs)

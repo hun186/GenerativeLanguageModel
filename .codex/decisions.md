@@ -169,3 +169,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - P0 startup receipt candidate: fixed local bind/registry/config/registration/verified TLS observations in monitor worker, one notice per status, 30s bounded until verified; no private link or exception dump, no compute dependency, no external reachability claim.
 
 - P0 host-side metadata helper candidate: read-only private IPv4 selection on approved host interface, unique default-route convenience with operator verification; container-side explicit no-clobber install as GLM user. No Docker socket, CA rotation or daemon changes.
+
+- #524 LAN refresh login candidate: bounded generation-local opaque session digest store first; narrow HTTPS auth adapter and browser integration separate, strict same-origin/host-only Secure HttpOnly SameSite cookie, explicit revoke, no raw bearer browser persistence, no compute/control exposure. Eight-hour absolute expiry, 64 max, no eviction. See docs/usage/web_monitor_central_lan_session.md; no authorization changes or deployment in Stage A.
