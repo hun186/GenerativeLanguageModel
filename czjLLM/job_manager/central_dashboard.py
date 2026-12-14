@@ -339,6 +339,19 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def version_string(self):
+        if self.server._lan_tls is not None:
+            return "GLM-Central"
+        return super().version_string()
+
+    def send_error(self, code, message=None, explain=None):
+        if self.server._lan_tls is None:
+            return super().send_error(code, message, explain)
+        # The stdlib dispatches unknown methods and parser errors here.
+        # Keep the status, close the connection and never echo request text,
+        # method names, parser details or a Python version in the response.
+        return self._send(code, "request rejected")
+
     def _send(self, status, content, content_type="text/plain; charset=utf-8", *, session_cookie=None):
         body = content if type(content) is bytes else content.encode("utf-8")
         self.send_response(status)

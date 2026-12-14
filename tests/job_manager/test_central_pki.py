@@ -3557,7 +3557,9 @@ def test_lan_session_asset_composition(history, health):
     assert 'sessionRequest===controller' in script and 'sessionEpoch' in script
     assert 'if(!pageActive||authBusy||logoutPending||loginUncertain||sessionRequest!==null)return;' in script
     assert 'if(logoutPending||loginUncertain){' in script
-    assert 'if(result===204){accepted=true;logoutPending=false;loginUncertain=false;}' in script
+    assert 'if(result===204){logoutPending=false;loginUncertain=false;refresh();}' in script
+    assert script.count('if(!pageActive||epoch!==sessionEpoch){staleAuthResult();return;}') == 2
+    assert 'document.addEventListener("visibilitychange"' in script
     assert 'logoutPending=false;beginLogin(value)' not in script
     assert script.count('await sessionRead(') == 5 + int(history) + int(health)
     assert script.count('await fetch(') == 2
@@ -3661,4 +3663,40 @@ def test_lan_header_deadline_allows_following_authenticated_logout(tmp_path):
             stop.set()
             if worker is not None:
                 worker.join(timeout=5)
+            server.close_managed()
+
+
+def test_lan_session_unknown_methods_have_safe_error_headers(tmp_path):
+    """Real trusted HTTPS, no version/request echo or auth cookie on errors."""
+    import http.client
+    from contextlib import closing
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+
+    runtime, root = tmp_path/"run", tmp_path/"pki"
+    cfg = lan_from_environment({"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1"},
+                               runtime, root)
+    with DashboardServer(runtime, 0, tls=cfg,
+                         snapshot_provider=lambda: {"schema":1,"runs":[]}) as server:
+        try:
+            server.start_managed()
+            ctx = ssl.create_default_context(cafile=str(root/"identity-v1"/"ca.pem"))
+            for method, status in (("TRACE",501),("CONNECT",501),
+                                   ("GLMFIXTUREUNKNOWN",501),("OPTIONS",405),("GET",401)):
+                with closing(http.client.HTTPSConnection("127.0.0.1", server.server_port,
+                                                         context=ctx, timeout=5)) as conn:
+                    conn.request(method, "/api/runs")
+                    res = conn.getresponse()
+                    assert res.status == status
+                    assert res.getheader("Server") == "GLM-Central"
+                    assert res.getheader("Cache-Control") == "no-store"
+                    assert res.getheader("X-Frame-Options") == "DENY"
+                    assert res.getheader("X-Content-Type-Options") == "nosniff"
+                    assert res.getheader("Referrer-Policy") == "no-referrer"
+                    assert "default-src 'none'" in res.getheader("Content-Security-Policy")
+                    assert res.getheader("Set-Cookie") is None
+                    assert res.getheader("Access-Control-Allow-Origin") is None
+                    body = res.read()
+                    if status == 501:
+                        assert body == b"request rejected"
+        finally:
             server.close_managed()
