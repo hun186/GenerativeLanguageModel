@@ -85,7 +85,8 @@ print(query_dashboard_link(runtime))
             verified = ssl.create_default_context(cafile=str(root/"pki"/"identity-v1"/"ca.pem"))
             assert verified.check_hostname and verified.verify_mode == ssl.CERT_REQUIRED
 
-            def request(path, *, token=None, extra=None, method="GET", context=verified):
+            def request(path, *, token=None, extra=None, method="GET", context=verified,
+                        cookie_receipt=False):
                 headers = {} if token is None else {"Authorization": "Bearer " + token}
                 headers.update(extra or {})
                 conn = http.client.HTTPSConnection(ADVERTISED, port, context=context, timeout=5)
@@ -98,6 +99,8 @@ print(query_dashboard_link(runtime))
                     data = res.read(128 * 1024 + 1)
                     assert len(data) <= 128 * 1024
                     assert res.getheader("Cache-Control") == "no-store"
+                    if cookie_receipt:
+                        return res.status, data, res.getheader("Set-Cookie")
                     return res.status, data
                 finally:
                     conn.close()
@@ -110,6 +113,23 @@ print(query_dashboard_link(runtime))
             status, raw = request("/api/runs", token=url.fragment)
             assert status == 200 and RUN_ID.encode() in raw
             assert url.fragment.encode() not in raw
+            origin = {"Origin":f"https://{ADVERTISED}:{port}","Sec-Fetch-Site":"same-origin"}
+            status, _, cookie = request("/api/auth/login", token=url.fragment, extra=origin,
+                                        method="POST", cookie_receipt=True)
+            assert status == 204 and cookie
+            assert cookie.endswith("; Path=/; Secure; HttpOnly; SameSite=Strict")
+            assert "Domain=" not in cookie and "Max-Age=" not in cookie and "Expires=" not in cookie
+            browser = {"Cookie":cookie.split(";",1)[0],"Sec-Fetch-Site":"same-origin"}
+            status, raw = request("/api/runs",extra=browser)
+            assert status == 200 and RUN_ID.encode() in raw
+            assert request("/api/runs",extra={"Cookie":browser["Cookie"]})[0] == 401
+            assert request("/api/runs",token=url.fragment,extra=browser)[0] == 401
+            assert request("/api/auth/logout",method="POST",extra=browser)[0] == 403
+            status, _, cleared = request("/api/auth/logout",method="POST",
+                                         extra={**origin,**browser},cookie_receipt=True)
+            assert status == 204 and cleared.endswith("; Max-Age=0")
+            assert request("/api/runs",extra=browser)[0] == 401
+            assert request("/api/runs",token=url.fragment)[0] == 200
             untrusted = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             try:
                 request("/", context=untrusted)
@@ -122,6 +142,7 @@ print(query_dashboard_link(runtime))
                 "managed_daemon": True, "verified_tls": True,
                 "authorized_live_read": True, "unauthorized_denied": True,
                 "wrong_host_origin_denied": True, "write_denied": True,
+                "session_login_cookie_read_logout_revocation": True,
                 "untrusted_ca_denied": True, "physical_lan_verified": False,
                 "windows_verified": False, "production_deployed": False,
             }, sort_keys=True), flush=True)

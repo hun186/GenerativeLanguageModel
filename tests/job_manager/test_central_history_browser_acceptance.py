@@ -690,8 +690,10 @@ def test_central_lan_browser_session_restart_and_absolute_expiry(tmp_path):
                 cookies = browser.call("GET","/cookie")
                 return any(c.get("name")==name and c.get("secure") is True
                            and c.get("httpOnly") is True and c.get("sameSite")=="Strict"
-                           for c in cookies)
+                           and c.get("path")=="/" and c.get("domain")=="127.0.0.1"
+                           and "expiry" not in c for c in cookies)
             assert has_session_cookie()
+            browser.script("window.__fixtureRestartMarker=true;")
             first.close_managed()
             first_closed = True
             second = DashboardServer(runtime,port,tls=cfg,snapshot_provider=reg.snapshot)
@@ -704,7 +706,7 @@ def test_central_lan_browser_session_restart_and_absolute_expiry(tmp_path):
             second.start_managed()
             assert has_session_cookie()
             browser.call("POST","/refresh",{})
-            _until(logged_out)
+            _until(lambda:browser.script("return window.__fixtureRestartMarker===undefined") and logged_out(),stage="restart_document_replaced")
             assert has_session_cookie()
             started = time.monotonic()
             browser.call("POST","/url",{"url":second.operator_url})
