@@ -3442,7 +3442,7 @@ def test_lan_browser_session_https_auth_boundaries(tmp_path):
             assert cookie.endswith("; Path=/; Secure; HttpOnly; SameSite=Strict")
             assert cookie.startswith("__Host-glm-central-session-")
             assert server.access not in cookie and "Domain=" not in cookie
-            assert "Max-Age=" not in cookie
+            assert "Max-Age=" not in cookie and "Expires=" not in cookie
             pair = cookie.split(";", 1)[0]
             browser = {"Cookie":pair, "Sec-Fetch-Site":"same-origin"}
             assert request("GET", "/api/runs", browser)[0] == 200
@@ -3700,3 +3700,127 @@ def test_lan_session_unknown_methods_have_safe_error_headers(tmp_path):
                         assert body == b"request rejected"
         finally:
             server.close_managed()
+
+
+def test_lan_session_all_protected_read_routes(tmp_path):
+    """Real HTTPS admission for every registered read route; owned providers."""
+    import http.client
+    import sqlite3
+    import time
+    from contextlib import closing
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+    from czjLLM.job_manager.central_history_health import HistoryHealth
+    from czjLLM.job_manager.central_history_writer import DisposableHistoryWriter
+    from czjLLM.job_manager.central_history_path import HISTORY_FILENAME
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history_v2
+    from czjLLM.job_manager.central_run_registry import RunRegistry, RunObservation
+
+    runtime, root = tmp_path/"run", tmp_path/"pki"
+    history = tmp_path/"history"
+    history.mkdir(mode=0o700)
+    db = history/HISTORY_FILENAME
+    with closing(sqlite3.connect(db)) as connection:
+        assert initialize_disposable_history_v2(connection) == "initialized"
+    db.chmod(0o600)
+    cfg = lan_from_environment({"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1"},
+                               runtime, root)
+    rid = "1"*32
+    reg = RunRegistry()
+    assert reg.publish(rid,"2"*32,RunObservation(1,2,1,0),register=True) == "accepted"
+    observed = []
+    def provider(run_id):
+        observed.append(run_id)
+        return {"status":"observed"}
+    writer = DisposableHistoryWriter(history,version=2,enable_queries=True)
+    try:
+        with DashboardServer(runtime,0,tls=cfg,snapshot_provider=reg.snapshot,
+                             diagnostic_provider=provider,comparison_provider=provider,
+                             quality_provider=provider,worker_activity_provider=provider,
+                             _history_writer=writer,_history_health=HistoryHealth("existing_v2")) as server:
+            try:
+                server.start_managed()
+                ctx = ssl.create_default_context(cafile=str(root/"identity-v1"/"ca.pem"))
+                def request(path, headers=None, method="GET"):
+                    with closing(http.client.HTTPSConnection("127.0.0.1",server.server_port,
+                                                             context=ctx,timeout=5)) as conn:
+                        conn.request(method,path,headers=headers or {})
+                        res=conn.getresponse()
+                        status,cookie=res.status,res.getheader("Set-Cookie")
+                        res.read()
+                        return status,cookie
+                origin={"Origin":server.origin,"Sec-Fetch-Site":"same-origin"}
+                bearer={"Authorization":"Bearer "+server.access}
+                status,cookie=request("/api/auth/login",{**origin,**bearer},"POST")
+                assert status==204 and cookie
+                browser={"Cookie":cookie.split(";",1)[0],"Sec-Fetch-Site":"same-origin"}
+                routes=["/api/runs","/api/runs/"+rid,
+                        *("/api/runs/"+rid+"/"+suffix for suffix in
+                          ("diagnostics","comparison","quality","worker-activity")),
+                        "/api/history","/api/history/"+rid,"/api/history-health"]
+                for route in routes:
+                    before=len(observed)
+                    for denied in ({},{"Cookie":browser["Cookie"]},
+                                   {**browser,**bearer},
+                                   {**browser,"Cookie":server.browser_cookie_name+"=invalid"}):
+                        assert request(route,denied)[0]==401
+                    assert request(route,{**browser,"Sec-Fetch-Site":"cross-site"})[0]==403
+                    assert len(observed)==before
+                    # History is an actual async SQLite reader: wait for its
+                    # bounded ready page, not just an accepted query.
+                    for credentials in (browser,bearer):
+                        deadline=time.monotonic()+8
+                        while True:
+                            status,_=request(route,credentials)
+                            if status==200:
+                                break
+                            assert route.startswith("/api/history") and status==202
+                            assert time.monotonic()<deadline
+                            time.sleep(.05)
+                assert request("/api/auth/logout",{**origin,**browser},"POST")[0]==204
+                for route in routes:
+                    assert request(route,browser)[0]==401
+            finally:
+                server.close_managed()
+    finally:
+        assert writer.close(timeout=5)
+
+
+def test_lan_session_auth_routes_absent_in_both_mtls_modes(enrollment_store):
+    """Real enrolled client cert, verified TLS, manual and registry mTLS."""
+    import http.client
+    from contextlib import closing
+    from czjLLM.job_manager import central_operator_enrollment as enroll
+    from czjLLM.job_manager.central_operator_gate import OperatorRegistryTLS
+    from czjLLM.job_manager.central_dashboard import DashboardServer
+    from czjLLM.job_manager.web_monitor_tls import MonitorTLS
+
+    root,server,ca,work=enrollment_store
+    operator=enroll.enroll_operator(root,"operator-1",(work/"device.csr").read_bytes(),
+                                    server.ca_sha256,ca.ca_sha256)
+    ctx=ssl.create_default_context(cafile=str(server.ca))
+    ctx.load_cert_chain(str(operator.certificate),str(work/"device.key"))
+    modes=({"tls":MonitorTLS("127.0.0.1",str(server.cert),str(server.key),str(ca.ca))},
+           {"operator_registry":OperatorRegistryTLS(str(root),"127.0.0.1",
+                                                     server.ca_sha256,ca.ca_sha256)})
+    for kwargs in modes:
+        with DashboardServer(str(root),0,snapshot_provider=lambda:{"schema":1,"runs":[]},
+                             **kwargs) as dash:
+            try:
+                dash.start_managed()
+                assert dash._browser_sessions is None
+                def request(path,headers=None,method="GET"):
+                    with closing(http.client.HTTPSConnection("127.0.0.1",dash.server_port,
+                                                             context=ctx,timeout=5)) as conn:
+                        conn.request(method,path,headers=headers or {})
+                        res=conn.getresponse()
+                        return res.status,res.getheader("Set-Cookie"),res.read()
+                origin={"Origin":dash.origin,"Sec-Fetch-Site":"same-origin"}
+                bearer={"Authorization":"Bearer "+dash.access}
+                for route in ("/api/auth/login","/api/auth/logout"):
+                    assert request(route,{**origin,**bearer},"POST")[:2]==(405,None)
+                assert request("/api/runs",bearer)[0]==200
+                assert request("/api/runs",{**origin,"Cookie":"__Host-glm-central-session-0="+"A"*43})[0]==401
+                status,_,asset=request("/dashboard.js")
+                assert status==200 and b"lan-logout" not in asset and b'credentials:"omit"' in asset
+            finally:
+                dash.close_managed()
