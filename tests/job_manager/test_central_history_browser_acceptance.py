@@ -323,6 +323,63 @@ def test_central_history_real_browser_service_to_sqlite(tmp_path):
                 _until(lambda:browser.script(
                     'return document.getElementById("history-status").textContent==="本頁查詢完成（1 筆）"'))
                 assert browser.script('return document.querySelector("#history-data tbody tr td").textContent==="'+rid(257)+'"')
+                # Observe user actions, not individual HTTP polls. The
+                # other browser has its own disposable profile/session.
+                # Keep the first on page two, the second on page one.
+                from concurrent.futures import ThreadPoolExecutor
+                from threading import Barrier
+
+                def observe_action(client, count, expected_last, gate):
+                    gate.wait()
+                    started=time.monotonic()
+                    client.click("#history-reload")
+                    def settled():
+                        return client.script(
+                            'const s=document.getElementById("history-status");'
+                            'return !document.getElementById("history-reload").disabled'
+                            '&&s.textContent!=="查詢中…" ? s.textContent : null;')
+                    result=_until(settled,timeout=15)
+                    elapsed=round(time.monotonic()-started,6)
+                    if result=="本頁查詢完成（"+str(count)+" 筆）":
+                        assert client.script('return document.querySelectorAll("#history-data tbody tr").length')==count
+                        assert client.script('return document.querySelector("#history-data tbody tr:last-child td").textContent')==expected_last
+                        outcome="ready"
+                    elif result=="歷史查詢忙碌或不可用，請手動重試。":
+                        outcome="busy"
+                    elif result=="歷史查詢失敗或逾時；資料未知。":
+                        outcome="failed_or_timeout"
+                    else:
+                        pytest.fail("unexpected terminal browser query state",pytrace=False)
+                    if outcome!="ready":
+                        assert client.script('return document.getElementById("history-data").children.length===0')
+                    return {"page_rows":count,"outcome":outcome,"elapsed_seconds":elapsed}
+
+                observations=[]
+                with _browser(Path(parent)/"chrome-profile-second") as second:
+                    second.call("POST","/url",{"url":link})
+                    _until(lambda:second.script(
+                        'return !document.getElementById("history-panel").hidden'))
+                    assert second.script('return location.hash===""')
+                    second.click("#history-first")
+                    _until(lambda:second.script(
+                        'return document.getElementById("history-status").textContent==="本頁查詢完成（256 筆）"'))
+                    assert second.script('return document.querySelectorAll("#history-data tbody tr").length===256')
+                    # One action per client per round. Do not retry actions
+                    # externally or turn a visible busy response into success.
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        for round_id in (1,2):
+                            gate=Barrier(2,timeout=5)
+                            a=pool.submit(observe_action,browser,1,rid(257),gate)
+                            b=pool.submit(observe_action,second,256,rid(256),gate)
+                            observations.append({"round":round_id,"clients":[a.result(timeout=60),b.result(timeout=60)]})
+                    # A second independent profile must not retain the bearer.
+                    second.call("POST","/refresh",{})
+                    _until(lambda:second.script(
+                        'return document.getElementById("history-panel").hidden&&document.getElementById("history-data").children.length===0'))
+                    assert second.script('return location.hash===""&&localStorage.length===0&&sessionStorage.length===0')
+                print("CENTRAL_HISTORY_BROWSER_ACTIONS="+json.dumps({"schema":1,
+                    "scope":"two_disposable_loopback_chromium_profiles_stable_read_phase",
+                    "clients":2,"actions":4,"results":observations},sort_keys=True,allow_nan=False))
                 # A full real browser reload has no fragment credential.
                 browser.call("POST","/refresh",{})
                 _until(lambda:browser.script(
