@@ -339,7 +339,9 @@ class _Handler(BaseHTTPRequestHandler):
         headers = self.headers.get_all("Cookie")
         if headers is None:
             return True, None
-        if len(headers) != 1 or len(headers[0]) > 8192 or not headers[0].isascii():
+        # Bound work below the HTTP parser's line limit. Cookies from other
+        # trusted HTTPS services on this host may legitimately exceed 8 KiB.
+        if len(headers) != 1 or len(headers[0]) > 32768 or not headers[0].isascii():
             return False, None
         name = self.server.browser_cookie_name
         values = []
@@ -386,24 +388,26 @@ class _Handler(BaseHTTPRequestHandler):
                 or self.headers.get_all("Origin") != [self.server.origin]
                 or self.headers.get_all("Sec-Fetch-Site") != ["same-origin"]):
             return self._send(403, "forbidden")
-        valid, old = self._browser_cookie()
-        if not valid:
-            return self._send(400, "invalid credentials")
-        if self.path == "/api/auth/logout":
+        logging_out = self.path == "/api/auth/logout"
+        if logging_out:
             if self.headers.get_all("Authorization") is not None:
                 return self._send(400, "invalid credentials")
+        elif not self._bearer_matches():
+            return self._send(401, "unauthorized")
+        valid, old = self._browser_cookie()
+        if not valid:
+            # Only expire our own browser cookie, after the normal request
+            # gates (and bearer for login). Never guess which server token
+            # to revoke; 409 explicitly does NOT confirm revocation.
+            return self._send(409, "cookie recovery; revocation unconfirmed",
+                              session_cookie=self._session_cookie_header())
+        if logging_out:
             if old is not None:
                 sessions.revoke(old)
             return self._send(204, "", session_cookie=self._session_cookie_header())
-        if not self._bearer_matches():
-            return self._send(401, "unauthorized")
-        token = sessions.issue()
+        token = sessions.issue(replace=old)
         if token is None:
             return self._send(503, "session unavailable")
-        # Rotate only after issuance succeeds; capacity refusal preserves an
-        # existing valid session. No eviction or reuse of a supplied token.
-        if old is not None:
-            sessions.revoke(old)
         return self._send(204, "", session_cookie=self._session_cookie_header(token))
 
     def do_GET(self):

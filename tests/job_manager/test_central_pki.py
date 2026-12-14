@@ -3461,9 +3461,44 @@ def test_lan_browser_session_https_auth_boundaries(tmp_path):
             rotated_pair = rotated.split(";", 1)[0]
             browser = {"Cookie":rotated_pair, "Sec-Fetch-Site":"same-origin"}
             assert request("GET", "/api/runs", browser)[0] == 200
-            assert request("POST", "/api/auth/login", login)[0] == 204
-            assert request("POST", "/api/auth/login", {**login, "Cookie":rotated_pair})[0] == 503
+            status, other_cookie, _ = request("POST", "/api/auth/login", login)
+            assert status == 204
+            other = {"Cookie":other_cookie.split(";",1)[0], "Sec-Fetch-Site":"same-origin"}
+            assert request("POST", "/api/auth/login", login)[0] == 503
+            # Full capacity allows only the presented valid session's own
+            # rotation; the other browser remains authorized.
+            status, full_rotated, _ = request("POST", "/api/auth/login", {**login, "Cookie":rotated_pair})
+            assert status == 204 and full_rotated != rotated
+            assert request("GET", "/api/runs", browser)[0] == 401
+            assert request("GET", "/api/runs", other)[0] == 200
+            rotated_pair = full_rotated.split(";",1)[0]
+            browser = {"Cookie":rotated_pair,"Sec-Fetch-Site":"same-origin"}
+            assert request("POST", "/api/auth/login", login)[0] == 503
             assert request("GET", "/api/runs", browser)[0] == 200
+            # Large but bounded unrelated host cookies do not block valid
+            # credentials; malformed and ambiguous target values never auth.
+            large = "sibling="+"a"*8200+"; "+rotated_pair
+            assert request("GET", "/api/runs", {**browser,"Cookie":large})[0] == 200
+            name = server.browser_cookie_name
+            for malformed in (name+"=corrupt",name+"=",rotated_pair+"; "+other["Cookie"],
+                              "sibling="+"a"*33000+"; "+rotated_pair):
+                hdr = {"Cookie":malformed}
+                assert request("GET","/api/runs",{**origin,**hdr})[0] == 401
+                assert request("POST","/api/auth/login",{**origin,**hdr})[:2] == (401,None)
+                assert request("POST","/api/auth/logout",{**origin,**hdr,**bearer})[:2] == (400,None)
+                for method_path, credentials in (("/api/auth/login",login),("/api/auth/logout",origin)):
+                    status, recovery, _ = request("POST",method_path,{**credentials,**hdr})
+                    assert status == 409
+                    assert recovery == name+"=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"
+                assert request("GET","/api/runs",browser)[0] == 200
+                assert request("GET","/api/runs",other)[0] == 200
+            # A large sibling header is also allowed during authenticated
+            # replacement at capacity, and logout clears only the GLM cookie.
+            status, again, _ = request("POST","/api/auth/login",{**login,"Cookie":large})
+            assert status == 204
+            assert request("GET","/api/runs",browser)[0] == 401
+            rotated_pair = again.split(";",1)[0]
+            browser = {"Cookie":rotated_pair,"Sec-Fetch-Site":"same-origin"}
             status, cleared, body = request("POST", "/api/auth/logout", {**origin, **browser})
             assert status == 204 and body == b"" and cleared.endswith("; Max-Age=0")
             assert request("GET", "/api/runs", browser)[0] == 401
@@ -3537,3 +3572,22 @@ def test_lan_session_asset_composition(history, health):
         assert 'if(healthPanel.hidden||!sessionReady)return;' in script
         assert 'resetHistoryHealth();' in script and 'revealHistoryHealth();' in script
     assert 'credentials:"omit"' in JS and 'lan-logout' not in JS
+
+
+def test_browser_session_atomic_rotation_preserves_other_sessions(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from czjLLM.job_manager import central_browser_session as session
+    store = session.BrowserSessions(capacity=2)
+    old, other = store.issue(), store.issue()
+    # Collision must not revoke old or the unrelated active entry.
+    with monkeypatch.context() as patch:
+        patch.setattr(session.secrets, "token_urlsafe", lambda _: other)
+        assert store.issue(replace=old) is None
+    assert store.allows(old) and store.allows(other)
+    assert store.issue(replace="A"*43 if old!="A"*43 and other!="A"*43 else "B"*43) is None
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: store.issue(replace=old),range(16)))
+    accepted = [x for x in results if x is not None]
+    assert len(accepted)==1
+    assert not store.allows(old) and store.allows(accepted[0]) and store.allows(other)
+    assert len(store._entries)==2 and store.issue() is None

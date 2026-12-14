@@ -4,7 +4,7 @@ _BOOT = r'''
 let initialCode=location.hash.slice(1);history.replaceState(null,"",location.pathname);
 const lanForm=document.getElementById("lan-access"),lanCode=document.getElementById("lan-code");
 const lanLogout=document.getElementById("lan-logout"),lanState=document.getElementById("lan-auth-state");
-let sessionReady=false,authBusy=false,logoutPending=false,loginUncertain=false,pageActive=true,sessionEpoch=0,sessionTimer=null,sessionRequest=null;
+let sessionReady=false,authBusy=false,logoutPending=false,loginUncertain=false,pageActive=true,priorRevocationUnknown=false,sessionEpoch=0,sessionTimer=null,sessionRequest=null;
 function stopSessionView(){
  sessionEpoch++;sessionReady=false;
  if(sessionTimer!==null){clearTimeout(sessionTimer);sessionTimer=null;}
@@ -14,6 +14,10 @@ function stopSessionView(){
 function requestAccess(message){
  stopSessionView();clear(message);lanCode.value="";lanLogout.hidden=true;
  lanState.textContent="尚未登入";lanForm.hidden=false;if(pageActive)lanCode.focus();
+}
+function cookieRecovery(){
+ priorRevocationUnknown=true;
+ uncertainAccess("Cookie 異常；已要求清除本服務 Cookie，但舊 Session 撤銷未確認。請重新登入；若仍異常，清除此站台的 Cookie 或聯絡管理者。");
 }
 function uncertainAccess(message){
  loginUncertain=true;stopSessionView();clear(message);lanCode.value="";
@@ -46,6 +50,7 @@ async function beginLogin(value){
  try{
   const result=await authPost("/api/auth/login",value);
   if(result===204){accepted=true;logoutPending=false;loginUncertain=false;}
+  else if(result===409)cookieRecovery();
   else uncertainAccess(result===401?"存取碼無效；先前 Session 未確認，請重新登入或登出。":"登入暫時不可用；先前 Session 未確認，請重新登入或登出。");
  }catch(_){uncertainAccess("登入結果未確認，請重新登入或登出。");}
  finally{value="";authBusy=false;}
@@ -63,9 +68,10 @@ lanLogout.addEventListener("click",async()=>{
  stopSessionView();clear("正在登出…");lanForm.hidden=true;lanState.textContent="登出中";
  try{
   const result=await authPost("/api/auth/logout");
+  if(result===409){cookieRecovery();return;}
   if(result!==204)throw Error("logout not confirmed");
   logoutPending=false;loginUncertain=false;
-  requestAccess("已登出，請重新輸入中央 Web 存取碼。");
+  requestAccess(priorRevocationUnknown?"目前瀏覽器已登出；先前異常 Session 撤銷仍未確認。":"已登出，請重新輸入中央 Web 存取碼。");
  }catch(_){
   uncertainAccess("登出未確認，請重試或重新登入；目前已隱藏資料。");
  }finally{authBusy=false;lanLogout.disabled=false;}
@@ -87,6 +93,7 @@ async function refresh(){
    const data=await res.json();if(!current())return;
    sessionReady=true;lanForm.hidden=true;lanLogout.hidden=false;
    lanState.textContent="已登入";render(data);
+   if(priorRevocationUnknown)lanState.textContent="已登入（先前異常 Session 撤銷未確認）";
   }
  }catch(_){if(current())clear("查詢失敗；Run 狀態未知。");}
  finally{
