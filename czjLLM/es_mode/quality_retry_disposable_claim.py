@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+from enum import Enum
 
 from .quality_candidate_observation import (
     CandidateOutcome, observe_candidate, observe_candidate_rule_version,
@@ -195,3 +196,118 @@ def settle_disposable_rejected_quality_repair(
         raise
     except Exception:
         raise DisposableRejectionUnavailable("disposable rejection unavailable") from None
+
+
+class DisposableRecoveryUnavailable(ValueError):
+    """Fixed diagnostic; a failed transition return does not prove no commit."""
+
+
+class RecoveryObservation(str, Enum):
+    SAME_IN_FLIGHT = "SAME_IN_FLIGHT"
+    SAME_UNCERTAIN = "SAME_UNCERTAIN"
+    STATE_ADVANCED_UNATTRIBUTED = "STATE_ADVANCED_UNATTRIBUTED"
+
+
+@dataclass(frozen=True)
+class DisposableRecovery:
+    observation: RecoveryObservation
+    phase: Phase
+    revision: int
+    failed_repairs: int
+
+
+def _observe_claim_state(sink, adapter, ledger, policy, *, claim, logical_id,
+                         expected_input, expected_stage_inputs, output_col):
+    if (type(claim) is not DisposableClaim or type(policy) is not RetryPolicy
+            or not policy.enabled or claim.policy != policy
+            or type(claim.revision) is not int or claim.revision < 2
+            or type(claim.failed_repairs) is not int
+            or not 0 <= claim.failed_repairs < policy.max_failed_repairs):
+        raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+    _, state, _ = _inspect(
+        sink, adapter, ledger, policy, logical_id=logical_id,
+        expected_input=expected_input, expected_stage_inputs=expected_stage_inputs,
+        output_col=output_col,
+        observe=lambda: observe_candidate_rule_version(sink, adapter, output_col),
+        version_of=lambda version: version)
+    if state.identity != claim.identity or state.revision < claim.revision:
+        raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+    return state
+
+
+def _classify_recovery(state, claim):
+    if state.revision == claim.revision:
+        if (state.phase is not Phase.IN_FLIGHT
+                or state.active_attempt_id != claim.attempt_id
+                or state.failed_repairs != claim.failed_repairs):
+            raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+        observation = RecoveryObservation.SAME_IN_FLIGHT
+    elif (state.revision == claim.revision + 1
+          and state.phase is Phase.UNCERTAIN
+          and state.active_attempt_id == claim.attempt_id
+          and state.failed_repairs == claim.failed_repairs):
+        observation = RecoveryObservation.SAME_UNCERTAIN
+    else:
+        # The ledger retains current state, not an authenticated per-attempt
+        # terminal receipt. A later revision/count is not proof of this
+        # particular attempt's completion, rejection or lack of side effects.
+        observation = RecoveryObservation.STATE_ADVANCED_UNATTRIBUTED
+    return DisposableRecovery(observation, state.phase, state.revision,
+                              state.failed_repairs)
+
+
+def inspect_disposable_claim_recovery(
+        sink, adapter, ledger, policy, *, claim, logical_id, expected_input,
+        expected_stage_inputs, output_col):
+    """Read a local claim after lost ACK; no transition or dispatch authority.
+
+    Even SAME_IN_FLIGHT does not prove no provider or sink side effect.
+    Requires the original receipt and policy plus current scoped observation.
+    A changed/unknown scope fails closed; not automatic startup discovery.
+    """
+    try:
+        state = _observe_claim_state(
+            sink, adapter, ledger, policy, claim=claim, logical_id=logical_id,
+            expected_input=expected_input, expected_stage_inputs=expected_stage_inputs,
+            output_col=output_col)
+        return _classify_recovery(state, claim)
+    except DisposableRecoveryUnavailable:
+        raise
+    except Exception:
+        raise DisposableRecoveryUnavailable("disposable recovery unavailable") from None
+
+
+def mark_disposable_claim_uncertain(
+        sink, adapter, ledger, policy, *, claim, logical_id, expected_input,
+        expected_stage_inputs, output_col):
+    """Explicit fixture quarantine of the exact outstanding claim.
+
+    The existing CAS changes IN_FLIGHT to UNCERTAIN without debit or release.
+    Never infer no-result/accepted/rejected, reset, retry or reconcile from
+    timeout alone. A failed return requires the read-only inspection above.
+    """
+    try:
+        state = _observe_claim_state(
+            sink, adapter, ledger, policy, claim=claim, logical_id=logical_id,
+            expected_input=expected_input, expected_stage_inputs=expected_stage_inputs,
+            output_col=output_col)
+        if _classify_recovery(state, claim).observation is not RecoveryObservation.SAME_IN_FLIGHT:
+            raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+        quarantined = ledger.transition(
+            state.identity, expected_revision=state.revision, operation="finalize",
+            policy=policy, verified_attempt_id=claim.attempt_id,
+            result=QualityResult.UNCERTAIN)
+        if (quarantined.identity != state.identity
+                or quarantined.revision != state.revision + 1
+                or quarantined.phase is not Phase.UNCERTAIN
+                or quarantined.active_attempt_id != state.active_attempt_id
+                or quarantined.failed_repairs != state.failed_repairs
+                or quarantined.last_quality_failure_code != state.last_quality_failure_code
+                or quarantined.manual_reset_generation != state.manual_reset_generation
+                or quarantined.last_manual_reset_id != state.last_manual_reset_id):
+            raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+        return _classify_recovery(quarantined, claim)
+    except DisposableRecoveryUnavailable:
+        raise
+    except Exception:
+        raise DisposableRecoveryUnavailable("disposable recovery unavailable") from None

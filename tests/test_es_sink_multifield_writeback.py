@@ -383,22 +383,11 @@ def test_combined_candidate_unsupported_scope_is_unavailable(monkeypatch, case):
     assert sink._buffer == []
 
 
-@pytest.mark.parametrize("rejection_kind", ["profile", "required_output"])
-@pytest.mark.parametrize("lose_settlement_ack", [False, True])
-def test_integrated_disposable_candidate_budget_observes_actual_components(
-        monkeypatch, tmp_path, rejection_kind, lose_settlement_ack):
-    from contextlib import closing
+def _integrated_quality_retry_fixture(monkeypatch, tmp_path, rejection_kind):
     from copy import deepcopy
-    import sqlite3
     from czjLLM.reduction.persisted_freshness import bind_persisted_execution_fingerprint
     from czjLLM.es_mode.quality_candidate_observation import CandidateOutcome
-    from czjLLM.es_mode.quality_retry_budget_inspection import (
-        BudgetInspectionUnavailable, inspect_disposable_candidate_budget,
-        inspect_disposable_pre_dispatch_budget,
-    )
-    from czjLLM.es_mode.quality_retry_contract import (
-        NextAction, Phase, QualityResult, RetryIdentity, RetryPolicy,
-    )
+    from czjLLM.es_mode.quality_retry_contract import RetryPolicy
     from czjLLM.es_mode.quality_retry_sqlite_proof import DisposableQualityLedger
     sink, adapter, col = _combined_candidate_fixture(monkeypatch)
     adapter.cfg.update(input_col="body", id_col="_id", stage_source_input_cols=["title"])
@@ -439,6 +428,28 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(
         adapter.cfg["rerun"]["execution_fingerprint"] = "auto"
         digest = bind_persisted_execution_fingerprint(ctx, adapter)
         expected_outcome = CandidateOutcome.REQUIRED_OUTPUT_REJECTED
+    return sink, adapter, col, ctx, digest, doc, ledger, policy, invalid, expected_outcome
+
+
+@pytest.mark.parametrize("rejection_kind", ["profile", "required_output"])
+@pytest.mark.parametrize("lose_settlement_ack", [False, True])
+def test_integrated_disposable_candidate_budget_observes_actual_components(
+        monkeypatch, tmp_path, rejection_kind, lose_settlement_ack):
+    from contextlib import closing
+    from copy import deepcopy
+    import sqlite3
+    from czjLLM.reduction.persisted_freshness import bind_persisted_execution_fingerprint
+    from czjLLM.es_mode.quality_candidate_observation import CandidateOutcome
+    from czjLLM.es_mode.quality_retry_budget_inspection import (
+        BudgetInspectionUnavailable, inspect_disposable_candidate_budget,
+        inspect_disposable_pre_dispatch_budget,
+    )
+    from czjLLM.es_mode.quality_retry_contract import (
+        NextAction, Phase, QualityResult, RetryIdentity, RetryPolicy,
+    )
+    from czjLLM.es_mode.quality_retry_sqlite_proof import DisposableQualityLedger
+    (sink, adapter, col, ctx, digest, doc, ledger, policy, invalid,
+     expected_outcome) = _integrated_quality_retry_fixture(monkeypatch, tmp_path, rejection_kind)
     def inspect(body="private original"):
         return inspect_disposable_candidate_budget(
             sink, adapter, ledger, policy, logical_id="doc-1", expected_input=body,
@@ -708,4 +719,133 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(
     assert ledger.read(identity) == state
     with closing(sqlite3.connect(tmp_path / "ledger.db")) as con:
         assert con.execute("SELECT revision FROM quality_states").fetchall() == [(state.revision,)]
+    assert sink._buffer == []
+
+
+@pytest.mark.parametrize("rejection_kind", ["profile", "required_output"])
+@pytest.mark.parametrize("boundary", ["compete", "lost_ack", "settled"])
+def test_integrated_disposable_claim_recovery_is_fail_closed(
+        monkeypatch, tmp_path, rejection_kind, boundary):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
+    from dataclasses import replace
+    import sqlite3
+    from threading import Barrier
+    from czjLLM.es_mode.quality_retry_contract import NextAction, Phase, RetryPolicy
+    from czjLLM.es_mode.quality_retry_budget_inspection import inspect_disposable_pre_dispatch_budget
+    from czjLLM.es_mode.quality_retry_disposable_claim import (
+        DisposableClaimUnavailable, DisposableRecoveryUnavailable,
+        DisposableRejectionUnavailable, RecoveryObservation,
+        claim_disposable_quality_repair, inspect_disposable_claim_recovery,
+        mark_disposable_claim_uncertain, observe_disposable_initial_rejection,
+        settle_disposable_rejected_quality_repair,
+    )
+    from czjLLM.es_mode.quality_retry_sqlite_proof import DisposableQualityLedger
+    (sink, adapter, col, ctx, digest, doc, ledger, policy, invalid,
+     expected_outcome) = _integrated_quality_retry_fixture(monkeypatch, tmp_path, rejection_kind)
+    scope = dict(logical_id="doc-1", expected_input="private original",
+                 expected_stage_inputs={"title": "private title"}, output_col=col)
+    initial = observe_disposable_initial_rejection(
+        sink, adapter, ledger, policy, payload=invalid, expected_revision=0, **scope)
+    first = claim_disposable_quality_repair(
+        sink, adapter, ledger, policy, expected_revision=initial.revision,
+        attempt_id="12345678-1234-4234-8234-1234567890a1", **scope)
+    settled = settle_disposable_rejected_quality_repair(
+        sink, adapter, ledger, policy, claim=first, payload=invalid, **scope)
+    claim = claim_disposable_quality_repair(
+        sink, adapter, ledger, policy, expected_revision=settled.revision,
+        attempt_id="12345678-1234-4234-8234-1234567890a2", **scope)
+    def inspect(receipt=claim, selected_policy=policy, **changes):
+        return inspect_disposable_claim_recovery(
+            sink, adapter, ledger, selected_policy, claim=receipt, **dict(scope, **changes))
+    def mark(receipt=claim, selected_policy=policy, **changes):
+        return mark_disposable_claim_uncertain(
+            sink, adapter, ledger, selected_policy, claim=receipt, **dict(scope, **changes))
+    before = ledger.read(claim.identity)
+    observed = inspect()
+    assert observed.observation is RecoveryObservation.SAME_IN_FLIGHT
+    assert observed.failed_repairs == 1 and observed.revision == claim.revision
+    assert inspect(first).observation is RecoveryObservation.STATE_ADVANCED_UNATTRIBUTED
+    assert claim.attempt_id not in repr(observed) and "private original" not in repr(observed)
+    for operation in (inspect, mark):
+        for kwargs in ({"receipt": replace(claim, attempt_id=first.attempt_id)},
+                       {"receipt": replace(claim, failed_repairs=0)},
+                       {"receipt": replace(claim, revision=claim.revision+1)},
+                       {"selected_policy": RetryPolicy()},
+                       {"selected_policy": RetryPolicy(enabled=True, max_failed_repairs=1)},
+                       {"expected_input": "wrong source"}):
+            with pytest.raises(DisposableRecoveryUnavailable,
+                               match="^disposable recovery unavailable$"):
+                operation(**kwargs)
+    assert ledger.read(claim.identity) == before
+    if boundary == "settled":
+        settle_disposable_rejected_quality_repair(
+            sink, adapter, ledger, policy, claim=claim, payload=invalid, **scope)
+        ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3)
+        advanced = inspect()
+        assert advanced.observation is RecoveryObservation.STATE_ADVANCED_UNATTRIBUTED
+        assert advanced.phase is Phase.NEEDS_REVIEW and advanced.failed_repairs == 2
+        with pytest.raises(DisposableRecoveryUnavailable):
+            mark()
+    else:
+        if boundary == "lost_ack":
+            original = DisposableQualityLedger.transition
+            def before_commit(*args, **kwargs):
+                raise OSError("PRIVATE_BEFORE_QUARANTINE")
+            with monkeypatch.context() as fault:
+                fault.setattr(DisposableQualityLedger, "transition", before_commit)
+                with pytest.raises(DisposableRecoveryUnavailable):
+                    mark()
+            ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3)
+            assert ledger.read(claim.identity) == before
+            assert inspect() == observed
+            def after_commit(self, *args, **kwargs):
+                committed = original(self, *args, **kwargs)
+                assert committed.phase is Phase.UNCERTAIN
+                raise OSError("PRIVATE_AFTER_QUARANTINE")
+            with monkeypatch.context() as fault:
+                fault.setattr(DisposableQualityLedger, "transition", after_commit)
+                with pytest.raises(DisposableRecoveryUnavailable,
+                                   match="^disposable recovery unavailable$"):
+                    mark()
+        else:
+            barrier = Barrier(2)
+            def compete(_):
+                barrier.wait(timeout=10)
+                try:
+                    return mark()
+                except DisposableRecoveryUnavailable:
+                    return None
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(compete, range(2)))
+            assert sum(item is not None for item in results) == 1
+        ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3)
+        quarantined = inspect()
+        assert quarantined.observation is RecoveryObservation.SAME_UNCERTAIN
+        assert quarantined.phase is Phase.UNCERTAIN and quarantined.failed_repairs == 1
+        assert quarantined.revision == claim.revision + 1
+        state = ledger.read(claim.identity)
+        assert state.active_attempt_id == claim.attempt_id
+        assert state.last_quality_failure_code == before.last_quality_failure_code
+        assert inspect_disposable_pre_dispatch_budget(
+            sink, adapter, ledger, policy, **scope).offline_next_action is NextAction.RECONCILIATION_REQUIRED
+        with pytest.raises(DisposableRecoveryUnavailable):
+            mark()
+        with pytest.raises(DisposableRejectionUnavailable):
+            settle_disposable_rejected_quality_repair(
+                sink, adapter, ledger, policy, claim=claim, payload=invalid, **scope)
+    final = ledger.read(claim.identity)
+    with pytest.raises(DisposableClaimUnavailable):
+        claim_disposable_quality_repair(
+            sink, adapter, ledger, policy, expected_revision=final.revision,
+            attempt_id="12345678-1234-4234-8234-1234567890a3", **scope)
+    doc["body"] = "edited source"
+    for operation in (inspect, mark):
+        with pytest.raises(DisposableRecoveryUnavailable):
+            operation()
+        with pytest.raises(DisposableRecoveryUnavailable):
+            operation(expected_input="edited source")
+    assert ledger.read(claim.identity) == final
+    with closing(sqlite3.connect(tmp_path / "ledger.db")) as con:
+        assert con.execute("SELECT revision FROM quality_states").fetchall() == [(final.revision,)]
     assert sink._buffer == []
