@@ -3596,6 +3596,7 @@ def test_browser_session_atomic_rotation_preserves_other_sessions(monkeypatch):
 def test_lan_header_deadline_allows_following_authenticated_logout(tmp_path):
     """Owned loopback TLS fixture: incomplete headers cannot monopolize admission."""
     import http.client
+    from contextlib import closing
     import socket
     import threading
     import time
@@ -3613,8 +3614,8 @@ def test_lan_header_deadline_allows_following_authenticated_logout(tmp_path):
             context = ssl.create_default_context(cafile=str(root/"identity-v1"/"ca.pem"))
             origin = {"Origin":server.origin,"Sec-Fetch-Site":"same-origin"}
             def request(method,path,headers):
-                with http.client.HTTPSConnection("127.0.0.1",server.server_port,
-                                                  context=context,timeout=5) as conn:
+                with closing(http.client.HTTPSConnection("127.0.0.1",server.server_port,
+                                                  context=context,timeout=5)) as conn:
                     conn.request(method,path,headers=headers)
                     response=conn.getresponse()
                     result=response.status,response.getheader("Set-Cookie")
@@ -3630,7 +3631,7 @@ def test_lan_header_deadline_allows_following_authenticated_logout(tmp_path):
                 try:
                     with socket.create_connection(("127.0.0.1",server.server_port),timeout=3) as raw:
                         with context.wrap_socket(raw,server_hostname="127.0.0.1") as peer:
-                            peer.sendall(b"GET / HTTP/1.1\\r\\n")
+                            peer.sendall(b"GET / HTTP/1.1\r\n")
                             started.set()
                             # Keep a bounded owned connection progressing more
                             # frequently than the inactivity timeout; never
@@ -3639,7 +3640,7 @@ def test_lan_header_deadline_allows_following_authenticated_logout(tmp_path):
                                 if stop.wait(0.2):
                                     return
                                 try:
-                                    peer.sendall(b"X-Fixture: pending\\r\\n")
+                                    peer.sendall(b"X-Fixture: pending\r\n")
                                 except OSError:
                                     return
                 except OSError:
