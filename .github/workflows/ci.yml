@@ -80,6 +80,9 @@ jobs:
       - name: Central multi-run resource evidence
         run: python -m pytest -q -s tests/job_manager/test_central_multi_run_acceptance.py --maxfail=1 --disable-warnings
 
+      - name: Install disposable browser trust-store tooling
+        run: sudo apt-get update && sudo apt-get install -y libnss3-tools
+
       - name: Central history real browser service and SQLite evidence
         env:
           CZJLLM_HISTORY_BROWSER_FIXTURE: "1"

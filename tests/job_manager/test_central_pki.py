@@ -3520,6 +3520,8 @@ def test_lan_session_asset_composition(history, health):
     assert script.count('function requestAccess(message){') == 1
     assert 'initialCode="";refresh();' in script
     assert 'sessionRequest===controller' in script and 'sessionEpoch' in script
+    assert 'if(authBusy||logoutPending||sessionRequest!==null)return;' in script
+    assert 'if(logoutPending){' in script and 'logoutPending=false;' in script
     assert 'credentials:"omit"' not in script
     assert 'Authorization:"Bearer "+key' not in script and '.test(key)' not in script
     assert 'localStorage' not in script and 'sessionStorage' not in script

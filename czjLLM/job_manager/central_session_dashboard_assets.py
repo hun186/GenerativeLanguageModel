@@ -4,7 +4,7 @@ _BOOT = r'''
 let initialCode=location.hash.slice(1);history.replaceState(null,"",location.pathname);
 const lanForm=document.getElementById("lan-access"),lanCode=document.getElementById("lan-code");
 const lanLogout=document.getElementById("lan-logout"),lanState=document.getElementById("lan-auth-state");
-let sessionReady=false,authBusy=false,sessionEpoch=0,sessionTimer=null,sessionRequest=null;
+let sessionReady=false,authBusy=false,logoutPending=false,sessionEpoch=0,sessionTimer=null,sessionRequest=null;
 function stopSessionView(){
  sessionEpoch++;sessionReady=false;
  if(sessionTimer!==null){clearTimeout(sessionTimer);sessionTimer=null;}
@@ -45,11 +45,12 @@ lanForm.addEventListener("submit",event=>{
 });
 lanLogout.addEventListener("click",async()=>{
  if(authBusy)return;
- authBusy=true;lanLogout.disabled=true;
+ authBusy=true;logoutPending=true;lanLogout.disabled=true;
  stopSessionView();clear("正在登出…");lanForm.hidden=true;lanState.textContent="登出中";
  try{
   const result=await authPost("/api/auth/logout");
   if(result!==204)throw Error("logout not confirmed");
+  logoutPending=false;
   requestAccess("已登出，請重新輸入中央 Web 存取碼。");
  }catch(_){
   clear("登出未確認，請重試；目前已隱藏資料。");
@@ -60,7 +61,7 @@ lanLogout.addEventListener("click",async()=>{
 
 _REFRESH = r'''
 async function refresh(){
- if(authBusy||sessionRequest!==null)return;
+ if(authBusy||logoutPending||sessionRequest!==null)return;
  const epoch=sessionEpoch,controller=new AbortController();
  sessionRequest=controller;
  const timer=setTimeout(()=>controller.abort(),5000);
@@ -81,9 +82,18 @@ async function refresh(){
   if(current()){sessionRequest=null;sessionTimer=setTimeout(refresh,5000);}
  }
 }
-window.addEventListener("pagehide",()=>{stopSessionView();clear("登入狀態待確認。");});
+window.addEventListener("pagehide",()=>{
+ stopSessionView();
+ clear(logoutPending?"登出未確認，請重試；目前已隱藏資料。":"登入狀態待確認。");
+});
 window.addEventListener("pageshow",event=>{
- if(event.persisted&&!authBusy){lanLogout.hidden=true;lanForm.hidden=true;lanState.textContent="確認登入狀態";refresh();}
+ if(!event.persisted)return;
+ if(logoutPending){
+  clear(authBusy?"正在登出…":"登出未確認，請重試；目前已隱藏資料。");
+  lanForm.hidden=true;lanLogout.hidden=false;lanLogout.disabled=authBusy;
+  lanState.textContent=authBusy?"登出中":"登出未確認";return;
+ }
+ if(!authBusy){lanLogout.hidden=true;lanForm.hidden=true;lanState.textContent="確認登入狀態";refresh();}
 });
 if(/^[A-Za-z0-9_-]{43}$/.test(initialCode)){
  const value=initialCode;initialCode="";beginLogin(value);

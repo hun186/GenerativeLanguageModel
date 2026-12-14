@@ -195,7 +195,7 @@ def _check_dashboard_transport(link):
 
 
 @contextmanager
-def _browser(profile):
+def _browser(profile, *, trusted_ca=None):
     driver_path = shutil.which("chromedriver")
     if driver_path is None and os.environ.get("CHROMEWEBDRIVER"):
         candidate = Path(os.environ["CHROMEWEBDRIVER"]) / "chromedriver"
@@ -207,9 +207,28 @@ def _browser(profile):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
+    env = None
+    if trusted_ca is not None:
+        # Dedicated test-only trust DBs; never change the runner/user trust.
+        # Cover Chrome's older and current Linux NSS locations.
+        certutil = shutil.which("certutil")
+        if not certutil:
+            pytest.fail("required NSS certutil unavailable", pytrace=False)
+        home = profile.parent / (profile.name + "-home")
+        home.mkdir(mode=0o700)
+        data_home = home / ".local" / "share"
+        for db in (home/".pki"/"nssdb", data_home/"pki"/"nssdb"):
+            db.mkdir(parents=True, mode=0o700)
+            for args in (["-N","--empty-password"], ["-A","-n","GLM disposable CA",
+                                                      "-t","C,,","-i",str(trusted_ca)]):
+                subprocess.run([certutil,"-d","sql:"+str(db),*args],
+                               check=True,timeout=15,stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+        env = {**os.environ, "HOME":str(home), "XDG_DATA_HOME":str(data_home),
+               "XDG_CONFIG_HOME":str(home/".config"), "XDG_CACHE_HOME":str(home/".cache")}
     process = subprocess.Popen([driver_path,"--port="+str(port)],
                                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                               start_new_session=True)
+                               start_new_session=True,env=env)
     driver = _Driver(port)
     try:
         _until(lambda:process.poll() is None and driver.ready())
@@ -512,3 +531,66 @@ def test_central_managed_history_runtime_browser(tmp_path,monkeypatch):
                     child.kill()
                     child.wait(timeout=5)
     print("CENTRAL_MANAGED_HISTORY_BROWSER_FIXTURE=real_runtime_loopback_health_sqlite_pass")
+
+
+def test_central_lan_real_browser_session_lifecycle(tmp_path):
+    """Actual trusted TLS Chrome, cookie, reload, tab, logout and denied restore."""
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+
+    runtime, root = tmp_path/"run", tmp_path/"pki"
+    cfg = lan_from_environment({"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":"127.0.0.1"},
+                               runtime, root)
+    reg = RunRegistry()
+    assert reg.publish("a"*32,"b"*32,RunObservation(1,10,5,2),register=True)=="accepted"
+    with DashboardServer(runtime,0,tls=cfg,snapshot_provider=reg.snapshot) as server:
+        try:
+            server.start_managed()
+            ca = root/"identity-v1"/"ca.pem"
+            with _browser(tmp_path/"lan-profile", trusted_ca=ca) as browser:
+                def logged_in():
+                    return browser.script('return document.getElementById("lan-auth-state").textContent==="已登入"&&document.querySelectorAll("#runs article").length===1')
+                def logged_out():
+                    return browser.script('return !document.getElementById("lan-access").hidden&&document.querySelectorAll("#runs article").length===0')
+                browser.call("POST","/url",{"url":server.origin+"/"})
+                _until(logged_out)
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(logged_in)
+                assert browser.script('return location.hash===""&&document.cookie===""&&localStorage.length===0&&sessionStorage.length===0&&window.isSecureContext')
+                browser.call("POST","/refresh",{})
+                _until(logged_in)
+                browser.call("POST","/goog/cdp/execute",{"cmd":"Page.reload","params":{"ignoreCache":True}})
+                _until(logged_in)
+                original = browser.call("GET","/window")
+                new_tab = browser.call("POST","/window/new",{"type":"tab"})["handle"]
+                browser.call("POST","/window",{"handle":new_tab})
+                browser.call("POST","/url",{"url":server.origin+"/"})
+                _until(logged_in)
+
+                # Inject a single transport failure in the actual served page.
+                # Dispatch persisted lifecycle events to deterministically test
+                # the restore handler; not a claim that Chrome used BFCache.
+                browser.script('window.__fixtureFetch=window.fetch;window.fetch=(p,o)=>p==="/api/auth/logout"?Promise.reject(Error("fixture transport")):window.__fixtureFetch(p,o);')
+                browser.click("#lan-logout")
+                _until(lambda:browser.script('return document.getElementById("lan-auth-state").textContent==="登出未確認"'))
+                browser.script('window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));')
+                assert browser.script('return document.getElementById("lan-auth-state").textContent==="登出未確認"&&!document.getElementById("lan-logout").hidden&&document.querySelectorAll("#runs article").length===0')
+                browser.script('window.fetch=window.__fixtureFetch;delete window.__fixtureFetch;')
+                browser.click("#lan-logout")
+                _until(logged_out)
+                browser.call("POST","/window",{"handle":original})
+                _until(logged_out,timeout=15)
+                # Pasted-code path, not only fragment bootstrap.
+                field=browser.call("POST","/element",{"using":"css selector","value":"#lan-code"})
+                browser.call("POST","/element/"+field["element-6066-11e4-a52e-4f735466cecf"]+"/value",
+                             {"text":server.access,"value":list(server.access)})
+                browser.click("#lan-access button")
+                _until(logged_in)
+                assert browser.script('return document.getElementById("lan-code").value===""')
+                # Actual server revocation invalidates the browser's cookie;
+                # absolute expiry itself is covered by the session clock test.
+                server._browser_sessions.clear()
+                _until(logged_out,timeout=15)
+                assert browser.script('return localStorage.length===0&&sessionStorage.length===0')
+        finally:
+            server.close_managed()
+    print("CENTRAL_LAN_BROWSER_SESSION=trusted_tls_refresh_hard_reload_tab_logout_restore_revocation_pass")
