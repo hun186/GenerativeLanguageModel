@@ -95,6 +95,15 @@ window.addEventListener("pageshow",event=>{
  }
  if(!authBusy){lanLogout.hidden=true;lanForm.hidden=true;lanState.textContent="確認登入狀態";refresh();}
 });
+// An operator may paste the private link into the already-open dashboard.
+// Same-document fragment navigation does not reload the startup script.
+window.addEventListener("hashchange",()=>{
+ const value=location.hash.slice(1);
+ history.replaceState(null,"",location.pathname);
+ if(!authBusy&&/^[A-Za-z0-9_-]{43}$/.test(value)){
+  logoutPending=false;beginLogin(value);
+ }
+});
 if(/^[A-Za-z0-9_-]{43}$/.test(initialCode)){
  const value=initialCode;initialCode="";beginLogin(value);
 }else{initialCode="";refresh();}
