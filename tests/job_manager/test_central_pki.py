@@ -3394,3 +3394,106 @@ def test_browser_sessions_refuse_unbounded_policy(kwargs):
     from czjLLM.job_manager.central_browser_session import BrowserSessions
     with pytest.raises(ValueError):
         BrowserSessions(**kwargs)
+
+
+def test_lan_browser_session_https_auth_boundaries(tmp_path):
+    """Real TLS/HTTP, distinct connections, no browser or deployment claim."""
+    import http.client
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+    from czjLLM.job_manager.central_browser_session import BrowserSessions
+
+    runtime, root = tmp_path/"run", tmp_path/"pki"
+    tls = lan_from_environment({"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":"127.0.0.1"},
+                               runtime, root)
+    snap = lambda: {"schema":1, "runs":[]}
+    with DashboardServer(runtime, 0, tls=tls, snapshot_provider=snap) as server:
+        try:
+            server._browser_sessions = BrowserSessions(capacity=2)
+            server.start_managed()
+            ctx = ssl.create_default_context(cafile=str(root/"identity-v1"/"ca.pem"))
+            def request(method, path, headers=None, duplicate=None):
+                conn = http.client.HTTPSConnection("127.0.0.1", server.server_port,
+                                                   context=ctx, timeout=5)
+                try:
+                    conn.putrequest(method, path, skip_host=True)
+                    hdr = {"Host":server.authorities[0], **(headers or {})}
+                    for key, value in hdr.items():
+                        conn.putheader(key, value)
+                    if duplicate:
+                        conn.putheader(*duplicate)
+                    conn.endheaders()
+                    res = conn.getresponse()
+                    return res.status, res.getheader("Set-Cookie"), res.read()
+                finally:
+                    conn.close()
+            origin = {"Origin":server.origin, "Sec-Fetch-Site":"same-origin"}
+            bearer = {"Authorization":"Bearer "+server.access}
+            login = {**origin, **bearer}
+            assert request("GET", "/api/runs", bearer)[0] == 200
+            assert request("POST", "/api/auth/login", bearer)[0] == 403
+            assert request("POST", "/api/auth/login", origin)[0] == 401
+            assert request("POST", "/api/auth/login", {**login, "Origin":"https://other.invalid"})[0] == 403
+            assert request("POST", "/api/auth/login", {**login, "Host":"other.invalid"})[0] == 403
+            assert request("POST", "/api/auth/login", {**login, "Sec-Fetch-Site":"same-site"})[0] == 403
+            assert request("POST", "/api/auth/login", {**login, "Content-Length":"1"})[0] == 403
+            assert request("POST", "/api/auth/login", login, duplicate=("Authorization", bearer["Authorization"]))[0] == 401
+            status, cookie, body = request("POST", "/api/auth/login", login)
+            assert status == 204 and body == b""
+            assert cookie.endswith("; Path=/; Secure; HttpOnly; SameSite=Strict")
+            assert cookie.startswith("__Host-glm-central-session-")
+            assert server.access not in cookie and "Domain=" not in cookie
+            assert "Max-Age=" not in cookie
+            pair = cookie.split(";", 1)[0]
+            browser = {"Cookie":pair, "Sec-Fetch-Site":"same-origin"}
+            assert request("GET", "/api/runs", browser)[0] == 200
+            assert request("GET", "/api/runs", browser)[0] == 200
+            assert request("GET", "/api/runs", {"Cookie":pair})[0] == 401
+            assert request("GET", "/api/runs", {**browser, "Sec-Fetch-Site":"same-site"})[0] == 403
+            assert request("GET", "/api/runs", {**browser, **bearer})[0] == 401
+            assert request("GET", "/api/runs", {**browser, "Cookie":pair+"; "+pair})[0] == 401
+            assert request("GET", "/api/runs", browser, duplicate=("Cookie", pair))[0] == 401
+            assert request("POST", "/api/runs", {**origin, **browser})[0] == 405
+            assert request("POST", "/api/auth/logout", browser)[0] == 403
+            assert request("POST", "/api/auth/logout", {**origin, **browser, **bearer})[0] == 400
+            status, rotated, _ = request("POST", "/api/auth/login", {**login, "Cookie":pair})
+            assert status == 204 and rotated != cookie
+            assert request("GET", "/api/runs", browser)[0] == 401
+            rotated_pair = rotated.split(";", 1)[0]
+            browser = {"Cookie":rotated_pair, "Sec-Fetch-Site":"same-origin"}
+            assert request("GET", "/api/runs", browser)[0] == 200
+            assert request("POST", "/api/auth/login", login)[0] == 204
+            assert request("POST", "/api/auth/login", {**login, "Cookie":rotated_pair})[0] == 503
+            assert request("GET", "/api/runs", browser)[0] == 200
+            status, cleared, body = request("POST", "/api/auth/logout", {**origin, **browser})
+            assert status == 204 and body == b"" and cleared.endswith("; Max-Age=0")
+            assert request("GET", "/api/runs", browser)[0] == 401
+            assert request("GET", "/api/runs", bearer)[0] == 200
+        finally:
+            server.close_managed()
+    with DashboardServer(runtime, 0, tls=tls, snapshot_provider=snap) as second:
+        try:
+            second.start_managed()
+            conn = http.client.HTTPSConnection("127.0.0.1", second.server_port,
+                                               context=ctx, timeout=5)
+            # Try the old opaque value with this generation's name, so denial
+            # proves generation isolation rather than only cookie-name scope.
+            try:
+                conn.request("GET", "/api/runs", headers={
+                    "Cookie":second.browser_cookie_name+"="+rotated_pair.split("=", 1)[1],
+                    "Sec-Fetch-Site":"same-origin"})
+                assert conn.getresponse().status == 401
+            finally:
+                conn.close()
+        finally:
+            second.close_managed()
+    with DashboardServer(runtime, 0, snapshot_provider=snap) as local:
+        try:
+            local.start_managed()
+            conn = http.client.HTTPConnection("127.0.0.1", local.server_port, timeout=5)
+            try:
+                conn.request("POST", "/api/auth/login", headers={"Authorization":"Bearer "+local.access})
+                assert conn.getresponse().status == 405
+            finally:
+                conn.close()
+        finally:
+            local.close_managed()

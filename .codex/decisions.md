@@ -171,3 +171,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - P0 host-side metadata helper candidate: read-only private IPv4 selection on approved host interface, unique default-route convenience with operator verification; container-side explicit no-clobber install as GLM user. No Docker socket, CA rotation or daemon changes.
 
 - #524 LAN refresh login candidate: bounded generation-local opaque session digest store first; narrow HTTPS auth adapter and browser integration separate, strict same-origin/host-only Secure HttpOnly SameSite cookie, explicit revoke, no raw bearer browser persistence, no compute/control exposure. Eight-hour absolute expiry, 64 max, no eviction. See docs/usage/web_monitor_central_lan_session.md; no authorization changes or deployment in Stage A.
+
+- #524 Stage A accepted e34c4403 (exact CI/10 fixtures/scan/Review); Stage B candidate limits LAN auth to two bodyless same-origin POSTs, generation-local session-only host cookie, no bearer fallback with mixed credentials, no port-isolation claim or untrusted same-host services. Existing browser assets unchanged until Stage C. Independent Security Review required before merge.
