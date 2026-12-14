@@ -703,3 +703,71 @@ def test_central_lan_browser_session_restart_and_absolute_expiry(tmp_path):
         if not first_closed:
             first.close_managed()
     print("CENTRAL_LAN_BROWSER_RESTART_EXPIRY=same_origin_new_generation_absolute_expiry_pass")
+
+
+def test_central_lan_real_browser_cookie_recovery(tmp_path):
+    """Actual browser stores/clears only its disposable GLM host cookie."""
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+    from czjLLM.job_manager.central_browser_session import BrowserSessions
+
+    runtime, root = tmp_path/"run", tmp_path/"pki"
+    cfg = lan_from_environment({"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1"},
+                               runtime, root)
+    reg = RunRegistry()
+    assert reg.publish("e"*32,"f"*32,RunObservation(1,10,5,2),register=True)=="accepted"
+    with DashboardServer(runtime,0,tls=cfg,snapshot_provider=reg.snapshot) as server:
+        try:
+            server._browser_sessions = BrowserSessions(capacity=2)
+            server.start_managed()
+            with _browser(tmp_path/"recovery-profile", trusted_ca=root/"identity-v1"/"ca.pem") as browser:
+                name = server.browser_cookie_name
+                def cookie_value(cookie_name):
+                    return next((c["value"] for c in browser.call("GET","/cookie")
+                                 if c["name"]==cookie_name),None)
+                def no_data():
+                    return browser.script('return document.querySelectorAll("#runs article").length===0')
+                def state():
+                    return browser.script('return document.getElementById("lan-auth-state").textContent')
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(lambda:state()=="已登入")
+                old = cookie_value(name)
+                assert old is not None and server._browser_sessions.allows(old)
+                browser.call("POST","/cookie",{"cookie":{"name":"glm_fixture_sibling",
+                    "value":"preserve","path":"/","secure":True,"sameSite":"Strict"}})
+                # Replace only the disposable browser cookie with a malformed
+                # value; the original server token remains in its own slot.
+                browser.call("POST","/cookie",{"cookie":{"name":name,"value":"corrupt",
+                    "path":"/","secure":True,"httpOnly":True,"sameSite":"Strict"}})
+                assert cookie_value(name)=="corrupt"
+                browser.click("#lan-logout")
+                _until(lambda:cookie_value(name) is None and state()=="登出未確認"
+                       and no_data(),stage="actual_cookie_recovery")
+                assert cookie_value("glm_fixture_sibling")=="preserve"
+                assert server._browser_sessions.allows(old)
+                assert browser.script('return document.getElementById("status").textContent.includes("撤銷未確認")')
+                # Explicit login is allowed, but the unidentified old
+                # server session is NOT silently described as revoked.
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(lambda:state()=="已登入（先前異常 Session 撤銷未確認）",stage="recovery_login")
+                recovered = cookie_value(name)
+                assert recovered is not None and recovered!=old
+                assert server._browser_sessions.allows(old) and server._browser_sessions.allows(recovered)
+                # The store is now full. Actual re-login rotates this
+                # browser's valid slot, without evicting the other slot.
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(lambda:cookie_value(name) not in (None,recovered)
+                       and state()=="已登入（先前異常 Session 撤銷未確認）",
+                       stage="full_capacity_browser_rotation")
+                rotated = cookie_value(name)
+                assert not server._browser_sessions.allows(recovered)
+                assert server._browser_sessions.allows(old) and server._browser_sessions.allows(rotated)
+                browser.click("#lan-logout")
+                _until(lambda:cookie_value(name) is None and no_data()
+                       and state()=="尚未登入",stage="recovered_browser_logout")
+                assert not server._browser_sessions.allows(rotated)
+                assert server._browser_sessions.allows(old)
+                assert cookie_value("glm_fixture_sibling")=="preserve"
+                assert browser.script('return document.getElementById("status").textContent.includes("先前異常 Session 撤銷仍未確認")&&localStorage.length===0&&sessionStorage.length===0')
+        finally:
+            server.close_managed()
+    print("CENTRAL_LAN_BROWSER_COOKIE_RECOVERY=actual_cookie_clear_sibling_preserved_rotation_uncertainty_pass")
