@@ -115,6 +115,11 @@ class _StdToTqdm(io.TextIOBase):
             except Exception:
                 pass
 
+    def fileno(self):
+        # Preserve the underlying descriptor for bounded raw diagnostics.
+        # Do not flush, acquire the tqdm wrapper lock or change fd flags.
+        return self._real.fileno()
+
     def isatty(self): return True
     def readable(self): return False
     def writable(self): return True

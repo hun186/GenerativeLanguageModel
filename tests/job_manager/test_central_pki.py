@@ -3326,3 +3326,21 @@ def test_lan_host_provision_detect_and_install(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "exists", lambda self: True if str(self)=="/.dockerenv" else real_exists(self))
     with pytest.raises(ValueError):
         provision.detect_host_address("eth0")
+
+
+def test_lan_notice_survives_real_console_stream_wrapper(monkeypatch, capfd):
+    import sys
+    from czjLLM.job_manager import central_lan_startup as startup
+    from czjLLM.job_manager.console_ui import _StdToTqdm
+
+    wrapped = _StdToTqdm(sys.stderr, level="AUTO")
+    def forbidden(*args, **kwargs):
+        pytest.fail("raw startup notice must not enter buffered wrapper")
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stderr", wrapped)
+        patch.setattr(wrapped, "write", forbidden)
+        patch.setattr(wrapped, "flush", forbidden)
+        startup.emit_lan_notice("registration_unconfirmed")
+    out = capfd.readouterr().err
+    assert "[GLM Central LAN] registration_unconfirmed:" in out
+    assert "Bearer" not in out
