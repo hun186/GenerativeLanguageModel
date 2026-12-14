@@ -20,7 +20,8 @@ function cookieRecovery(){
  uncertainAccess("Cookie 異常；已要求清除本服務 Cookie，但舊 Session 撤銷未確認。請重新登入；若仍異常，清除此站台的 Cookie 或聯絡管理者。");
 }
 function uncertainAccess(message){
- loginUncertain=true;stopSessionView();clear(message);lanCode.value="";
+ loginUncertain=true;stopSessionView();
+ clear(logoutPending?message+" 請勿以重新整理或關閉瀏覽器代替確認登出。":message);lanCode.value="";
  lanState.textContent=logoutPending?"登出未確認":"登入未確認";
  lanLogout.disabled=false;lanLogout.hidden=false;lanForm.hidden=false;if(pageActive)lanCode.focus();
 }
