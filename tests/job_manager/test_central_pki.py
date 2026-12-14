@@ -3746,7 +3746,11 @@ def test_lan_session_all_protected_read_routes(tmp_path):
                         conn.request(method,path,headers=headers or {})
                         res=conn.getresponse()
                         status,cookie=res.status,res.getheader("Set-Cookie")
-                        res.read()
+                        body=res.read()
+                        if path.startswith("/api/history") and status==503:
+                            # Only the documented transient rate-limit or
+                            # contention response may be retried.
+                            assert body==b'{"status":"busy"}'
                         return status,cookie
                 origin={"Origin":server.origin,"Sec-Fetch-Site":"same-origin"}
                 bearer={"Authorization":"Bearer "+server.access}
@@ -3773,7 +3777,7 @@ def test_lan_session_all_protected_read_routes(tmp_path):
                             status,_=request(route,credentials)
                             if status==200:
                                 break
-                            assert route.startswith("/api/history") and status==202
+                            assert route.startswith("/api/history") and status in (202,503)
                             assert time.monotonic()<deadline
                             time.sleep(.05)
                 assert request("/api/auth/logout",{**origin,**browser},"POST")[0]==204
