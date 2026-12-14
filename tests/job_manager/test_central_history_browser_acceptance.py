@@ -536,6 +536,7 @@ def test_central_managed_history_runtime_browser(tmp_path,monkeypatch):
 def test_central_lan_real_browser_session_lifecycle(tmp_path, monkeypatch):
     """Actual trusted TLS Chrome, cookie, reload, tab, logout and denied restore."""
     from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment, _Handler
+    from czjLLM.job_manager.central_history_health import HistoryHealth
 
     runtime, root = tmp_path/"run", tmp_path/"pki"
     cfg = lan_from_environment({"GLM_WEB_REMOTE":"lan", "GLM_WEB_HOST":"127.0.0.1"},
@@ -556,7 +557,8 @@ def test_central_lan_real_browser_session_lifecycle(tmp_path, monkeypatch):
             print("CENTRAL_LAN_BROWSER_HTTP", route, status, origin_class, site_class, flush=True)
         return original_send(handler,status,content,*args,**kwargs)
     monkeypatch.setattr(_Handler,"_send",observed_send)
-    with DashboardServer(runtime,0,tls=cfg,snapshot_provider=reg.snapshot) as server:
+    with DashboardServer(runtime,0,tls=cfg,snapshot_provider=reg.snapshot,
+                         _history_health=HistoryHealth("existing_v2")) as server:
         try:
             server.start_managed()
             ca = root/"identity-v1"/"ca.pem"
@@ -594,6 +596,13 @@ def test_central_lan_real_browser_session_lifecycle(tmp_path, monkeypatch):
                 _until(lambda:browser.script('return document.getElementById("lan-auth-state").textContent==="登出未確認"'),stage="logout_fault")
                 browser.script('window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));')
                 assert browser.script('return document.getElementById("lan-auth-state").textContent==="登出未確認"&&!document.getElementById("lan-logout").hidden&&document.querySelectorAll("#runs article").length===0')
+                # SEC-01: a valid-shaped but wrong private link must not
+                # unlock an unconfirmed logout, even after a restored page.
+                wrong = "B"*43 if server.access=="A"*43 else "A"*43
+                browser.call("POST","/url",{"url":server.origin+"/#"+wrong})
+                _until(lambda:browser.script('return location.hash===""&&document.getElementById("status").textContent.includes("存取碼無效")'),stage="failed_relogin")
+                browser.script('window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));')
+                assert browser.script('return document.getElementById("lan-auth-state").textContent==="登出未確認"&&!document.getElementById("lan-logout").hidden&&document.querySelectorAll("#runs article").length===0')
                 browser.script('window.fetch=window.__fixtureFetch;delete window.__fixtureFetch;')
                 browser.click("#lan-logout")
                 _until(logged_out,stage="logout_retry")
@@ -606,6 +615,22 @@ def test_central_lan_real_browser_session_lifecycle(tmp_path, monkeypatch):
                 browser.click("#lan-access button")
                 _until(logged_in,stage="pasted_code_login")
                 assert browser.script('return document.getElementById("lan-code").value===""')
+                # SEC-04: simulate rejected reauthentication while a valid
+                # server cookie remains. Both recovery actions remain visible.
+                browser.script('window.__fixtureFetch=window.fetch;window.fetch=(p,o)=>p==="/api/auth/login"?Promise.resolve(new Response(null,{status:503})):window.__fixtureFetch(p,o);')
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(lambda:browser.script('return document.getElementById("lan-auth-state").textContent==="登入未確認"&&!document.getElementById("lan-logout").hidden&&!document.getElementById("lan-access").hidden&&document.querySelectorAll("#runs article").length===0'),stage="failed_rotation_ui")
+                browser.script('window.fetch=window.__fixtureFetch;delete window.__fixtureFetch;')
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(logged_in,stage="explicit_relogin")
+                # SEC-05: the actual served history-health panel receives a
+                # deterministic auth rejection; all protected views clear.
+                browser.script('window.__fixtureFetch=window.fetch;window.fetch=(p,o)=>p==="/api/history-health"?Promise.resolve(new Response(null,{status:401})):window.__fixtureFetch(p,o);')
+                browser.click("#history-health-refresh")
+                _until(lambda:browser.script('return document.getElementById("lan-auth-state").textContent==="登入未確認"&&!document.getElementById("lan-access").hidden&&document.getElementById("history-health-panel").hidden&&document.querySelectorAll("#runs article").length===0'),stage="health_auth_denied")
+                browser.script('window.fetch=window.__fixtureFetch;delete window.__fixtureFetch;')
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(logged_in,stage="relogin_after_health_denial")
                 # Actual server revocation invalidates the browser's cookie;
                 # absolute expiry itself is covered by the session clock test.
                 server._browser_sessions.clear()
