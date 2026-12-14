@@ -3497,3 +3497,37 @@ def test_lan_browser_session_https_auth_boundaries(tmp_path):
                 conn.close()
         finally:
             local.close_managed()
+
+
+@pytest.mark.parametrize("history,health", [(False,False),(True,False),(True,True),(False,True)])
+def test_lan_session_asset_composition(history, health):
+    from czjLLM.job_manager.central_dashboard_assets import LAN_HTML, LAN_CSS, LAN_JS, JS
+    from czjLLM.job_manager.central_history_dashboard_assets import history_assets
+    from czjLLM.job_manager.central_history_health_assets import history_health_assets
+    from czjLLM.job_manager.central_session_dashboard_assets import session_assets
+    assets = LAN_HTML, LAN_CSS, LAN_JS
+    if history:
+        assets = history_assets(*assets)
+    if health:
+        assets = history_health_assets(*assets)
+    html, css, script = session_assets(*assets)
+    assert html.count('id="lan-logout"') == 1
+    assert 'id="lan-access"' in html and 'type="password"' in html
+    assert 'history.replaceState(null,"",location.pathname)' in script
+    assert 'authPost("/api/auth/login",value)' in script
+    assert 'authPost("/api/auth/logout")' in script
+    assert script.count('async function refresh(){') == 1
+    assert script.count('function requestAccess(message){') == 1
+    assert 'initialCode="";refresh();' in script
+    assert 'sessionRequest===controller' in script and 'sessionEpoch' in script
+    assert 'credentials:"omit"' not in script
+    assert 'Authorization:"Bearer "+key' not in script and '.test(key)' not in script
+    assert 'localStorage' not in script and 'sessionStorage' not in script
+    assert 'credentials:"same-origin"' in script
+    if history:
+        assert 'if(historyPanel.hidden||!sessionReady)return;' in script
+        assert 'resetHistoryPanel();' in script and 'revealHistoryPanel();' in script
+    if health:
+        assert 'if(healthPanel.hidden||!sessionReady)return;' in script
+        assert 'resetHistoryHealth();' in script and 'revealHistoryHealth();' in script
+    assert 'credentials:"omit"' in JS and 'lan-logout' not in JS

@@ -420,6 +420,9 @@ class _Handler(BaseHTTPRequestHandler):
         if self.server._history_health is not None:
             from czjLLM.job_manager.central_history_health_assets import history_health_assets
             html, css, js = history_health_assets(html, css, js)
+        if self.server._browser_sessions is not None:
+            from czjLLM.job_manager.central_session_dashboard_assets import session_assets
+            html, css, js = session_assets(html, css, js)
         assets = {"/": (html, "text/html; charset=utf-8"),
                   "/dashboard.css": (css, "text/css; charset=utf-8"),
                   "/dashboard.js": (js, "text/javascript; charset=utf-8")}
