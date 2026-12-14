@@ -30,6 +30,7 @@ class BrowserSessions:
         self._capacity = capacity
         self._lock = threading.Lock()
         self._entries = {}
+        self._closed = False
 
     def _prune(self, now):
         for key, expiry in tuple(self._entries.items()):
@@ -45,6 +46,8 @@ class BrowserSessions:
         """
         old = _digest(replace)
         with self._lock:
+            if self._closed:
+                return None
             now = time.monotonic()
             self._prune(now)
             replacing = old in self._entries
@@ -77,4 +80,10 @@ class BrowserSessions:
 
     def clear(self):
         with self._lock:
+            self._entries.clear()
+
+    def close(self):
+        """Permanently retire this generation, including racing admissions."""
+        with self._lock:
+            self._closed = True
             self._entries.clear()

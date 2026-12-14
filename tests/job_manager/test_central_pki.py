@@ -3828,3 +3828,41 @@ def test_lan_session_auth_routes_absent_in_both_mtls_modes(enrollment_store):
                 assert status==200 and b"lan-logout" not in asset and b'credentials:"omit"' in asset
             finally:
                 dash.close_managed()
+
+
+def test_browser_session_close_is_permanent_and_race_safe():
+    from concurrent.futures import ThreadPoolExecutor
+    from czjLLM.job_manager.central_browser_session import BrowserSessions
+
+    store = BrowserSessions()
+    old = store.issue()
+    assert old and store.allows(old)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        tasks = [pool.submit(store.issue) for _ in range(16)]
+        tasks.append(pool.submit(store.close))
+        tasks.extend(pool.submit(store.issue) for _ in range(16))
+        for task in tasks:
+            task.result()
+    assert not store.allows(old) and not store._entries
+    assert store.issue() is None and store.issue(replace=old) is None
+    store.clear()
+    store.close()
+    assert store.issue() is None
+
+
+def test_lan_direct_server_close_retires_generation(tmp_path):
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+
+    runtime, root = tmp_path/"run", tmp_path/"pki"
+    cfg = lan_from_environment({"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1"},
+                               runtime,root)
+    with DashboardServer(runtime,0,tls=cfg) as server:
+        store = server._browser_sessions
+        token = store.issue()
+        assert token and store.allows(token)
+    assert not store.allows(token) and store.issue() is None
+    server.server_close()
+    assert not store._entries
+    with DashboardServer(runtime,0,tls=cfg) as fresh:
+        assert not fresh._browser_sessions.allows(token)
+        assert fresh._browser_sessions.issue() is not None

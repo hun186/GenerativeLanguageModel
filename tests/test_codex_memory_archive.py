@@ -551,3 +551,13 @@ def test_history_h5e_exact_archive(name,expected):
     assert stem in active and expected in active
     assert len(active.encode("utf-8"))<40000 and len(active.splitlines())<=200
     assert ".codex/archive/*-20261213-history-h5e.md -text" in (_ROOT/".gitattributes").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("name,expected", [["memory","c03878ba4c832c94705802f45e34f250eb7c4a24"],["known_issues","55615b734ed770a677a11d36ba9a53ae6d65b2f4"],["backlog","012b602aa6db36c38d60c77081d9fb42c812ded2"]])
+def test_session_g_precompact_exact(name, expected):
+    stem = f"{name}.md-20261214-session-g-precompact.md"
+    active = (_ROOT/".codex"/f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha((_ROOT/".codex"/"archive"/stem).read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
+    assert ".codex/archive/*-20261214-session-g-precompact.md -text" in (_ROOT/".gitattributes").read_text(encoding="utf-8").splitlines()

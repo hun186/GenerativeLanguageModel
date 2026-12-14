@@ -256,8 +256,14 @@ class DashboardServer(HTTPServer):
         if self._maintenance_thread is not None and self._maintenance_thread.is_alive():
             self._maintenance_thread.join(timeout=2)
         self.server_close()
+
+    def server_close(self):
+        # Also cover the inherited context manager / direct listener close.
+        # A permanently retired store cannot issue after an in-flight login
+        # reaches its admission lock. Managed shutdown still owns thread joins.
         if self._browser_sessions is not None:
-            self._browser_sessions.clear()
+            self._browser_sessions.close()
+        super().server_close()
 
     def diagnostic(self, run_id):
         if self.diagnostic_provider is not None:
