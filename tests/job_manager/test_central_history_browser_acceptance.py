@@ -631,6 +631,24 @@ def test_central_lan_real_browser_session_lifecycle(tmp_path, monkeypatch):
                 browser.script('window.fetch=window.__fixtureFetch;delete window.__fixtureFetch;')
                 browser.call("POST","/url",{"url":server.operator_url})
                 _until(logged_in,stage="relogin_after_health_denial")
+                # SEC-06: hold only the login acknowledgement in the actual
+                # served page, then simulate persisted page lifecycle events.
+                # No claim of real BFCache selection or server-side login here.
+                browser.script('window.__fixtureFetch=window.fetch;window.__fixtureReads=0;window.fetch=(p,o)=>p==="/api/auth/login"?new Promise(resolve=>{window.__fixtureResolveLogin=resolve;}):(p==="/api/runs"?(window.__fixtureReads++,window.__fixtureFetch(p,o)):window.__fixtureFetch(p,o));')
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(lambda:browser.script('return typeof window.__fixtureResolveLogin==="function"'),stage="late_login_pending")
+                browser.script('window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));window.__fixtureResolveLogin(new Response(null,{status:204}));')
+                _until(lambda:browser.script('return document.getElementById("lan-auth-state").textContent==="登入未確認"&&!document.getElementById("lan-logout").hidden&&!document.getElementById("lan-access").hidden'),stage="late_login_discarded")
+                browser.script('document.dispatchEvent(new Event("visibilitychange"));')
+                assert browser.script('return window.__fixtureReads===0&&document.querySelectorAll("#runs article").length===0')
+                browser.script('window.fetch=window.__fixtureFetch;delete window.__fixtureFetch;delete window.__fixtureResolveLogin;')
+                browser.call("POST","/url",{"url":server.operator_url})
+                _until(logged_in,stage="late_login_explicit_recovery")
+                # A foreground event while normally authenticated immediately
+                # revalidates instead of depending on the background timer.
+                browser.script('window.__fixtureFetch=window.fetch;window.__fixtureReads=0;window.fetch=(p,o)=>(p==="/api/runs"&&window.__fixtureReads++,window.__fixtureFetch(p,o));document.dispatchEvent(new Event("visibilitychange"));')
+                _until(lambda:browser.script('return window.__fixtureReads>0') and logged_in(),stage="foreground_revalidation")
+                browser.script('window.fetch=window.__fixtureFetch;delete window.__fixtureFetch;')
                 # Actual server revocation invalidates the browser's cookie;
                 # absolute expiry itself is covered by the session clock test.
                 server._browser_sessions.clear()
