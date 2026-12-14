@@ -18,6 +18,7 @@ from czjLLM.job_manager.central_pki import PKIUnavailable, maintain_server_ident
 
 
 from czjLLM.job_manager.central_lan_tls import LanMonitorTLS, lan_from_environment
+from czjLLM.job_manager.central_browser_session import BrowserSessions
 
 
 class DashboardServer(HTTPServer):
@@ -53,6 +54,7 @@ class DashboardServer(HTTPServer):
         self._operator_registry = operator_registry
         self._lan_tls = tls if type(tls) is LanMonitorTLS else None
         self._lan_ca_pin = None
+        self._browser_sessions = BrowserSessions() if self._lan_tls is not None else None
         # LAN uses a fixed automatic policy; existing mTLS policy is unchanged.
         self._maintenance_days = 30 if self._lan_tls is not None else maintenance_days
         self._maintenance_interval = maintenance_interval
@@ -103,6 +105,12 @@ class DashboardServer(HTTPServer):
         if self._tls_context is not None and self.server_port == 443:
             values.append(self._advertised_host)
         return tuple(values)
+
+    @property
+    def browser_cookie_name(self):
+        # Cookie names avoid accidental collisions across GLM ports, not a
+        # security boundary: the HTTPS host must not run untrusted services.
+        return "__Host-glm-central-session-" + str(self.server_port)
 
     @property
     def operator_url(self):
@@ -247,6 +255,8 @@ class DashboardServer(HTTPServer):
         if self._maintenance_thread is not None and self._maintenance_thread.is_alive():
             self._maintenance_thread.join(timeout=2)
         self.server_close()
+        if self._browser_sessions is not None:
+            self._browser_sessions.clear()
 
     def diagnostic(self, run_id):
         if self.diagnostic_provider is not None:
@@ -288,7 +298,7 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _send(self, status, content, content_type="text/plain; charset=utf-8"):
+    def _send(self, status, content, content_type="text/plain; charset=utf-8", *, session_cookie=None):
         body = content if type(content) is bytes else content.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -300,6 +310,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; "
                          "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        if session_cookie is not None:
+            self.send_header("Set-Cookie", session_cookie)
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
@@ -315,6 +327,84 @@ class _Handler(BaseHTTPRequestHandler):
                 and self.headers.get_all("Sec-Fetch-Site") in (None, ["same-origin"], ["none"])
                 and self.headers.get_all("Transfer-Encoding") is None
                 and self.headers.get_all("Content-Length") in (None, ["0"]))
+
+    def _bearer_matches(self):
+        supplied = self.headers.get_all("Authorization")
+        return (supplied is not None and len(supplied) == 1
+                and supplied[0].isascii()
+                and hmac.compare_digest(supplied[0], "Bearer " + self.server.access))
+
+    def _browser_cookie(self):
+        """Return (well formed, token or None); never accept duplicate names."""
+        headers = self.headers.get_all("Cookie")
+        if headers is None:
+            return True, None
+        if len(headers) != 1 or len(headers[0]) > 8192 or not headers[0].isascii():
+            return False, None
+        name = self.server.browser_cookie_name
+        values = []
+        for part in headers[0].split(";"):
+            key, sep, value = part.strip().partition("=")
+            if key.strip() == name:
+                if not sep or key != name:
+                    return False, None
+                values.append(value)
+        if not values:
+            return True, None
+        if len(values) != 1 or re.fullmatch(r"[A-Za-z0-9_-]{43}", values[0], re.ASCII) is None:
+            return False, None
+        return True, values[0]
+
+    def _read_authorized(self):
+        if self.server._browser_sessions is None:
+            return self._bearer_matches()
+        valid, token = self._browser_cookie()
+        if not valid:
+            return False
+        if self.headers.get_all("Authorization") is not None:
+            # Never fall back from an explicitly supplied invalid credential,
+            # or silently choose between two credentials.
+            return token is None and self._bearer_matches()
+        return (token is not None
+                and self.headers.get_all("Sec-Fetch-Site") == ["same-origin"]
+                and self.server._browser_sessions.allows(token))
+
+    def _session_cookie_header(self, token=None):
+        value = token if token is not None else ""
+        # Browser cookie is session-only; server enforces the absolute TTL.
+        expiry = "" if token is not None else "; Max-Age=0"
+        return (self.server.browser_cookie_name + "=" + value
+                + "; Path=/; Secure; HttpOnly; SameSite=Strict" + expiry)
+
+    def do_POST(self):
+        sessions = self.server._browser_sessions
+        if sessions is None or self.path not in ("/api/auth/login", "/api/auth/logout"):
+            return self._method_not_allowed()
+        # Narrow exception to read-only HTTP. Browser must send exact Origin,
+        # same-origin fetch metadata, and no request body. No CORS.
+        if (not self._local_headers()
+                or self.headers.get_all("Origin") != [self.server.origin]
+                or self.headers.get_all("Sec-Fetch-Site") != ["same-origin"]):
+            return self._send(403, "forbidden")
+        valid, old = self._browser_cookie()
+        if not valid:
+            return self._send(400, "invalid credentials")
+        if self.path == "/api/auth/logout":
+            if self.headers.get_all("Authorization") is not None:
+                return self._send(400, "invalid credentials")
+            if old is not None:
+                sessions.revoke(old)
+            return self._send(204, "", session_cookie=self._session_cookie_header())
+        if not self._bearer_matches():
+            return self._send(401, "unauthorized")
+        token = sessions.issue()
+        if token is None:
+            return self._send(503, "session unavailable")
+        # Rotate only after issuance succeeds; capacity refusal preserves an
+        # existing valid session. No eviction or reuse of a supplied token.
+        if old is not None:
+            sessions.revoke(old)
+        return self._send(204, "", session_cookie=self._session_cookie_header(token))
 
     def do_GET(self):
         if not self._local_headers():
@@ -345,11 +435,7 @@ class _Handler(BaseHTTPRequestHandler):
         history_health = self.path == "/api/history-health" and self.server._history_health is not None
         if self.path != "/api/runs" and detail is None and diagnostic is None and grouped is None and quality_view is None and activity_view is None and history_page is None and not history_health:
             return self._send(404, "not found")
-        supplied = self.headers.get_all("Authorization")
-        expected = "Bearer " + self.server.access
-        if (supplied is None or len(supplied) != 1
-                or not supplied[0].isascii()
-                or not hmac.compare_digest(supplied[0], expected)):
+        if not self._read_authorized():
             return self._send(401, "unauthorized")
         if history_health:
             try:
@@ -398,7 +484,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _method_not_allowed(self):
         return self._send(405, "method not allowed")
 
-    do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _method_not_allowed
+    do_HEAD = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _method_not_allowed
 
 
 def main():
