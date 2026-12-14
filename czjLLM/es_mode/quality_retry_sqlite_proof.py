@@ -6,11 +6,13 @@ authenticated here; no runtime dispatch may rely on this proof.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import hmac
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import stat
 
@@ -18,10 +20,11 @@ from czjLLM.es_mode.quality_retry_contract import (
     RetryIdentity, RetryPolicy, RetryState, Phase, QualityResult,
     StaleRevision, StateTransitionError, observe_initial, claim_quality_repair,
     finalize_quality_repair, reconcile_uncertain,
-    normalize_policy_exhaustion, authorized_manual_reset,
+    normalize_policy_exhaustion, authorized_manual_reset, _uuid4,
 )
 
 _SCHEMA_VERSION = 1
+_RECEIPT_SCHEMA_VERSION = 2
 _MAX_PAYLOAD = 4096
 _FIELDS = (
     "phase", "failed_repairs", "revision", "active_attempt_id",
@@ -60,9 +63,75 @@ def _snapshot_mac(key: str, raw: str, secret: bytes) -> str:
     ).hexdigest()
 
 
-def _key_check(secret: bytes) -> str:
-    return hmac.new(secret, b"glm-disposable-ledger-key-check-v1",
+def _key_check(secret: bytes, version: int = _SCHEMA_VERSION) -> str:
+    domain = (b"glm-disposable-ledger-key-check-v2"
+              if version == _RECEIPT_SCHEMA_VERSION
+              else b"glm-disposable-ledger-key-check-v1")
+    return hmac.new(secret, domain, hashlib.sha256).hexdigest()
+
+
+@dataclass(frozen=True)
+class LocalRejectionReceipt:
+    """Local CAS evidence only, not an authenticated provider/sink receipt."""
+    claim_revision: int
+    settled_revision: int
+    failed_repairs: int
+    phase: Phase
+    failure_code: str
+    max_failed_repairs: int
+
+    def __post_init__(self):
+        if (type(self.claim_revision) is not int or self.claim_revision < 2
+                or type(self.settled_revision) is not int
+                or self.settled_revision != self.claim_revision + 1
+                or type(self.max_failed_repairs) is not int
+                or self.max_failed_repairs not in (1, 2)
+                or type(self.failed_repairs) is not int
+                or not 1 <= self.failed_repairs <= self.max_failed_repairs
+                or self.phase is not (Phase.NEEDS_REVIEW
+                                      if self.failed_repairs == self.max_failed_repairs
+                                      else Phase.READY)
+                or type(self.failure_code) is not str
+                or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", self.failure_code)):
+            raise LedgerUnavailable("local rejection receipt invalid")
+
+
+def _receipt_key(identity_key, attempt_id, claim_revision, secret):
+    _uuid4(attempt_id)
+    if type(claim_revision) is not int or claim_revision < 2:
+        raise LedgerUnavailable("local rejection receipt invalid")
+    data = json.dumps([identity_key, attempt_id, claim_revision],
+                      separators=(",", ":")).encode("ascii")
+    return hmac.new(secret, b"glm-quality-rejection-receipt-key-v2\0" + data,
                     hashlib.sha256).hexdigest()
+
+
+def _receipt_mac(key, raw, secret):
+    return hmac.new(secret, b"glm-quality-rejection-receipt-v2\0" +
+                    key.encode("ascii") + b"\0" + raw.encode("utf-8"),
+                    hashlib.sha256).hexdigest()
+
+
+def _encode_receipt(receipt):
+    return json.dumps(dict(claim_revision=receipt.claim_revision,
+                           settled_revision=receipt.settled_revision,
+                           failed_repairs=receipt.failed_repairs,
+                           phase=receipt.phase.value, failure_code=receipt.failure_code,
+                           max_failed_repairs=receipt.max_failed_repairs),
+                      sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _decode_receipt(raw):
+    if type(raw) is not str or len(raw.encode("utf-8")) > _MAX_PAYLOAD:
+        raise LedgerUnavailable("local rejection receipt invalid")
+    try:
+        body = json.loads(raw)
+        if type(body) is not dict:
+            raise ValueError("invalid receipt")
+        body["phase"] = Phase(body["phase"])
+        return LocalRejectionReceipt(**body)
+    except (ValueError, KeyError, TypeError, OverflowError):
+        raise LedgerUnavailable("local rejection receipt invalid") from None
 
 
 def _encode(state: RetryState) -> str:
@@ -112,7 +181,12 @@ def _private_file(path: Path, *, create: bool) -> None:
 class DisposableQualityLedger:
     """Explicitly created local fixture; not an ES/Worker authorization API."""
 
-    def __init__(self, path: Path, secret: bytes, *, create: bool = False):
+    def __init__(self, path: Path, secret: bytes, *, create: bool = False,
+                 receipt_history: bool = False):
+        if type(receipt_history) is not bool:
+            raise LedgerUnavailable("ledger schema unsupported")
+        self._schema_version = (_RECEIPT_SCHEMA_VERSION if receipt_history
+                                else _SCHEMA_VERSION)
         self.path = Path(path)
         self.secret = _secret(secret)
         _private_file(self.path, create=create)
@@ -120,6 +194,7 @@ class DisposableQualityLedger:
         try:
             # Explicit creation only: never silently repair or migrate.
             if create:
+                connection.execute("BEGIN IMMEDIATE")
                 connection.execute(
                     "CREATE TABLE quality_states ("
                     "identity_key TEXT PRIMARY KEY, revision INTEGER NOT NULL,"
@@ -131,9 +206,17 @@ class DisposableQualityLedger:
                 )
                 connection.execute(
                     "INSERT INTO quality_seal(id,check_hmac) VALUES(1,?)",
-                    (_key_check(self.secret),),
+                    (_key_check(self.secret, self._schema_version),),
                 )
-                connection.execute("PRAGMA user_version=1")
+                if self._schema_version == _RECEIPT_SCHEMA_VERSION:
+                    connection.execute(
+                        "CREATE TABLE quality_rejection_receipts ("
+                        "receipt_key TEXT PRIMARY KEY, payload TEXT NOT NULL,"
+                        " mac TEXT NOT NULL)")
+                    connection.execute("PRAGMA user_version=2")
+                else:
+                    connection.execute("PRAGMA user_version=1")
+                connection.commit()
             else:
                 connection.execute("BEGIN")
                 self._validate_seal(connection)
@@ -146,20 +229,23 @@ class DisposableQualityLedger:
     def _validate_seal(self, con):
         """Verify the current connection within the caller's transaction."""
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version != _SCHEMA_VERSION:
+        if version != self._schema_version:
             raise LedgerUnavailable("ledger schema unsupported")
         rows = con.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
-            " AND name IN ('quality_states','quality_seal')"
+            " AND name IN ('quality_states','quality_seal','quality_rejection_receipts')"
         ).fetchall()
-        if {row[0] for row in rows} != {"quality_states", "quality_seal"}:
+        expected = {"quality_states", "quality_seal"}
+        if version == _RECEIPT_SCHEMA_VERSION:
+            expected.add("quality_rejection_receipts")
+        if {row[0] for row in rows} != expected:
             raise LedgerUnavailable("ledger schema unsupported")
         seals = con.execute(
             "SELECT id,check_hmac FROM quality_seal LIMIT 2"
         ).fetchall()
         if (len(seals) != 1 or seals[0][0] != 1
                 or type(seals[0][1]) is not str
-                or not hmac.compare_digest(seals[0][1], _key_check(self.secret))):
+                or not hmac.compare_digest(seals[0][1], _key_check(self.secret, version))):
             raise LedgerUnavailable("ledger secret mismatch")
 
     def _connect(self):
@@ -220,6 +306,51 @@ class DisposableQualityLedger:
         finally:
             con.close()
 
+    def read_rejection_receipt(self, identity: RetryIdentity, *, attempt_id: str,
+                               claim_revision: int) -> LocalRejectionReceipt | None:
+        """Exact direct-rejection CAS receipt; absence is not evidence of no work.
+
+        Only explicit v2 fixture stores support this. No migration, fallback,
+        deletion/rollback protection or external result authentication.
+        """
+        if self._schema_version != _RECEIPT_SCHEMA_VERSION:
+            raise LedgerUnavailable("local rejection receipt unavailable")
+        con = self._connect()
+        try:
+            con.execute("BEGIN")
+            self._validate_seal(con)
+            identity_key, state = self._read(con, identity)
+            key = _receipt_key(identity_key, attempt_id, claim_revision, self.secret)
+            row = con.execute(
+                "SELECT payload,mac FROM quality_rejection_receipts WHERE receipt_key=?",
+                (key,)).fetchone()
+            if row is None:
+                con.commit()
+                return None
+            raw, mac = row
+            if (type(raw) is not str or len(raw.encode("utf-8")) > _MAX_PAYLOAD
+                    or type(mac) is not str
+                    or not hmac.compare_digest(mac, _receipt_mac(key, raw, self.secret))):
+                raise LedgerUnavailable("local rejection receipt invalid")
+            receipt = _decode_receipt(raw)
+            if (receipt.claim_revision != claim_revision
+                    or state.revision < receipt.settled_revision
+                    or (state.revision == receipt.settled_revision
+                        and (state.failed_repairs != receipt.failed_repairs
+                             or state.phase is not receipt.phase
+                             or state.last_quality_failure_code != receipt.failure_code))):
+                raise LedgerUnavailable("local rejection receipt invalid")
+            con.commit()
+            return receipt
+        except LedgerUnavailable:
+            con.rollback()
+            raise
+        except (sqlite3.Error, ValueError, TypeError, OSError, OverflowError):
+            con.rollback()
+            raise LedgerUnavailable("local rejection receipt unavailable") from None
+        finally:
+            con.close()
+
     def transition(self, identity: RetryIdentity, *, expected_revision: int,
                    operation: str, policy: RetryPolicy | None = None, **kwargs) -> RetryState:
         """Atomic synthetic transition. Caller authorization is NOT verified."""
@@ -270,6 +401,20 @@ class DisposableQualityLedger:
                 ).rowcount
                 if changed != 1:
                     raise StaleRevision("stale offline ledger revision")
+            if (self._schema_version == _RECEIPT_SCHEMA_VERSION
+                    and operation == "finalize"
+                    and kwargs.get("result") is QualityResult.REJECTED):
+                receipt = LocalRejectionReceipt(
+                    current.revision, proposed.revision, proposed.failed_repairs,
+                    proposed.phase, proposed.last_quality_failure_code,
+                    policy.max_failed_repairs)
+                receipt_key = _receipt_key(key, current.active_attempt_id,
+                                           current.revision, self.secret)
+                payload = _encode_receipt(receipt)
+                con.execute(
+                    "INSERT INTO quality_rejection_receipts(receipt_key,payload,mac)"
+                    " VALUES(?,?,?)",
+                    (receipt_key, payload, _receipt_mac(receipt_key, payload, self.secret)))
             con.execute("COMMIT")
             return proposed
         except (LedgerUnavailable, StaleRevision, StateTransitionError):

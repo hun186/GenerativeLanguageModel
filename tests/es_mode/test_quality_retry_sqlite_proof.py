@@ -501,3 +501,48 @@ def test_already_opened_ledger_rejects_replacement_with_wrong_key(tmp_path):
         store.read(ident())
     with pytest.raises(LedgerUnavailable, match="ledger secret mismatch"):
         reject_initial(store)
+
+
+def test_explicit_receipt_schema_is_not_a_migration(tmp_path):
+    legacy = new_store(tmp_path)
+    reject_initial(legacy)
+    with pytest.raises(LedgerUnavailable):
+        DisposableQualityLedger(tmp_path / "ledger.db", KEY, receipt_history=True)
+    with pytest.raises(LedgerUnavailable):
+        legacy.read_rejection_receipt(ident(), attempt_id=A, claim_revision=2)
+    path = tmp_path / "v2.db"
+    current = DisposableQualityLedger(path, KEY, create=True, receipt_history=True)
+    assert current.read(ident()).phase is Phase.UNASSESSED
+    with pytest.raises(LedgerUnavailable):
+        DisposableQualityLedger(path, KEY)
+    with pytest.raises(LedgerUnavailable):
+        DisposableQualityLedger(path, KEY, receipt_history=1)
+    assert DisposableQualityLedger(path, KEY, receipt_history=True).read(ident()).revision == 0
+
+
+def test_receipt_insert_failure_rolls_back_state_and_tamper_fails_closed(tmp_path):
+    path = tmp_path / "v2.db"
+    store = DisposableQualityLedger(path, KEY, create=True, receipt_history=True)
+    initial = reject_initial(store)
+    claim = store.transition(ident(), expected_revision=initial.revision,
+                             operation="claim", policy=ON, verified_attempt_id=A)
+    def settle():
+        return store.transition(ident(), expected_revision=claim.revision,
+                                operation="finalize", policy=ON, verified_attempt_id=A,
+                                result=QualityResult.REJECTED, failure_code="PROFILE_REJECTED")
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TRIGGER reject_receipt BEFORE INSERT ON quality_rejection_receipts "
+                    "BEGIN SELECT RAISE(ABORT, 'fixture'); END")
+    with pytest.raises(LedgerUnavailable):
+        settle()
+    assert store.read(ident()) == claim
+    assert store.read_rejection_receipt(ident(), attempt_id=A, claim_revision=claim.revision) is None
+    with sqlite3.connect(path) as con:
+        con.execute("DROP TRIGGER reject_receipt")
+    settled = settle()
+    receipt = store.read_rejection_receipt(ident(), attempt_id=A, claim_revision=claim.revision)
+    assert receipt.settled_revision == settled.revision and receipt.failed_repairs == 1
+    with sqlite3.connect(path) as con:
+        con.execute("UPDATE quality_rejection_receipts SET mac=?", ("0"*64,))
+    with pytest.raises(LedgerUnavailable):
+        store.read_rejection_receipt(ident(), attempt_id=A, claim_revision=claim.revision)

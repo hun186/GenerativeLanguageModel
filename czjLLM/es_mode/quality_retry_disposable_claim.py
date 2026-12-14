@@ -311,3 +311,31 @@ def mark_disposable_claim_uncertain(
         raise
     except Exception:
         raise DisposableRecoveryUnavailable("disposable recovery unavailable") from None
+
+
+def inspect_disposable_rejection_receipt(
+        sink, adapter, ledger, policy, *, claim, logical_id, expected_input,
+        expected_stage_inputs, output_col):
+    """Read a specific local direct-rejection settlement, never infer one.
+
+    v2 disposable ledger only. Missing receipt is not proof of no execution,
+    and even a valid receipt cannot authenticate provider/sink completion.
+    """
+    try:
+        state = _observe_claim_state(
+            sink, adapter, ledger, policy, claim=claim, logical_id=logical_id,
+            expected_input=expected_input, expected_stage_inputs=expected_stage_inputs,
+            output_col=output_col)
+        receipt = ledger.read_rejection_receipt(
+            state.identity, attempt_id=claim.attempt_id, claim_revision=claim.revision)
+        if receipt is None:
+            return None
+        if (receipt.failed_repairs != claim.failed_repairs + 1
+                or receipt.max_failed_repairs != policy.max_failed_repairs
+                or receipt.failure_code not in _REJECTION_CODES.values()):
+            raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+        return receipt
+    except DisposableRecoveryUnavailable:
+        raise
+    except Exception:
+        raise DisposableRecoveryUnavailable("disposable recovery unavailable") from None
