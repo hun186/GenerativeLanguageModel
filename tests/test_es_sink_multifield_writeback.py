@@ -384,7 +384,9 @@ def test_combined_candidate_unsupported_scope_is_unavailable(monkeypatch, case):
 
 
 @pytest.mark.parametrize("rejection_kind", ["profile", "required_output"])
-def test_integrated_disposable_candidate_budget_observes_actual_components(monkeypatch, tmp_path, rejection_kind):
+@pytest.mark.parametrize("lose_settlement_ack", [False, True])
+def test_integrated_disposable_candidate_budget_observes_actual_components(
+        monkeypatch, tmp_path, rejection_kind, lose_settlement_ack):
     from contextlib import closing
     from copy import deepcopy
     import sqlite3
@@ -564,12 +566,54 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(monke
         settle(winner)
     second = claim(state.revision, other_token)
     assert second.failed_repairs == 1
-    exhausted_receipt = settle(second)
-    assert exhausted_receipt.failed_repairs == 2 and exhausted_receipt.phase is Phase.NEEDS_REVIEW
-    assert exhausted_receipt.outcome is expected_outcome
+    if lose_settlement_ack:
+        # Fault at the composed API boundary, not a mock SQLite success.
+        # Before commit: failure must leave the exact claim unchanged.
+        # After real COMMIT: the caller sees only sanitized unavailability.
+        # Do not confuse the two or retry the latter blindly.
+        original_transition = DisposableQualityLedger.transition
+        calls = []
+        def before_commit(self, *args, **kwargs):
+            assert kwargs["operation"] == "finalize"
+            calls.append("before")
+            raise OSError("PRIVATE_FIXTURE_BEFORE_COMMIT")
+        before = ledger.read(identity)
+        with monkeypatch.context() as fault:
+            fault.setattr(DisposableQualityLedger, "transition", before_commit)
+            with pytest.raises(DisposableRejectionUnavailable,
+                               match="^disposable rejection unavailable$"):
+                settle(second)
+        ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3)
+        assert ledger.read(identity) == before
+        assert pre().offline_next_action is NextAction.IN_FLIGHT_UNVERIFIED
+        with pytest.raises(DisposableClaimUnavailable):
+            claim(before.revision, winner.attempt_id)
+
+        def after_commit(self, *args, **kwargs):
+            assert kwargs["operation"] == "finalize"
+            persisted = original_transition(self, *args, **kwargs)
+            assert persisted.phase is Phase.NEEDS_REVIEW
+            assert persisted.failed_repairs == 2
+            calls.append("after")
+            raise OSError("PRIVATE_FIXTURE_AFTER_COMMIT")
+        # Explicit fault-injection continuation of this same fixture claim,
+        # after independent proof that the preceding fault did not commit.
+        with monkeypatch.context() as fault:
+            fault.setattr(DisposableQualityLedger, "transition", after_commit)
+            with pytest.raises(DisposableRejectionUnavailable,
+                               match="^disposable rejection unavailable$"):
+                settle(second)
+        assert calls == ["before", "after"]
+    else:
+        exhausted_receipt = settle(second)
+        assert exhausted_receipt.failed_repairs == 2 and exhausted_receipt.phase is Phase.NEEDS_REVIEW
+        assert exhausted_receipt.outcome is expected_outcome
     ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3)
     state = ledger.read(identity)
     assert state.revision == second.revision + 1
+    assert state.phase is Phase.NEEDS_REVIEW and state.failed_repairs == 2
+    assert state.active_attempt_id is None
+    assert state.last_quality_failure_code == expected_outcome.value
     with pytest.raises(DisposableRejectionUnavailable):
         settle(second)
     with pytest.raises(DisposableClaimUnavailable):
