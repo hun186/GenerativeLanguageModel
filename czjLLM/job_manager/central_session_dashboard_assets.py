@@ -19,7 +19,7 @@ async function authPost(path,code){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{
   const headers=code===undefined?{}:{Authorization:"Bearer "+code};
-  const result=await fetch(path,{method:"POST",headers,credentials:"same-origin",cache:"no-store",signal:controller.signal});
+  const result=await fetch(path,{method:"POST",headers,mode:"same-origin",referrerPolicy:"same-origin",credentials:"same-origin",cache:"no-store",signal:controller.signal});
   return result.status;
  }finally{clearTimeout(timer);}
 }
