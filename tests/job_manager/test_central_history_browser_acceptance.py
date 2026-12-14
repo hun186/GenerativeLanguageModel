@@ -574,10 +574,12 @@ def test_central_lan_real_browser_session_lifecycle(tmp_path, monkeypatch):
                 _until(logged_in,stage="fragment_login")
                 print("CENTRAL_LAN_BROWSER_STAGE=fragment_login",flush=True)
                 assert browser.script('return location.hash===""&&document.cookie===""&&localStorage.length===0&&sessionStorage.length===0&&window.isSecureContext')
+                browser.script("window.__fixtureDocumentMarker=true;")
                 browser.call("POST","/refresh",{})
-                _until(logged_in,stage="normal_reload")
+                _until(lambda:browser.script("return window.__fixtureDocumentMarker===undefined") and logged_in(),stage="normal_reload")
+                browser.script("window.__fixtureDocumentMarker=true;")
                 browser.call("POST","/goog/cdp/execute",{"cmd":"Page.reload","params":{"ignoreCache":True}})
-                _until(logged_in,stage="hard_reload")
+                _until(lambda:browser.script("return window.__fixtureDocumentMarker===undefined") and logged_in(),stage="hard_reload")
                 original = browser.call("GET","/window")
                 new_tab = browser.call("POST","/window/new",{"type":"tab"})["handle"]
                 browser.call("POST","/window",{"handle":new_tab})
@@ -612,3 +614,67 @@ def test_central_lan_real_browser_session_lifecycle(tmp_path, monkeypatch):
         finally:
             server.close_managed()
     print("CENTRAL_LAN_BROWSER_SESSION=trusted_tls_refresh_hard_reload_tab_logout_restore_revocation_pass")
+
+
+def test_central_lan_browser_session_restart_and_absolute_expiry(tmp_path):
+    """Same real browser/cookie, fixed HTTPS origin, new service generation."""
+    from czjLLM.job_manager.central_dashboard import DashboardServer, lan_from_environment
+    from czjLLM.job_manager.central_browser_session import BrowserSessions
+
+    runtime, root = tmp_path/"run", tmp_path/"pki"
+    cfg = lan_from_environment({"GLM_WEB_REMOTE":"lan","GLM_WEB_HOST":"127.0.0.1"},
+                               runtime, root)
+    reg = RunRegistry()
+    assert reg.publish("c"*32,"d"*32,RunObservation(1,10,5,2),register=True)=="accepted"
+    first = DashboardServer(runtime,0,tls=cfg,snapshot_provider=reg.snapshot)
+    second = None
+    first_closed = False
+    try:
+        first.start_managed()
+        port, origin = first.server_port, first.origin
+        ca = root/"identity-v1"/"ca.pem"
+        prior_ca = ca.read_bytes()
+        with _browser(tmp_path/"restart-profile", trusted_ca=ca) as browser:
+            def logged_in():
+                return browser.script('return document.getElementById("lan-auth-state")?.textContent==="已登入"&&document.querySelectorAll("#runs article").length===1')
+            def logged_out():
+                return browser.script('return document.getElementById("lan-access")?.hidden===false&&document.querySelectorAll("#runs article").length===0')
+            browser.call("POST","/url",{"url":first.operator_url})
+            _until(logged_in)
+            # Do not erase cookies or replace the profile before restart.
+            name = first.browser_cookie_name
+            def has_session_cookie():
+                cookies = browser.call("GET","/cookie")
+                return any(c.get("name")==name and c.get("secure") is True
+                           and c.get("httpOnly") is True and c.get("sameSite")=="Strict"
+                           for c in cookies)
+            assert has_session_cookie()
+            first.close_managed()
+            first_closed = True
+            second = DashboardServer(runtime,port,tls=cfg,snapshot_provider=reg.snapshot)
+            assert second.origin==origin and second.browser_cookie_name==name
+            assert ca.read_bytes()==prior_ca
+            # Only the disposable generation gets a short lifetime. Production
+            # default remains eight hours; no clock patch or direct revocation.
+            ttl = 15
+            second._browser_sessions = BrowserSessions(ttl=ttl)
+            second.start_managed()
+            assert has_session_cookie()
+            browser.call("POST","/refresh",{})
+            _until(logged_out)
+            assert has_session_cookie()
+            started = time.monotonic()
+            browser.call("POST","/url",{"url":second.operator_url})
+            _until(logged_in)
+            # Fresh successful read/refresh cannot extend absolute lifetime.
+            browser.call("POST","/refresh",{})
+            _until(logged_in)
+            _until(logged_out, timeout=ttl+15)
+            assert time.monotonic()-started>=ttl
+            assert browser.script('return location.hash===""&&document.cookie===""&&localStorage.length===0&&sessionStorage.length===0')
+    finally:
+        if second is not None:
+            second.close_managed()
+        if not first_closed:
+            first.close_managed()
+    print("CENTRAL_LAN_BROWSER_RESTART_EXPIRY=same_origin_new_generation_absolute_expiry_pass")
