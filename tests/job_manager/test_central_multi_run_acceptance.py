@@ -2501,3 +2501,84 @@ def test_central_history_multi_cursor_cache_budget_and_write_invalidation(tmp_pa
         assert w.close(timeout=5)
     assert not w._query_cache
     assert len(original(root)["records"])==2
+
+
+@pytest.mark.skipif(sys.platform!="linux",reason="Linux real V2 paired cache capacity observation")
+def test_central_history_cache_capacity_paired_read_phase(tmp_path, monkeypatch):
+    """ABBA compares capacity only, not a legacy binary or physical workload."""
+    import sqlite3
+    from collections import Counter
+    from contextlib import closing
+    from czjLLM.job_manager import central_history_path as access
+    from czjLLM.job_manager import central_history_writer as worker
+    from czjLLM.job_manager.central_terminal_history_store import initialize_disposable_history_v2
+    from czjLLM.job_manager.central_terminal_history import project_terminal_observation
+
+    assert worker.QUERY_TTL_SECONDS==2.0
+    assert worker.QUERY_INTERVAL_SECONDS==1.0
+    assert worker.MAX_QUERY_CACHE_BYTES==128*1024
+    rows=16
+    requests=40
+    cursor=format(8,"032x")
+    expected={None:[format(n,"032x") for n in range(1,rows+1)],
+              cursor:[format(n,"032x") for n in range(9,rows+1)]}
+    output=[]
+    for trial,pages in enumerate((1,4,4,1),1):
+        root=tmp_path/("cache-abba-"+str(trial))
+        root.mkdir(mode=0o700)
+        path=root/access.HISTORY_FILENAME
+        with closing(sqlite3.connect(path)) as db:
+            assert initialize_disposable_history_v2(db)=="initialized"
+        path.chmod(0o600)
+        with monkeypatch.context() as patch:
+            # Only entry cap differs. No production option, fake clock,
+            # mocked read, skipped persistence or TTL/interval override.
+            patch.setattr(worker,"MAX_QUERY_CACHE_PAGES",pages)
+            w=worker.DisposableHistoryWriter(root,version=2,enable_queries=True)
+            try:
+                for n in range(1,rows+1):
+                    packet=project_terminal_observation(format(n,"032x"),RunObservation(1,1,1,1,"completed"))
+                    _until(lambda:w.submit(packet)=="queued")
+                    _until(lambda:w.snapshot()["results"]["accepted"]==n)
+                counts=Counter()
+                per_cursor={"first":Counter(),"second":Counter()}
+                started=time.monotonic()
+                for i in range(requests):
+                    key=None if i%2==0 else cursor
+                    status,payload=w.request_history_page(after=key)
+                    assert status in ("ready","pending","busy")
+                    counts[status]+=1
+                    per_cursor["first" if key is None else "second"][status]+=1
+                    if status=="ready":
+                        page=json.loads(payload)
+                        assert page["after"]==key
+                        assert [r["run_id"] for r in page["records"]]==expected[key]
+                    else:
+                        assert payload is None
+                    time.sleep(max(0,started+(i+1)*.1-time.monotonic()))
+                elapsed=time.monotonic()-started
+                def query_idle():
+                    with w._condition:
+                        return w._query_pending is None and w._query_active is None
+                _until(query_idle)
+                receipt=w.snapshot()
+                assert sum(counts.values())==requests
+                assert sum(receipt["query"]["request_reasons"].values())==requests
+                assert counts["ready"]==receipt["query"]["request_reasons"]["cache_hit"]
+                assert receipt["query"]["read_results"]["ready"]>0
+                assert receipt["query"]["read_results"]["unavailable"]==0
+                assert receipt["query"]["read_results"]["invalidated"]==0
+                assert receipt["results"]["accepted"]==rows
+                assert receipt["results"]["uncertain"]==0 and not receipt["halted"]
+            finally:
+                assert w.close(timeout=5)
+        reopened=worker.read_offline_history_view(root)
+        assert [r["run_id"] for r in reopened["records"]]==expected[None]
+        output.append({"trial":trial,"cache_pages":pages,"requests":requests,
+            "elapsed_seconds":round(elapsed,6),"statuses":dict(counts),
+            "per_cursor":{key:dict(value) for key,value in per_cursor.items()},
+            "query_observation":receipt["query"],"independent_reopen_rows":rows})
+    print("CENTRAL_HISTORY_CACHE_ABBA="+json.dumps({"schema":1,
+        "scope":"real_worker_read_phase_capacity_only_not_legacy_binary",
+        "order":[1,4,4,1],"rows_per_trial":rows,"requests_per_trial":requests,
+        "results":output},sort_keys=True,allow_nan=False))
