@@ -36,17 +36,26 @@ class BrowserSessions:
             if expiry <= now:
                 del self._entries[key]
 
-    def issue(self):
-        """Trusted, already authenticated caller only; None means unavailable."""
+    def issue(self, *, replace=None):
+        """Authenticated caller only; atomically replace its presented session.
+
+        A full store admits only replacement of a currently valid token.
+        Generation failure/collision preserves the old entry; never evict
+        another session. An explicit authenticated login starts a new TTL.
+        """
+        old = _digest(replace)
         with self._lock:
             now = time.monotonic()
             self._prune(now)
-            if len(self._entries) >= self._capacity:
+            replacing = old in self._entries
+            if len(self._entries) >= self._capacity and not replacing:
                 return None
             token = secrets.token_urlsafe(32)
             key = _digest(token)
             if key is None or key in self._entries:
                 return None
+            if replacing:
+                del self._entries[old]
             self._entries[key] = now + self._ttl
             return token
 
