@@ -69,6 +69,69 @@ def claim_disposable_quality_repair(sink, adapter, ledger, policy, *,
         raise DisposableClaimUnavailable("disposable claim unavailable") from None
 
 
+_REJECTION_CODES = {
+    CandidateOutcome.PROFILE_REJECTED: "PROFILE_REJECTED",
+    CandidateOutcome.REQUIRED_OUTPUT_REJECTED: "REQUIRED_OUTPUT_REJECTED",
+}
+
+
+class DisposableInitialRejectionUnavailable(ValueError):
+    """Fixed diagnostic; a failed return does not prove no commit."""
+
+
+@dataclass(frozen=True)
+class DisposableInitialRejection:
+    revision: int
+    failed_repairs: int
+    phase: Phase
+    outcome: CandidateOutcome
+
+
+def observe_disposable_initial_rejection(
+        sink, adapter, ledger, policy, *, logical_id, expected_input,
+        expected_stage_inputs, payload, output_col, expected_revision):
+    """Compose initial rejection observation and local CAS; no repair charge.
+
+    Only an explicit enabled disposable fixture may establish READY from
+    UNASSESSED. Accepted structure is not authenticated sink completion.
+    Caller inputs are not execution receipts; this is never runtime wiring.
+    A lost acknowledgement requires inspection, not blind re-observation.
+    """
+    try:
+        if (type(policy) is not RetryPolicy or not policy.enabled
+                or type(expected_revision) is not int or expected_revision != 0):
+            raise DisposableInitialRejectionUnavailable("disposable initial rejection unavailable")
+        candidate_payload = deepcopy(payload)
+        candidate, state, action = _inspect(
+            sink, adapter, ledger, policy, logical_id=logical_id,
+            expected_input=expected_input, expected_stage_inputs=expected_stage_inputs,
+            output_col=output_col,
+            observe=lambda: observe_candidate(sink, adapter, candidate_payload, output_col),
+            version_of=lambda observed: observed.quality_rule_version)
+        code = _REJECTION_CODES.get(candidate.outcome)
+        if (code is None or state.phase is not Phase.UNASSESSED
+                or state.revision != expected_revision
+                or action is not NextAction.INITIAL_VALIDATION_NEEDED):
+            raise DisposableInitialRejectionUnavailable("disposable initial rejection unavailable")
+        observed = ledger.transition(
+            state.identity, expected_revision=expected_revision,
+            operation="observe_initial", result=QualityResult.REJECTED,
+            failure_code=code)
+        if (observed.identity != state.identity
+                or observed.phase is not Phase.READY
+                or observed.revision != expected_revision + 1
+                or observed.failed_repairs != 0
+                or observed.active_attempt_id is not None
+                or observed.last_quality_failure_code != code):
+            raise DisposableInitialRejectionUnavailable("disposable initial rejection unavailable")
+        return DisposableInitialRejection(observed.revision, observed.failed_repairs,
+                                          observed.phase, candidate.outcome)
+    except DisposableInitialRejectionUnavailable:
+        raise
+    except Exception:
+        raise DisposableInitialRejectionUnavailable("disposable initial rejection unavailable") from None
+
+
 class DisposableRejectionUnavailable(ValueError):
     """Fixed diagnostic; failed return does not prove no commit."""
 
@@ -109,11 +172,7 @@ def settle_disposable_rejected_quality_repair(
                 or state.active_attempt_id != claim.attempt_id
                 or state.failed_repairs != claim.failed_repairs):
             raise DisposableRejectionUnavailable("disposable rejection unavailable")
-        codes = {
-            CandidateOutcome.PROFILE_REJECTED: "PROFILE_REJECTED",
-            CandidateOutcome.REQUIRED_OUTPUT_REJECTED: "REQUIRED_OUTPUT_REJECTED",
-        }
-        code = codes.get(candidate.outcome)
+        code = _REJECTION_CODES.get(candidate.outcome)
         if code is None:
             raise DisposableRejectionUnavailable("disposable rejection unavailable")
         settled = ledger.transition(

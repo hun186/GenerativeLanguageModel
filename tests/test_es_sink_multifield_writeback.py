@@ -460,6 +460,7 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(
         assert con.execute("SELECT count(*) FROM quality_states").fetchone() == (0,)
     from czjLLM.es_mode.quality_retry_disposable_claim import (
         DisposableClaimUnavailable, DisposableRejectionUnavailable,
+        DisposableInitialRejectionUnavailable, observe_disposable_initial_rejection,
         claim_disposable_quality_repair, settle_disposable_rejected_quality_repair,
     )
     def claim(revision, attempt_id, selected_policy=policy, body="private original"):
@@ -471,13 +472,69 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(
     second_token = "12345678-1234-4234-8234-1234567890a2"
     with pytest.raises(DisposableClaimUnavailable):
         claim(0, first_token)
-    # Fixture-only initial observation; real scoped CAS for claim/rejection.
+    # The initial failure now uses the same real composed observation and
+    # scoped CAS as repairs, rather than a fixture-seeded state.
     source = adapter.observe_quality_retry_inputs(
         "doc-1", expected_input="private original", expected_stage_inputs={"title": "private title"})
     identity = RetryIdentity(source.scoped_document_revision(), col, digest,
                              first.candidate.quality_rule_version)
-    state = ledger.transition(identity, expected_revision=0, operation="observe_initial",
-                              result=QualityResult.REJECTED, failure_code="SCHEMA")
+    def initial(payload=invalid, selected_policy=policy, body="private original", revision=0):
+        return observe_disposable_initial_rejection(
+            sink, adapter, ledger, selected_policy, logical_id="doc-1",
+            expected_input=body, expected_stage_inputs={"title": "private title"},
+            output_col=col, payload=payload, expected_revision=revision)
+    unassessed = ledger.read(identity)
+    for kwargs in ({"selected_policy": RetryPolicy()}, {"body": "wrong source"},
+                   {"revision": 1}, {"revision": False}, {"payload": []}):
+        with pytest.raises(DisposableInitialRejectionUnavailable,
+                           match="^disposable initial rejection unavailable$"):
+            initial(**kwargs)
+    if rejection_kind == "profile":
+        with pytest.raises(DisposableInitialRejectionUnavailable):
+            initial(payload=_quality_profile_fixture())
+    assert ledger.read(identity) == unassessed
+    with closing(sqlite3.connect(tmp_path / "ledger.db")) as con:
+        assert con.execute("SELECT count(*) FROM quality_states").fetchone() == (0,)
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    if lose_settlement_ack:
+        original_initial_transition = DisposableQualityLedger.transition
+        def lose_initial_ack(self, *args, **kwargs):
+            assert kwargs["operation"] == "observe_initial"
+            committed = original_initial_transition(self, *args, **kwargs)
+            assert committed.phase is Phase.READY and committed.failed_repairs == 0
+            raise OSError("PRIVATE_FIXTURE_INITIAL_ACK")
+        with monkeypatch.context() as fault:
+            fault.setattr(DisposableQualityLedger, "transition", lose_initial_ack)
+            with pytest.raises(DisposableInitialRejectionUnavailable,
+                               match="^disposable initial rejection unavailable$"):
+                initial()
+    else:
+        initial_barrier = Barrier(2)
+        def compete_initial(_):
+            initial_barrier.wait(timeout=10)
+            try:
+                return initial()
+            except DisposableInitialRejectionUnavailable:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            initial_results = list(pool.map(compete_initial, range(2)))
+        initial_winners = [item for item in initial_results if item is not None]
+        assert len(initial_winners) == 1
+        assert initial_winners[0].outcome is expected_outcome
+        assert initial_winners[0].phase is Phase.READY
+        assert initial_winners[0].failed_repairs == 0
+    ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3)
+    state = ledger.read(identity)
+    assert state.phase is Phase.READY and state.revision == 1
+    assert state.failed_repairs == 0 and state.active_attempt_id is None
+    assert state.last_quality_failure_code == expected_outcome.value
+    assert pre().offline_next_action is NextAction.ELIGIBLE_QUALITY_REPAIR
+    with pytest.raises(DisposableInitialRejectionUnavailable):
+        initial()
+    assert ledger.read(identity) == state
+    with closing(sqlite3.connect(tmp_path / "ledger.db")) as con:
+        assert con.execute("SELECT count(*) FROM quality_states").fetchone() == (1,)
     with pytest.raises(DisposableClaimUnavailable):
         claim(state.revision, first_token, RetryPolicy(enabled=False))
     with pytest.raises(DisposableClaimUnavailable):
@@ -486,8 +543,6 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(
         claim(state.revision, "invalid-attempt-id")
     assert ledger.read(identity) == state
     # Competing claims use the same scoped identity and expected revision.
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier
     barrier = Barrier(2)
     revision = state.revision
     def compete(token):
