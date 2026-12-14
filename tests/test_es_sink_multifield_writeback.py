@@ -383,7 +383,8 @@ def test_combined_candidate_unsupported_scope_is_unavailable(monkeypatch, case):
     assert sink._buffer == []
 
 
-def test_integrated_disposable_candidate_budget_observes_actual_components(monkeypatch, tmp_path):
+@pytest.mark.parametrize("rejection_kind", ["profile", "required_output"])
+def test_integrated_disposable_candidate_budget_observes_actual_components(monkeypatch, tmp_path, rejection_kind):
     from contextlib import closing
     from copy import deepcopy
     import sqlite3
@@ -426,7 +427,16 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(monke
     ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3, create=True)
     policy = RetryPolicy(enabled=True)
     invalid = _quality_profile_fixture()
-    invalid[0]["Person"][0]["event_ids"] = ["private-invalid"]
+    if rejection_kind == "profile":
+        invalid[0]["Person"][0]["event_ids"] = ["private-invalid"]
+        expected_outcome = CandidateOutcome.PROFILE_REJECTED
+    else:
+        adapter.cfg["rerun"]["required_output_checks"][0]["min_valid_count"] = 2
+        # The binder consumes the literal "auto" setting; explicitly request
+        # a fresh computed observation rather than rebinding a literal digest.
+        adapter.cfg["rerun"]["execution_fingerprint"] = "auto"
+        digest = bind_persisted_execution_fingerprint(ctx, adapter)
+        expected_outcome = CandidateOutcome.REQUIRED_OUTPUT_REJECTED
     def inspect(body="private original"):
         return inspect_disposable_candidate_budget(
             sink, adapter, ledger, policy, logical_id="doc-1", expected_input=body,
@@ -442,12 +452,13 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(monke
             first_pre.offline_next_action) == (
                 first.phase, first.failed_repairs, first.revision, first.offline_next_action)
     assert first.phase is Phase.UNASSESSED
-    assert first.candidate.outcome is CandidateOutcome.PROFILE_REJECTED
+    assert first.candidate.outcome is expected_outcome
     assert "private original" not in repr(first) and "doc-1" not in repr(first)
     with closing(sqlite3.connect(tmp_path / "ledger.db")) as con:
         assert con.execute("SELECT count(*) FROM quality_states").fetchone() == (0,)
     from czjLLM.es_mode.quality_retry_disposable_claim import (
-        DisposableClaimUnavailable, claim_disposable_quality_repair,
+        DisposableClaimUnavailable, DisposableRejectionUnavailable,
+        claim_disposable_quality_repair, settle_disposable_rejected_quality_repair,
     )
     def claim(revision, attempt_id, selected_policy=policy, body="private original"):
         return claim_disposable_quality_repair(
@@ -458,7 +469,7 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(monke
     second_token = "12345678-1234-4234-8234-1234567890a2"
     with pytest.raises(DisposableClaimUnavailable):
         claim(0, first_token)
-    # Fixture-only initial observation/finalization; real scoped CAS for claim.
+    # Fixture-only initial observation; real scoped CAS for claim/rejection.
     source = adapter.observe_quality_retry_inputs(
         "doc-1", expected_input="private original", expected_stage_inputs={"title": "private title"})
     identity = RetryIdentity(source.scoped_document_revision(), col, digest,
@@ -496,15 +507,71 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(monke
         claim(revision, winner.attempt_id)
     with pytest.raises(DisposableClaimUnavailable):
         claim(winner.revision, winner.attempt_id)
-    state = ledger.transition(identity, expected_revision=winner.revision, operation="finalize",
-                              policy=policy, verified_attempt_id=winner.attempt_id,
-                              result=QualityResult.REJECTED, failure_code="SCHEMA")
-    token = second_token if winner.attempt_id == first_token else first_token
-    second = claim(state.revision, token)
+    from dataclasses import replace
+    def settle(receipt, payload=invalid, selected_policy=policy, body="private original"):
+        return settle_disposable_rejected_quality_repair(
+            sink, adapter, ledger, selected_policy, claim=receipt, logical_id="doc-1",
+            expected_input=body, expected_stage_inputs={"title": "private title"},
+            payload=payload, output_col=col)
+    inflight = ledger.read(identity)
+    other_token = second_token if winner.attempt_id == first_token else first_token
+    for wrong in (replace(winner, attempt_id=other_token),
+                  replace(winner, revision=winner.revision-1),
+                  replace(winner, failed_repairs=1)):
+        with pytest.raises(DisposableRejectionUnavailable, match="^disposable rejection unavailable$"):
+            settle(wrong)
+    for changed_policy in (RetryPolicy(), RetryPolicy(enabled=True, max_failed_repairs=1)):
+        with pytest.raises(DisposableRejectionUnavailable):
+            settle(winner, selected_policy=changed_policy)
+    with pytest.raises(DisposableRejectionUnavailable):
+        settle(winner, body="wrong source")
+    with pytest.raises(DisposableRejectionUnavailable):
+        settle(winner, payload=[])
+    if rejection_kind == "profile":
+        with pytest.raises(DisposableRejectionUnavailable):
+            settle(winner, payload=_quality_profile_fixture())
+    doc["body"] = "edited while claimed"
+    with pytest.raises(DisposableRejectionUnavailable):
+        settle(winner)
+    doc["body"] = "private original"
+    rule = adapter.cfg["rerun"]["required_output_checks"][0]
+    saved_rule = dict(rule)
+    rule["min_valid_count"] = 3
+    with pytest.raises(DisposableRejectionUnavailable):
+        settle(winner)
+    rule.clear()
+    rule.update(saved_rule)
+    assert ledger.read(identity) == inflight
+    # Two competing finalizations of one exact claim can debit only once.
+    barrier = Barrier(2)
+    def compete_settlement(_):
+        barrier.wait(timeout=10)
+        try:
+            return settle(winner)
+        except DisposableRejectionUnavailable:
+            return None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(compete_settlement, range(2)))
+    settled = [item for item in outcomes if item is not None]
+    assert len(settled) == 1
+    assert settled[0].outcome is expected_outcome
+    assert settled[0].failed_repairs == 1 and settled[0].phase is Phase.READY
+    ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3)
+    state = ledger.read(identity)
+    assert state.revision == winner.revision + 1
+    assert state.failed_repairs == 1 and state.last_quality_failure_code == expected_outcome.value
+    with pytest.raises(DisposableRejectionUnavailable):
+        settle(winner)
+    second = claim(state.revision, other_token)
     assert second.failed_repairs == 1
-    state = ledger.transition(identity, expected_revision=second.revision, operation="finalize",
-                              policy=policy, verified_attempt_id=token,
-                              result=QualityResult.REJECTED, failure_code="SCHEMA")
+    exhausted_receipt = settle(second)
+    assert exhausted_receipt.failed_repairs == 2 and exhausted_receipt.phase is Phase.NEEDS_REVIEW
+    assert exhausted_receipt.outcome is expected_outcome
+    ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3)
+    state = ledger.read(identity)
+    assert state.revision == second.revision + 1
+    with pytest.raises(DisposableRejectionUnavailable):
+        settle(second)
     with pytest.raises(DisposableClaimUnavailable):
         claim(state.revision, first_token)
     exhausted = inspect()
@@ -530,7 +597,7 @@ def test_integrated_disposable_candidate_budget_observes_actual_components(monke
     assert inspect("edited source").phase is Phase.UNASSESSED
     assert pre("edited source").phase is Phase.UNASSESSED
     doc["body"] = "private original"
-    adapter.cfg["rerun"]["required_output_checks"][0]["min_valid_count"] = 2
+    adapter.cfg["rerun"]["required_output_checks"][0]["min_valid_count"] = 3
     assert inspect().phase is Phase.UNASSESSED
     assert pre().phase is Phase.UNASSESSED
     assert pre().quality_rule_version == inspect().candidate.quality_rule_version

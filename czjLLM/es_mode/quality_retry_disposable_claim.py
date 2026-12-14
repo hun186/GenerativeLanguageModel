@@ -1,15 +1,20 @@
-"""Disposable-only integrated atomic claim proof for #313.
+"""Disposable-only integrated atomic claim/rejection proof for #313.
 
 Never called by the runtime Consumer. Not dispatch authorization, authenticated
 execution, source provenance or a production ledger.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 
-from .quality_candidate_observation import observe_candidate_rule_version
+from .quality_candidate_observation import (
+    CandidateOutcome, observe_candidate, observe_candidate_rule_version,
+)
 from .quality_retry_budget_inspection import _inspect
-from .quality_retry_contract import NextAction, Phase, RetryIdentity
+from .quality_retry_contract import (
+    NextAction, Phase, QualityResult, RetryIdentity, RetryPolicy,
+)
 
 
 class DisposableClaimUnavailable(ValueError):
@@ -22,6 +27,7 @@ class DisposableClaim:
     attempt_id: str = field(repr=False)
     revision: int
     failed_repairs: int
+    policy: RetryPolicy = field(repr=False)
 
 
 def claim_disposable_quality_repair(sink, adapter, ledger, policy, *,
@@ -56,8 +62,77 @@ def claim_disposable_quality_repair(sink, adapter, ledger, policy, *,
                 or claimed.failed_repairs != state.failed_repairs):
             raise DisposableClaimUnavailable("disposable claim unavailable")
         return DisposableClaim(claimed.identity, attempt_id, claimed.revision,
-                               claimed.failed_repairs)
+                               claimed.failed_repairs, policy)
     except DisposableClaimUnavailable:
         raise
     except Exception:
         raise DisposableClaimUnavailable("disposable claim unavailable") from None
+
+
+class DisposableRejectionUnavailable(ValueError):
+    """Fixed diagnostic; failed return does not prove no commit."""
+
+
+@dataclass(frozen=True)
+class DisposableRejection:
+    revision: int
+    failed_repairs: int
+    phase: Phase
+    outcome: CandidateOutcome
+
+
+def settle_disposable_rejected_quality_repair(
+        sink, adapter, ledger, policy, *, claim, logical_id,
+        expected_input, expected_stage_inputs, payload, output_col):
+    """Explicit local fixture CAS for a rejected candidate, not runtime settlement.
+
+    The claim and candidate are caller-provided, not authenticated execution
+    receipts. Current source/rules/fingerprint are re-observed, but there is
+    no cross-system transaction or proof of what a provider consumed/returned.
+    A structurally accepted candidate cannot establish sink success here.
+    No reset, uncertain reconciliation, provider call or ES/Queue write.
+    """
+    try:
+        if (type(claim) is not DisposableClaim or type(policy) is not RetryPolicy
+                or not policy.enabled or claim.policy != policy):
+            raise DisposableRejectionUnavailable("disposable rejection unavailable")
+        candidate_payload = deepcopy(payload)
+        candidate, state, _ = _inspect(
+            sink, adapter, ledger, policy, logical_id=logical_id,
+            expected_input=expected_input, expected_stage_inputs=expected_stage_inputs,
+            output_col=output_col,
+            observe=lambda: observe_candidate(sink, adapter, candidate_payload, output_col),
+            version_of=lambda observed: observed.quality_rule_version)
+        if (state.identity != claim.identity
+                or state.phase is not Phase.IN_FLIGHT
+                or state.revision != claim.revision
+                or state.active_attempt_id != claim.attempt_id
+                or state.failed_repairs != claim.failed_repairs):
+            raise DisposableRejectionUnavailable("disposable rejection unavailable")
+        codes = {
+            CandidateOutcome.PROFILE_REJECTED: "PROFILE_REJECTED",
+            CandidateOutcome.REQUIRED_OUTPUT_REJECTED: "REQUIRED_OUTPUT_REJECTED",
+        }
+        code = codes.get(candidate.outcome)
+        if code is None:
+            raise DisposableRejectionUnavailable("disposable rejection unavailable")
+        settled = ledger.transition(
+            state.identity, expected_revision=state.revision, operation="finalize",
+            policy=policy, verified_attempt_id=claim.attempt_id,
+            result=QualityResult.REJECTED, failure_code=code)
+        expected_phase = (Phase.NEEDS_REVIEW
+                          if state.failed_repairs + 1 >= policy.max_failed_repairs
+                          else Phase.READY)
+        if (settled.identity != state.identity
+                or settled.revision != state.revision + 1
+                or settled.failed_repairs != state.failed_repairs + 1
+                or settled.phase is not expected_phase
+                or settled.active_attempt_id is not None
+                or settled.last_quality_failure_code != code):
+            raise DisposableRejectionUnavailable("disposable rejection unavailable")
+        return DisposableRejection(settled.revision, settled.failed_repairs,
+                                   settled.phase, candidate.outcome)
+    except DisposableRejectionUnavailable:
+        raise
+    except Exception:
+        raise DisposableRejectionUnavailable("disposable rejection unavailable") from None
