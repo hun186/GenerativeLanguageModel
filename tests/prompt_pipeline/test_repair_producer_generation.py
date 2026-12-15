@@ -276,8 +276,11 @@ from types import SimpleNamespace
 
 
 def actual_worker_fixture(tmp_path, monkeypatch, response_text="answer", finish_reason="stop",
-                          fail=False, include_claim=True, wrong_content=False):
-    reg, item, _ = generated_row(tmp_path, monkeypatch)
+                          fail=False, include_claim=True, wrong_content=False, row=None):
+    if row is None:
+        reg, item, _ = generated_row(tmp_path, monkeypatch)
+    else:
+        reg, item = row
     jobs, ids = claim_one(reg, item)
     path, _ = jobs[0]
     claim = ids[path]
@@ -349,3 +352,62 @@ def test_worker_success_publish_failure_never_emits_repair_evidence(tmp_path, mo
     result = w.proc()
     assert len(seen) == 1 and not result["ok"]
     assert "local_repair_evidence" not in result
+
+# Actual round-runner envelope + original registered generation, before any
+# Row Merger cleanup. No live Consumer or model endpoint is required.
+from czjLLM.prompt_pipeline.round_runner import _run_prompt_job
+from czjLLM.prompt_pipeline.repair_worker_evidence import (
+    inspect_local_repair_document, LocalRepairDocumentUnavailable,
+)
+from czjLLM.es_mode.quality_retry_slice_evidence import SliceSetShape
+
+
+def observed_document(tmp_path, monkeypatch, count=2):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    results = []
+    for _ in range(count):
+        worker, _, _, _ = actual_worker_fixture(tmp_path, monkeypatch, row=(reg, item))
+        worker.removeFinPromptFile = True
+        result = _run_prompt_job(worker)
+        assert result["ok"] and "local_repair_evidence" in result["raw"]
+        results.append(result)
+    return reg, item, tuple(results)
+
+
+def test_original_manifest_requires_both_actual_worker_results(tmp_path, monkeypatch):
+    reg, item, results = observed_document(tmp_path, monkeypatch, count=1)
+    observation = inspect_local_repair_document(reg, item, results)
+    assert observation.shape is SliceSetShape.INCOMPLETE
+    assert (observation.expected, observation.observed) == (2, 1)
+    worker, _, _, _ = actual_worker_fixture(tmp_path, monkeypatch, row=(reg, item))
+    worker.removeFinPromptFile = True
+    second = _run_prompt_job(worker)
+    complete = inspect_local_repair_document(reg, item, (second, *results))
+    assert complete.shape is SliceSetShape.COMPLETE_SHAPE_ONLY
+    assert (complete.expected, complete.observed) == (2, 2)
+    assert inspect_local_repair_document(reg, item, ()).shape is SliceSetShape.INCOMPLETE
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "tamper", "extra_success", "requeue",
+                                    "replace", "remove", "wrong_worker_path"])
+def test_document_conflicting_or_retired_evidence_rejected(tmp_path, monkeypatch, fault):
+    reg, item, results = observed_document(tmp_path, monkeypatch)
+    if fault == "duplicate":
+        results = (results[0], results[0])
+    elif fault == "tamper":
+        (Path(item)/"Success"/"0.txt").write_bytes(b"changed")
+    elif fault == "extra_success":
+        (Path(item)/"Success"/"extra.txt").write_bytes(b"extra")
+    elif fault == "requeue":
+        # Even an unsuccessful later reservation retires the earlier taken
+        # association; no reconstruction from the unchanged Success file.
+        assert reg.reserve_repair_handoff(item, "0.txt") is None
+    elif fault == "replace":
+        reg.add(item, "new", "tmp", "out")
+    elif fault == "remove":
+        reg.remove(item)
+    else:
+        results = (dict(results[0], prompt_file=str(Path(item)/"RUNNING"/"other.txt")),
+                   results[1])
+    with pytest.raises(LocalRepairDocumentUnavailable):
+        inspect_local_repair_document(reg, item, results)
