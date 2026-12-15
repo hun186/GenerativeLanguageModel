@@ -316,7 +316,7 @@ def mark_disposable_claim_uncertain(
 def inspect_disposable_rejection_receipt(
         sink, adapter, ledger, policy, *, claim, logical_id, expected_input,
         expected_stage_inputs, output_col):
-    """Read a specific local direct-rejection settlement, never infer one.
+    """Read a specific local rejection settlement, never infer one.
 
     v2 disposable ledger only. Missing receipt is not proof of no execution,
     and even a valid receipt cannot authenticate provider/sink completion.
@@ -335,6 +335,62 @@ def inspect_disposable_rejection_receipt(
                 or receipt.failure_code not in _REJECTION_CODES.values()):
             raise DisposableRecoveryUnavailable("disposable recovery unavailable")
         return receipt
+    except DisposableRecoveryUnavailable:
+        raise
+    except Exception:
+        raise DisposableRecoveryUnavailable("disposable recovery unavailable") from None
+
+
+def reconcile_disposable_fixture_rejection(
+        sink, adapter, ledger, policy, *, claim, logical_id, expected_input,
+        expected_stage_inputs, payload, output_col, fixture_evidence_confirmed):
+    """Explicit synthetic-only reconciliation, not trusted external evidence.
+
+    The caller's fixture assertion does not authenticate actual LLM execution
+    or payload provenance. Revalidate the supplied candidate and same original
+    claim, and settle only a definite rejection in an opt-in v2 local ledger.
+    Never release from timeout, infer accepted/no-result, or auto-retry.
+    """
+    try:
+        if (fixture_evidence_confirmed is not True
+                or type(claim) is not DisposableClaim
+                or type(policy) is not RetryPolicy or not policy.enabled
+                or claim.policy != policy
+                or type(claim.revision) is not int or claim.revision < 2
+                or type(claim.failed_repairs) is not int
+                or not 0 <= claim.failed_repairs < policy.max_failed_repairs):
+            raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+        candidate_payload = deepcopy(payload)
+        candidate, state, _ = _inspect(
+            sink, adapter, ledger, policy, logical_id=logical_id,
+            expected_input=expected_input, expected_stage_inputs=expected_stage_inputs,
+            output_col=output_col,
+            observe=lambda: observe_candidate(sink, adapter, candidate_payload, output_col),
+            version_of=lambda observed: observed.quality_rule_version)
+        if (not ledger.receipt_history_enabled or state.identity != claim.identity
+                or _classify_recovery(state, claim).observation is not RecoveryObservation.SAME_UNCERTAIN):
+            raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+        code = _REJECTION_CODES.get(candidate.outcome)
+        if code is None:
+            raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+        settled = ledger.transition(
+            state.identity, expected_revision=state.revision, operation="reconcile",
+            policy=policy, verified_attempt_id=claim.attempt_id,
+            verified_evidence=True, result=QualityResult.REJECTED, failure_code=code)
+        expected_phase = (Phase.NEEDS_REVIEW
+                          if state.failed_repairs + 1 >= policy.max_failed_repairs
+                          else Phase.READY)
+        if (settled.identity != state.identity
+                or settled.revision != state.revision + 1
+                or settled.phase is not expected_phase
+                or settled.failed_repairs != state.failed_repairs + 1
+                or settled.active_attempt_id is not None
+                or settled.last_quality_failure_code != code
+                or settled.manual_reset_generation != state.manual_reset_generation
+                or settled.last_manual_reset_id != state.last_manual_reset_id):
+            raise DisposableRecoveryUnavailable("disposable recovery unavailable")
+        return DisposableRejection(settled.revision, settled.failed_repairs,
+                                   settled.phase, candidate.outcome)
     except DisposableRecoveryUnavailable:
         raise
     except Exception:

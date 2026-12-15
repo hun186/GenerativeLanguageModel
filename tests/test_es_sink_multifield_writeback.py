@@ -918,3 +918,123 @@ def test_integrated_rejection_receipt_survives_lost_ack_and_later_claim(
         assert len(rows) == 1
         assert first.attempt_id not in str(rows) and "doc-1" not in str(rows)
     assert sink._buffer == []
+
+
+@pytest.mark.parametrize("rejection_kind", ["profile", "required_output"])
+@pytest.mark.parametrize("boundary", ["compete", "lost_ack", "legacy"])
+def test_integrated_fixture_reconcile_requires_exact_uncertain_claim(
+        monkeypatch, tmp_path, rejection_kind, boundary):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
+    from dataclasses import replace
+    import sqlite3
+    from threading import Barrier
+    from czjLLM.es_mode.quality_retry_contract import NextAction, Phase, RetryPolicy
+    from czjLLM.es_mode.quality_retry_budget_inspection import inspect_disposable_pre_dispatch_budget
+    from czjLLM.es_mode.quality_retry_disposable_claim import (
+        DisposableClaimUnavailable, DisposableRecoveryUnavailable,
+        claim_disposable_quality_repair, inspect_disposable_rejection_receipt,
+        mark_disposable_claim_uncertain, observe_disposable_initial_rejection,
+        reconcile_disposable_fixture_rejection, settle_disposable_rejected_quality_repair,
+    )
+    from czjLLM.es_mode.quality_retry_sqlite_proof import DisposableQualityLedger
+    (sink, adapter, col, ctx, digest, doc, ledger, policy, invalid,
+     expected_outcome) = _integrated_quality_retry_fixture(
+        monkeypatch, tmp_path, rejection_kind, receipt_history=boundary != "legacy")
+    scope = dict(logical_id="doc-1", expected_input="private original",
+                 expected_stage_inputs={"title": "private title"}, output_col=col)
+    initial = observe_disposable_initial_rejection(
+        sink, adapter, ledger, policy, payload=invalid, expected_revision=0, **scope)
+    first = claim_disposable_quality_repair(
+        sink, adapter, ledger, policy, expected_revision=initial.revision,
+        attempt_id="12345678-1234-4234-8234-1234567890a1", **scope)
+    first_result = settle_disposable_rejected_quality_repair(
+        sink, adapter, ledger, policy, claim=first, payload=invalid, **scope)
+    second = claim_disposable_quality_repair(
+        sink, adapter, ledger, policy, expected_revision=first_result.revision,
+        attempt_id="12345678-1234-4234-8234-1234567890a2", **scope)
+    def reconcile(claim=second, evidence=True, payload=invalid, selected_policy=policy, **changes):
+        return reconcile_disposable_fixture_rejection(
+            sink, adapter, ledger, selected_policy, claim=claim, payload=payload,
+            fixture_evidence_confirmed=evidence, **dict(scope, **changes))
+    def receipt(claim=second):
+        return inspect_disposable_rejection_receipt(
+            sink, adapter, ledger, policy, claim=claim, **scope)
+    with pytest.raises(DisposableRecoveryUnavailable):
+        reconcile()
+    mark_disposable_claim_uncertain(sink, adapter, ledger, policy, claim=second, **scope)
+    before = ledger.read(second.identity)
+    assert before.phase is Phase.UNCERTAIN and before.failed_repairs == 1
+    if boundary == "legacy":
+        with pytest.raises(DisposableRecoveryUnavailable):
+            reconcile()
+        assert ledger.read(second.identity) == before
+        assert sink._buffer == []
+        return
+    first_proof = receipt(first)
+    assert first_proof.settled_revision == first.revision + 1
+    assert receipt() is None
+    for kwargs in ({"evidence": False}, {"evidence": 1}, {"payload": []},
+                   {"claim": first},
+                   {"claim": replace(second, failed_repairs=0)},
+                   {"claim": replace(second, attempt_id=first.attempt_id)},
+                   {"selected_policy": RetryPolicy()},
+                   {"expected_input": "wrong source"}):
+        with pytest.raises(DisposableRecoveryUnavailable,
+                           match="^disposable recovery unavailable$"):
+            reconcile(**kwargs)
+    if rejection_kind == "profile":
+        with pytest.raises(DisposableRecoveryUnavailable):
+            reconcile(payload=_quality_profile_fixture())
+    assert ledger.read(second.identity) == before and receipt() is None
+    assert inspect_disposable_pre_dispatch_budget(
+        sink, adapter, ledger, policy, **scope).offline_next_action is NextAction.RECONCILIATION_REQUIRED
+    if boundary == "lost_ack":
+        # Abort the real SQLite receipt insert: the state must roll back too.
+        with closing(sqlite3.connect(tmp_path / "ledger.db")) as con, con:
+            con.execute("CREATE TRIGGER reject_reconcile_receipt BEFORE INSERT ON quality_rejection_receipts "
+                        "BEGIN SELECT RAISE(ABORT, 'fixture'); END")
+        with pytest.raises(DisposableRecoveryUnavailable):
+            reconcile()
+        assert ledger.read(second.identity) == before and receipt() is None
+        with closing(sqlite3.connect(tmp_path / "ledger.db")) as con, con:
+            con.execute("DROP TRIGGER reject_reconcile_receipt")
+        original = DisposableQualityLedger.transition
+        def lose_ack(self, *args, **kwargs):
+            assert kwargs["operation"] == "reconcile"
+            committed = original(self, *args, **kwargs)
+            assert committed.phase is Phase.NEEDS_REVIEW
+            raise OSError("PRIVATE_RECONCILIATION_ACK")
+        with monkeypatch.context() as fault:
+            fault.setattr(DisposableQualityLedger, "transition", lose_ack)
+            with pytest.raises(DisposableRecoveryUnavailable):
+                reconcile()
+    else:
+        barrier = Barrier(2)
+        def compete(_):
+            barrier.wait(timeout=10)
+            try:
+                return reconcile()
+            except DisposableRecoveryUnavailable:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(compete, range(2)))
+        assert sum(item is not None for item in results) == 1
+    ledger = DisposableQualityLedger(tmp_path / "ledger.db", b"fixture-only-key" * 3,
+                                     receipt_history=True)
+    final = ledger.read(second.identity)
+    proof = receipt()
+    assert final.phase is Phase.NEEDS_REVIEW and final.failed_repairs == 2
+    assert final.active_attempt_id is None and final.revision == second.revision + 2
+    assert proof.claim_revision == second.revision and proof.settled_revision == final.revision
+    assert proof.failed_repairs == 2 and proof.failure_code == expected_outcome.value
+    assert proof.phase is Phase.NEEDS_REVIEW and receipt(first) == first_proof
+    with pytest.raises(DisposableRecoveryUnavailable):
+        reconcile()
+    with pytest.raises(DisposableClaimUnavailable):
+        claim_disposable_quality_repair(
+            sink, adapter, ledger, policy, expected_revision=final.revision,
+            attempt_id="12345678-1234-4234-8234-1234567890a3", **scope)
+    with closing(sqlite3.connect(tmp_path / "ledger.db")) as con:
+        assert con.execute("SELECT count(*) FROM quality_rejection_receipts").fetchone() == (2,)
+    assert ledger.read(second.identity) == final and sink._buffer == []

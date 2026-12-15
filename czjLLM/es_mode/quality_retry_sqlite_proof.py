@@ -83,7 +83,7 @@ class LocalRejectionReceipt:
     def __post_init__(self):
         if (type(self.claim_revision) is not int or self.claim_revision < 2
                 or type(self.settled_revision) is not int
-                or self.settled_revision != self.claim_revision + 1
+                or self.settled_revision - self.claim_revision not in (1, 2)
                 or type(self.max_failed_repairs) is not int
                 or self.max_failed_repairs not in (1, 2)
                 or type(self.failed_repairs) is not int
@@ -226,6 +226,10 @@ class DisposableQualityLedger:
         finally:
             connection.close()
 
+    @property
+    def receipt_history_enabled(self) -> bool:
+        return self._schema_version == _RECEIPT_SCHEMA_VERSION
+
     def _validate_seal(self, con):
         """Verify the current connection within the caller's transaction."""
         version = con.execute("PRAGMA user_version").fetchone()[0]
@@ -308,7 +312,7 @@ class DisposableQualityLedger:
 
     def read_rejection_receipt(self, identity: RetryIdentity, *, attempt_id: str,
                                claim_revision: int) -> LocalRejectionReceipt | None:
-        """Exact direct-rejection CAS receipt; absence is not evidence of no work.
+        """Exact local rejection CAS receipt; absence is not evidence of no work.
 
         Only explicit v2 fixture stores support this. No migration, fallback,
         deletion/rollback protection or external result authentication.
@@ -402,14 +406,17 @@ class DisposableQualityLedger:
                 if changed != 1:
                     raise StaleRevision("stale offline ledger revision")
             if (self._schema_version == _RECEIPT_SCHEMA_VERSION
-                    and operation == "finalize"
+                    and operation in ("finalize", "reconcile")
                     and kwargs.get("result") is QualityResult.REJECTED):
+                # UNCERTAIN can only be entered by finalizing the original
+                # IN_FLIGHT claim; reconciliation must match that same attempt.
+                claim_revision = current.revision - (operation == "reconcile")
                 receipt = LocalRejectionReceipt(
-                    current.revision, proposed.revision, proposed.failed_repairs,
+                    claim_revision, proposed.revision, proposed.failed_repairs,
                     proposed.phase, proposed.last_quality_failure_code,
                     policy.max_failed_repairs)
                 receipt_key = _receipt_key(key, current.active_attempt_id,
-                                           current.revision, self.secret)
+                                           claim_revision, self.secret)
                 payload = _encode_receipt(receipt)
                 con.execute(
                     "INSERT INTO quality_rejection_receipts(receipt_key,payload,mac)"
