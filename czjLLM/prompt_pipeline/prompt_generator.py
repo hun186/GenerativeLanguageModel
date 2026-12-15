@@ -14,6 +14,7 @@ import inspect
 
 from ..tokenizer_utils import TokenizerWrapper
 from ..utilities.llm_call_audit import clear_prompt_token_metadata, write_prompt_token_metadata
+from .repair_generation import RepairGenerationCapture, RepairGenerationUnavailable, _identity
 from .json_source_queue import (
     MAX_SOURCE_RECEIPTS_PER_ITEM, generated_source_handoff, source_task_fingerprint,
     finalize_generated_source_handoff,
@@ -313,8 +314,12 @@ def process_file_to_prompt(file_path, ctx, adjust=True):
     if not quiet:
         print(f"Start to run process_file_to_prompt for {file_path}")
     MainFileName = getMFNFromFN(file_path)
-    with open(file_path, 'rt', encoding='utf-8') as fp:
-        content = fp.read()
+    repair = getattr(ctx, "_repair_generation_capture", None)
+    if repair is not None and type(repair) is not RepairGenerationCapture:
+        raise RepairGenerationUnavailable("repair generation unavailable")
+    with open(file_path, 'rt', encoding='utf-8', newline="" if repair is not None else None) as fp:
+        raw_content = fp.read()
+    content = raw_content if repair is None else raw_content.replace("\r\n", "\n").replace("\r", "\n")
     tokenizer = TokenizerWrapper(model_name=ctx.model_spec_name, task=ctx.task)
     chunks = tokenizer.tokenize(text=content, adjust=adjust, max_tokens=ctx.max_tokens, quiet=quiet)
 
@@ -323,6 +328,8 @@ def process_file_to_prompt(file_path, ctx, adjust=True):
         ctx.llm_source_dir = os.path.dirname(ctx.current_file)
     ctx.main_file_name = MainFileName
     ctx.n_cut = len(chunks["ctxCut"])
+    if repair is not None:
+        repair.plan(raw_content, ctx.task, chunks["ctxCut"])
     #print("ctx in process_file_to_prompt",ctx)
     for idx, CTXPiece in enumerate(chunks["ctxCut"]):
         #print("process_chunk_to_generate_prompt for i,CTXPiece",idx,CTXPiece)
@@ -361,7 +368,11 @@ def process_chunk_to_generate_prompt(idx: int, ctx_piece: str, ctx: LLMJobConfig
     try:
         if isinstance(records, dict):
             records.pop(os.path.basename(todo_fn), None)
-        if receipt is not None:
+        repair = getattr(ctx, "_repair_generation_capture", None)
+        if repair is not None:
+            # Never overwrite an existing generation in the scoped path.
+            stream = open(todo_fn, 'xt', encoding='utf-8')
+        elif receipt is not None:
             try:
                 stream = open(todo_fn, 'xt', encoding='utf-8')
             except FileExistsError:
@@ -373,8 +384,15 @@ def process_chunk_to_generate_prompt(idx: int, ctx_piece: str, ctx: LLMJobConfig
         handoff = None
         with stream as fp:
             fp.write(prompt)
+            if repair is not None:
+                fp.flush()
+                opened_identity = _identity(os.fstat(fp.fileno()))
+                if _identity(os.lstat(todo_fn)) != opened_identity:
+                    raise RepairGenerationUnavailable("repair generation unavailable")
             if receipt is not None:
                 handoff = generated_source_handoff(todo_fn, fp, prompt, receipt, task_sha)
+        if repair is not None:
+            repair.record(idx, ctx_piece, ctx.task, todo_fn, prompt, opened_identity)
         handoff = finalize_generated_source_handoff(handoff, todo_fn)
         if handoff is not None:
             records[os.path.basename(todo_fn)] = handoff
@@ -390,6 +408,10 @@ def process_chunk_to_generate_prompt(idx: int, ctx_piece: str, ctx: LLMJobConfig
             quiet=bool(getattr(ctx, "suppress_prompt_diagnostics", False)),
         )
     except Exception as e:
+        repair = getattr(ctx, "_repair_generation_capture", None)
+        if repair is not None:
+            repair.abandon()
+            raise RepairGenerationUnavailable("repair generation unavailable") from None
         print(f"❌ 寫入 {todo_fn} 失敗：{e}")
 
 #def should_disable_think(model_name: str) -> bool:

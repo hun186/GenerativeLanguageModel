@@ -60,7 +60,8 @@ def _repair_registration(handoffs):
            or value is None for name, value in handoffs.items()):
         raise ValueError("invalid repair registration")
     return {"generation": uuid.uuid4().hex, "pending": dict(handoffs),
-            "reserved": {}, "bound": {}, "used_claims": set()}
+            "expected": tuple(sorted(handoffs.items())),
+            "reserved": {}, "bound": {}, "taken": {}, "used_claims": set()}
 
 
 class ItemsRegistry:
@@ -141,6 +142,7 @@ class ItemsRegistry:
                 return None
             row["reserved"].pop(basename, None)
             row["bound"].pop(basename, None)
+            row["taken"].pop(basename, None)
             if basename not in row["pending"]:
                 return None
             ticket = RepairReservation(item_dir, basename, row["generation"],
@@ -190,7 +192,23 @@ class ItemsRegistry:
             bound = row["bound"].get(basename) if row else None
             if bound is None or bound[0] != claim_id:
                 return None
-            return row["bound"].pop(basename)[1]
+            claim, ticket = row["bound"].pop(basename)
+            row["taken"][basename] = (claim, ticket)
+            return ticket
+
+    def repair_dispatch_snapshot(self, item_dir):
+        """Bounded process-local original slots and current consumed claims.
+
+        Not a durable or authenticated dispatch manifest. Receipt objects are
+        supplied by the caller; consumers must require immutable typed values.
+        Re-reserving a slot, replacement or removal retires prior associations.
+        """
+        with self.lock:
+            row = self._repair_registrations.get(item_dir)
+            if row is None:
+                return None
+            return (row["generation"], row["expected"],
+                    tuple(sorted(row["taken"].items())))
 
     def list_items(self):
         with self.lock:
