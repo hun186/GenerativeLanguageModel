@@ -267,3 +267,85 @@ def test_reregister_between_move_and_bind_rejects_old_ticket(tmp_path, monkeypat
     path, _ = jobs[0]
     assert reg.get(item)["pk"] == "new-pk"
     assert take_verified_repair_handoff(reg, item, path, ids[path]) is None
+
+# Exercise the real Worker proc + real CallLLMAPI with only the provider and
+# endpoint selection substituted; actual Queue and Success filesystem remain.
+from czjLLM.prompt_pipeline import llm_caller, pipeline_controller as pc
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+
+def actual_worker_fixture(tmp_path, monkeypatch, response_text="answer", finish_reason="stop",
+                          fail=False, include_claim=True, wrong_content=False):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    jobs, ids = claim_one(reg, item)
+    path, _ = jobs[0]
+    claim = ids[path]
+    receipt = take_verified_repair_handoff(reg, item, path, claim)
+    assert receipt is not None
+    input_text = Path(path).read_text(encoding="utf-8")
+    seen = []
+    def create(**kwargs):
+        seen.append(kwargs["messages"][1]["content"])
+        if fail:
+            raise OSError("offline fixture failure")
+        return SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2, total_tokens=5),
+            choices=[SimpleNamespace(finish_reason=finish_reason,
+                message=SimpleNamespace(content=response_text))])
+    monkeypatch.setattr(llm_caller, "OpenAI",
+        lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(
+            completions=SimpleNamespace(create=create))))
+    monkeypatch.setattr(llm_caller, "_create_http_client", lambda: object())
+    monkeypatch.setattr(pc, "select_idle_ollama_url", lambda *a, **k: "http://offline.invalid")
+    monkeypatch.setattr(pc, "maintain_url_load_lease", lambda *a, **k: nullcontext())
+    monkeypatch.setattr(pc, "release_url_load", lambda *a, **k: None)
+    w = pc.PromptAPIPipeline(task="fixture task", promptFile=path,
+        content="different" if wrong_content else input_text,
+        OutputSaveFN=str(Path(item)/"Success"/Path(path).name),
+        removeFinPromptFile=False, allow_to_retry=False, max_tokens=1024,
+        model_spec={"base_url":["http://offline.invalid"],
+                    "model_name":"qwen3-fixture", "num_ctx":2048},
+        PGMSubDir=str(tmp_path), queue_claim_event_id=claim,
+        dispatch_item_dir=item, repair_claimed_slice=receipt if include_claim else None)
+    return w, receipt, input_text, seen
+
+
+def test_worker_actual_wrapper_and_success_observation(tmp_path, monkeypatch):
+    w, receipt, original, seen = actual_worker_fixture(tmp_path, monkeypatch)
+    result = w.proc()
+    assert result["ok"]
+    evidence = result["local_repair_evidence"]
+    assert evidence.claim is receipt
+    assert len(evidence.worker_call_id) == 32
+    assert len(seen) == 1 and seen[0] != original and seen[0].endswith("/no_think")
+    assert evidence.call.input_text_sha256 == hashlib.sha256(original.encode()).hexdigest()
+    assert evidence.call.sent_text_sha256 == hashlib.sha256(seen[0].encode()).hexdigest()
+    assert evidence.call.response_text_sha256 == hashlib.sha256(b"answer").hexdigest()
+    assert evidence.result_file_sha256 == hashlib.sha256(Path(w.OutputSaveFN).read_bytes()).hexdigest()
+    # Even if legacy Success is removed for this disposable fixture, the
+    # same Worker object cannot reuse its consumed repair handoff.
+    Path(w.OutputSaveFN).unlink()
+    assert "local_repair_evidence" not in w.proc()
+
+
+@pytest.mark.parametrize("case", ["missing", "wrong_input", "truncated", "transformed", "failure"])
+def test_worker_incomplete_or_unbound_evidence_is_absent(tmp_path, monkeypatch, case):
+    w, _, _, seen = actual_worker_fixture(tmp_path, monkeypatch,
+        response_text="<think>hidden</think>answer" if case == "transformed" else "answer",
+        finish_reason="length" if case == "truncated" else "stop",
+        fail=case == "failure", include_claim=case != "missing",
+        wrong_content=case == "wrong_input")
+    result = w.proc()
+    assert len(seen) == 1
+    assert "local_repair_evidence" not in result
+
+
+def test_worker_success_publish_failure_never_emits_repair_evidence(tmp_path, monkeypatch):
+    w, _, _, seen = actual_worker_fixture(tmp_path, monkeypatch)
+    def fail(*args, **kwargs):
+        raise OSError("fixture publish failure")
+    monkeypatch.setattr(pc, "publish_success_text_no_clobber", fail)
+    result = w.proc()
+    assert len(seen) == 1 and not result["ok"]
+    assert "local_repair_evidence" not in result
