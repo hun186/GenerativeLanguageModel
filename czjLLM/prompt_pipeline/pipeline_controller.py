@@ -3446,6 +3446,7 @@ class PromptAPIPipeline:
                  json_rule_policy: JsonRepairPolicy | None = None,
                  json_rule_slice_validator=None,
                  json_rule_source_receipt=None,
+                 repair_claimed_slice=None,
 
                  ):
         self.task = task
@@ -3476,6 +3477,7 @@ class PromptAPIPipeline:
         self.audit_run_id = audit_run_id
         self.audit_path = audit_path
         self.queue_claim_event_id = queue_claim_event_id
+        self.repair_claimed_slice = repair_claimed_slice
         self.dispatch_item_dir = str(dispatch_item_dir or "")
         self.audit_prompt_tokens = read_prompt_token_metadata(self.promptFile)
         
@@ -3567,6 +3569,12 @@ class PromptAPIPipeline:
         response = None
         llm_request_attempted = False
         worker_call_id = ""  # Filled only at the real CallLLMAPI boundary.
+        # Explicit, consumed once on this Worker object. Not dispatch admission.
+        repair_claim = getattr(self, "repair_claimed_slice", None)
+        self.repair_claimed_slice = None
+        repair_call_sink = None
+        repair_result = None
+        repair_postprocess_entered = False
         split_source_verified = False
         verified_queue_claim_id = ""
         transport_uncertain_claim_id = ""
@@ -3653,6 +3661,14 @@ class PromptAPIPipeline:
                     )
                 except Exception:
                     verified_queue_claim_id = ""
+            if repair_claim is not None:
+                from .repair_worker_evidence import verified_worker_repair_claim
+                repair_claim = verified_worker_repair_claim(
+                    repair_claim, getattr(self, "dispatch_item_dir", ""),
+                    self.promptFile, self.content, verified_queue_claim_id,
+                )
+                if repair_claim is not None:
+                    repair_call_sink = {}
             llm_request_attempted = True
             self._record_dispatch_observation(worker_call_id, "calling")
             # Keep only this already-recorded lease alive while the LLM
@@ -3666,6 +3682,8 @@ class PromptAPIPipeline:
                     max_tokens=self.max_tokens,
                     model_spec=self.model_spec,
                     **self._prepare_source_rule_dispatch(),
+                    **({"repair_call_observation_out": repair_call_sink}
+                       if repair_call_sink is not None else {}),
                     **({"stream_activity_sink": lambda event: self._record_dispatch_observation(
                         worker_call_id, "calling", stream_activity=event,
                     )} if self.model_spec.get("llm_stream_response") is True else {}),
@@ -3714,6 +3732,7 @@ class PromptAPIPipeline:
             if "to json" in self.task.lower() and (
                 self.allow_to_retry or finish_reason == "length"
             ):
+                repair_postprocess_entered = True
                 # Keep the pre-existing single-argument hook contract for
                 # callers without explicit provider truncation evidence.
                 if (finish_reason == "length" or self._generic_rule_repair_enabled()
@@ -3737,6 +3756,15 @@ class PromptAPIPipeline:
                 record_success_identity(
                     self.promptFile, self.OutputSaveFN, self.content, retMES,
                 )
+                if (repair_call_sink is not None and not repair_postprocess_entered
+                        and call_llm_api_returned):
+                    from .repair_worker_evidence import observe_published_repair_result
+                    repair_result = observe_published_repair_result(
+                        repair_claim, getattr(self, "dispatch_item_dir", ""),
+                        self.promptFile, self.content, verified_queue_claim_id,
+                        worker_call_id, repair_call_sink.get("observation"),
+                        self.OutputSaveFN, retMES,
+                    )
     
                 if self.removeFinPromptFile and self.promptFile:
                     safe_unlink(self.promptFile)
@@ -3848,6 +3876,8 @@ class PromptAPIPipeline:
     
         if transport_uncertain_claim_id:
             ret_dict["transport_uncertain_claim_id"] = transport_uncertain_claim_id
+        if ok and not err and repair_result is not None:
+            ret_dict["local_repair_evidence"] = repair_result
 
         try:
             import pickle

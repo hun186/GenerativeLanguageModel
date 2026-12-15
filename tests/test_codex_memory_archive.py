@@ -561,3 +561,12 @@ def test_quality313_exact_precompact_archive(name, expected):
     assert stem in active and expected in active
     assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
     assert ".codex/archive/*-20261215-quality313-precompact.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+
+@pytest.mark.parametrize("name,expected", [("memory", "ba8cf8835a743b380fcfda91958329f4bd1e220a"), ("backlog", "f9cf7e36a3abf027e955713fdc67a4a125492c44")])
+def test_quality_evidence_reconciliation_preserves_exact_history(name, expected):
+    stem = f"{name}.md-20261216-quality-evidence-reconcile.md"
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha((_ROOT / ".codex" / "archive" / stem).read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
+    assert ".codex/archive/*-20261216-quality-evidence-reconcile.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()

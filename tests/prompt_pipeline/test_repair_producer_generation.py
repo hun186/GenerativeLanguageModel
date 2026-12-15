@@ -1,0 +1,413 @@
+"""Disposable actual scheduler/generator path; tokenizer and model are offline fixtures."""
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from czjLLM.es_mode.quality_retry_contract import RetryIdentity
+from czjLLM.es_mode.quality_retry_slice_evidence import RepairEvidenceScope
+from czjLLM.es_mode.quality_retry_source_observation import SourceObservation, SourceInputObservation
+from czjLLM.prompt_pipeline import prompt_generator as gen
+from czjLLM.prompt_pipeline.repair_generation import RepairGenerationCapture, RepairGenerationUnavailable
+from czjLLM.prompt_pipeline.runtime_support.load_meter import ItemsRegistry
+from czjLLM.sql_mode.runtime import scheduler
+
+
+def capture(text, task="fixture task"):
+    digest = hashlib.sha256(json.dumps(["es-input-v1", [("body", text)]],
+        ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    source = SourceInputObservation(SourceObservation("cluster","index","fixture","doc"), digest)
+    scope = RepairEvidenceScope(RetryIdentity(source.scoped_document_revision(),
+        "output", "a"*64, "v1"), str(uuid4()), 2)
+    return RepairGenerationCapture(scope, source, input_col="body", expected_input=text, task=task)
+
+
+def setup(tmp_path, monkeypatch, chunks):
+    class Tokenizer:
+        def __init__(self, **kwargs): pass
+        def tokenize(self, **kwargs): return {"ctxCut": chunks}
+    monkeypatch.setattr(gen, "TokenizerWrapper", Tokenizer)
+    monkeypatch.setattr(gen, "write_prompt_component_metrics", lambda *a, **k: None)
+    monkeypatch.setattr(gen, "DirReplace",
+                        lambda FilePath, SrcDir, DesDir: str(Path(DesDir)/Path(FilePath).name))
+    monkeypatch.setattr(gen, "getPathFromFN", lambda p: str(Path(p).parent))
+    monkeypatch.setattr(gen, "clean_path_end_chars", lambda p: p)
+    monkeypatch.setattr(scheduler, "handle_single_input_file",
+                        lambda path, ctx, **kw: gen.process_file_to_prompt(path, ctx))
+    monkeypatch.setattr(scheduler, "get_combined_result_path", lambda *a: str(tmp_path/"out.txt"))
+    monkeypatch.setattr(scheduler, "meter_update", lambda *a: None)
+    monkeypatch.setattr(scheduler.faulthandler, "dump_traceback", lambda **kw: None)
+    monkeypatch.setattr(scheduler, "safe_move", lambda *a: None)
+    return SimpleNamespace(llm_source_dir=str(tmp_path/"src"),
+        llm_source_finished_dir=str(tmp_path/"finished"), prompt_dir=str(tmp_path/"prompt"),
+        mode="es", task="fixture task", model_spec_name="fixture", model_spec={},
+        think_mode=True, max_tokens=1024, mock_llm_mode=False, stages=[],
+        slice_timeout_sec=5, schedule_todo_wait_seconds=0.1,
+        suppress_prompt_diagnostics=True)
+
+
+def run(ctx, reg, text, evidence):
+    return scheduler.schedule_one_row(ctx, reg, "unused", 1, "pk", text, repair_capture=evidence)
+
+
+def test_real_generator_scheduler_registers_exact_fresh_slots(tmp_path, monkeypatch):
+    ctx = setup(tmp_path, monkeypatch, ["first", "second"])
+    reg = ItemsRegistry()
+    evidence = capture("first\r\nsecond")
+    assert run(ctx, reg, "first\r\nsecond", evidence) == 2
+    item, = reg.list_items()
+    for n in range(2):
+        ticket = reg.reserve_repair_handoff(item, f"{n}.txt")
+        raw = (Path(item)/"TODO"/f"{n}.txt").read_bytes()
+        assert ticket.receipt.slot == n
+        assert ticket.receipt.generation_id == evidence.generation_id
+        assert ticket.receipt.raw_sha256 == hashlib.sha256(raw).hexdigest()
+        assert ticket.receipt.prompt_text_sha256 == hashlib.sha256(
+            raw.decode().replace("\r\n","\n").replace("\r","\n").encode()).hexdigest()
+    with pytest.raises(RepairGenerationUnavailable):
+        run(ctx, reg, "first\r\nsecond", evidence)
+
+
+@pytest.mark.parametrize("chunks", [["one"," ","three"], [], ["x"]*257])
+def test_bad_expected_slots_do_not_register(tmp_path, monkeypatch, chunks):
+    ctx = setup(tmp_path, monkeypatch, chunks)
+    reg = ItemsRegistry()
+    assert run(ctx, reg, "body", capture("body")) == 0
+    assert reg.list_items() == {}
+
+
+def test_source_mismatch_refused_before_temp_creation(tmp_path, monkeypatch):
+    ctx = setup(tmp_path, monkeypatch, ["one"])
+    reg = ItemsRegistry()
+    with pytest.raises(RepairGenerationUnavailable):
+        run(ctx, reg, "changed", capture("body"))
+    assert reg.list_items() == {}
+    assert not (tmp_path/"src").exists()
+
+
+def test_partial_generator_failure_does_not_register(tmp_path, monkeypatch):
+    ctx = setup(tmp_path, monkeypatch, ["one", "two"])
+    real = gen.PromptGenerator.build
+    def fail(self, content):
+        if content == "two":
+            raise OSError("fixture failure")
+        return real(self, content)
+    monkeypatch.setattr(gen.PromptGenerator, "build", fail)
+    reg = ItemsRegistry()
+    assert run(ctx, reg, "body", capture("body")) == 0
+    assert reg.list_items() == {}
+    assert len(list((tmp_path/"prompt").rglob("0.txt"))) == 1
+
+
+@pytest.mark.parametrize("kind", ["overwrite", "extra", "same_size"])
+def test_stale_or_tampered_todo_rejected(tmp_path, monkeypatch, kind):
+    ctx = setup(tmp_path, monkeypatch, ["one"])
+    real = gen.process_file_to_prompt
+    def handler(path, ctx, **kw):
+        if kind == "overwrite":
+            folder = Path(ctx.prompt_dir)/Path(path).stem/"TODO"
+            folder.mkdir(parents=True)
+            (folder/"0.txt").write_text("old", encoding="utf-8")
+        real(path, ctx)
+        folder = Path(ctx.prompt_dir)/Path(path).stem/"TODO"
+        if kind == "extra":
+            (folder/"extra.txt").write_text("stale", encoding="utf-8")
+        elif kind == "same_size":
+            p = folder/"0.txt"
+            raw = p.read_bytes()
+            p.write_bytes(bytes([raw[0]^1])+raw[1:])
+    monkeypatch.setattr(scheduler, "handle_single_input_file", handler)
+    reg = ItemsRegistry()
+    assert run(ctx, reg, "body", capture("body")) == 0
+    assert reg.list_items() == {}
+
+
+def test_abandoned_timeout_cannot_publish_late_receipt(tmp_path, monkeypatch):
+    ctx = setup(tmp_path, monkeypatch, ["one"])
+    pending = []
+    def timeout(fn, timeout_sec):
+        pending.append(fn)
+        return False, "timeout"
+    monkeypatch.setattr(scheduler, "_run_with_timeout", timeout)
+    reg = ItemsRegistry()
+    evidence = capture("body")
+    assert run(ctx, reg, "body", evidence) == 0
+    with pytest.raises(RepairGenerationUnavailable):
+        pending[0]()
+    assert reg.list_items() == {}
+
+# Direct Producer -> real filesystem Queue -> one-shot verified handoff.
+# No Consumer or LLM dispatch is enabled by these fixtures.
+from czjLLM.prompt_pipeline.runtime_support import prompt_queue as queue
+from czjLLM.prompt_pipeline.runtime_support.queue_observation import verified_claim_observation
+from czjLLM.prompt_pipeline.repair_generation import take_verified_repair_handoff
+
+
+def generated_row(tmp_path, monkeypatch):
+    ctx = setup(tmp_path, monkeypatch, ["one", "two"])
+    reg = ItemsRegistry()
+    evidence = capture("one\r\ntwo")
+    assert run(ctx, reg, "one\r\ntwo", evidence) == 2
+    item, = reg.list_items()
+    return reg, item, evidence
+
+
+def claim_one(reg, item):
+    ids = {}
+    jobs = queue.pick_and_claim_next_prompts(
+        [item], per_round_limit=1, claim_ids_out=ids,
+        source_receipt_registry=reg, repair_receipt_registry=reg)
+    return jobs, ids
+
+
+def test_actual_producer_queue_verified_handoff(tmp_path, monkeypatch):
+    reg, item, evidence = generated_row(tmp_path, monkeypatch)
+    ids = {}
+    jobs = queue.pick_and_claim_next_prompts([item], claim_ids_out=ids,
+        source_receipt_registry=reg, repair_receipt_registry=reg)
+    assert len(jobs) == len(ids) == 2
+    claims = set()
+    for path, root in jobs:
+        claim = ids[path]
+        assert root == item
+        assert verified_claim_observation(path, claim) == claim
+        assert take_verified_repair_handoff(reg, item, path, uuid4().hex) is None
+        record = take_verified_repair_handoff(reg, item, path, claim)
+        assert record.receipt.generation_id == evidence.generation_id
+        assert record.receipt.basename == Path(path).name
+        assert record.queue_claim_event_id == claim
+        assert take_verified_repair_handoff(reg, item, path, claim) is None
+        claims.add(claim)
+    assert len(claims) == 2
+
+
+def test_explicit_claim_map_required_before_move(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="explicit claim map"):
+        queue.pick_and_claim_next_prompts([item], repair_receipt_registry=reg)
+    assert (Path(item)/"TODO"/"0.txt").is_file()
+    assert not (Path(item)/"RUNNING").exists()
+
+
+@pytest.mark.parametrize("when", ["before_move", "after_move", "after_bind"])
+def test_tampered_prompt_never_yields_repair_handoff(tmp_path, monkeypatch, when):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    def mutate(path):
+        p = Path(path)
+        info = p.stat()
+        raw = p.read_bytes()
+        p.write_bytes(bytes([raw[0]^1])+raw[1:])
+        import os
+        os.utime(p, ns=(info.st_atime_ns, info.st_mtime_ns))
+    if when == "before_move":
+        mutate(Path(item)/"TODO"/"0.txt")
+    elif when == "after_move":
+        real = queue.record_queue_transition
+        def changed(path, *args, **kwargs):
+            mutate(path)
+            return real(path, *args, **kwargs)
+        monkeypatch.setattr(queue, "record_queue_transition", changed)
+    jobs, ids = claim_one(reg, item)
+    assert len(jobs) == 1
+    path, _ = jobs[0]
+    if when == "after_bind":
+        mutate(path)
+    assert take_verified_repair_handoff(reg, item, path, ids[path]) is None
+
+
+def test_claim_observation_failure_forfeits_fresh_receipt(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    monkeypatch.setattr(queue, "record_queue_transition", lambda *a, **k: False)
+    jobs, ids = claim_one(reg, item)
+    assert len(jobs) == 1 and ids == {}
+    assert reg.reserve_repair_handoff(item, "0.txt") is None
+
+
+def test_failed_move_retires_reservation(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    real = queue._claim_regular_source_no_clobber
+    def fail_first(src, dst):
+        return False if src.name == "0.txt" else real(src, dst)
+    monkeypatch.setattr(queue, "_claim_regular_source_no_clobber", fail_first)
+    jobs, _ = claim_one(reg, item)
+    assert len(jobs) == 1 and Path(jobs[0][0]).name == "1.txt"
+    monkeypatch.setattr(queue, "_claim_regular_source_no_clobber", real)
+    jobs, ids = claim_one(reg, item)
+    path, _ = jobs[0]
+    assert Path(path).name == "0.txt"
+    assert take_verified_repair_handoff(reg, item, path, ids[path]) is None
+
+
+def test_same_bytes_requeue_cannot_restore_old_generation(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    jobs, ids = claim_one(reg, item)
+    path, _ = jobs[0]
+    old = ids[path]
+    Path(path).rename(Path(item)/"TODO"/"0.txt")
+    jobs, ids = claim_one(reg, item)
+    new = ids[path]
+    assert new != old
+    # Old content-based Queue observation alone can still match.
+    assert verified_claim_observation(path, old) == old
+    assert take_verified_repair_handoff(reg, item, path, old) is None
+    assert take_verified_repair_handoff(reg, item, path, new) is None
+
+
+def test_reregister_between_move_and_bind_rejects_old_ticket(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    real = queue.record_queue_transition
+    def replace_registration(*args, **kwargs):
+        reg.add(item, "new-pk", "tmp", "out")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(queue, "record_queue_transition", replace_registration)
+    jobs, ids = claim_one(reg, item)
+    path, _ = jobs[0]
+    assert reg.get(item)["pk"] == "new-pk"
+    assert take_verified_repair_handoff(reg, item, path, ids[path]) is None
+
+# Exercise the real Worker proc + real CallLLMAPI with only the provider and
+# endpoint selection substituted; actual Queue and Success filesystem remain.
+from czjLLM.prompt_pipeline import llm_caller, pipeline_controller as pc
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+
+def actual_worker_fixture(tmp_path, monkeypatch, response_text="answer", finish_reason="stop",
+                          fail=False, include_claim=True, wrong_content=False, row=None):
+    if row is None:
+        reg, item, _ = generated_row(tmp_path, monkeypatch)
+    else:
+        reg, item = row
+    jobs, ids = claim_one(reg, item)
+    path, _ = jobs[0]
+    claim = ids[path]
+    receipt = take_verified_repair_handoff(reg, item, path, claim)
+    assert receipt is not None
+    input_text = Path(path).read_text(encoding="utf-8")
+    seen = []
+    def create(**kwargs):
+        seen.append(kwargs["messages"][1]["content"])
+        if fail:
+            raise OSError("offline fixture failure")
+        return SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2, total_tokens=5),
+            choices=[SimpleNamespace(finish_reason=finish_reason,
+                message=SimpleNamespace(content=response_text))])
+    monkeypatch.setattr(llm_caller, "OpenAI",
+        lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(
+            completions=SimpleNamespace(create=create))))
+    monkeypatch.setattr(llm_caller, "_create_http_client", lambda: object())
+    monkeypatch.setattr(pc, "select_idle_ollama_url", lambda *a, **k: "http://offline.invalid")
+    monkeypatch.setattr(pc, "maintain_url_load_lease", lambda *a, **k: nullcontext())
+    monkeypatch.setattr(pc, "release_url_load", lambda *a, **k: None)
+    w = pc.PromptAPIPipeline(task="fixture task", promptFile=path,
+        content="different" if wrong_content else input_text,
+        OutputSaveFN=str(Path(item)/"Success"/Path(path).name),
+        removeFinPromptFile=False, allow_to_retry=False, max_tokens=1024,
+        model_spec={"base_url":["http://offline.invalid"],
+                    "model_name":"qwen3-fixture", "num_ctx":2048},
+        PGMSubDir=str(tmp_path), queue_claim_event_id=claim,
+        dispatch_item_dir=item, repair_claimed_slice=receipt if include_claim else None)
+    return w, receipt, input_text, seen
+
+
+def test_worker_actual_wrapper_and_success_observation(tmp_path, monkeypatch):
+    w, receipt, original, seen = actual_worker_fixture(tmp_path, monkeypatch)
+    result = w.proc()
+    assert result["ok"]
+    evidence = result["local_repair_evidence"]
+    assert evidence.claim is receipt
+    assert len(evidence.worker_call_id) == 32
+    assert len(seen) == 1 and seen[0] != original and seen[0].endswith("/no_think")
+    assert evidence.call.input_text_sha256 == hashlib.sha256(original.encode()).hexdigest()
+    assert evidence.call.sent_text_sha256 == hashlib.sha256(seen[0].encode()).hexdigest()
+    assert evidence.call.response_text_sha256 == hashlib.sha256(b"answer").hexdigest()
+    assert evidence.result_file_sha256 == hashlib.sha256(Path(w.OutputSaveFN).read_bytes()).hexdigest()
+    # Even if legacy Success is removed for this disposable fixture, the
+    # same Worker object cannot reuse its consumed repair handoff.
+    Path(w.OutputSaveFN).unlink()
+    assert "local_repair_evidence" not in w.proc()
+
+
+@pytest.mark.parametrize("case", ["missing", "wrong_input", "truncated", "transformed", "failure"])
+def test_worker_incomplete_or_unbound_evidence_is_absent(tmp_path, monkeypatch, case):
+    w, _, _, seen = actual_worker_fixture(tmp_path, monkeypatch,
+        response_text="<think>hidden</think>answer" if case == "transformed" else "answer",
+        finish_reason="length" if case == "truncated" else "stop",
+        fail=case == "failure", include_claim=case != "missing",
+        wrong_content=case == "wrong_input")
+    result = w.proc()
+    assert len(seen) == 1
+    assert "local_repair_evidence" not in result
+
+
+def test_worker_success_publish_failure_never_emits_repair_evidence(tmp_path, monkeypatch):
+    w, _, _, seen = actual_worker_fixture(tmp_path, monkeypatch)
+    def fail(*args, **kwargs):
+        raise OSError("fixture publish failure")
+    monkeypatch.setattr(pc, "publish_success_text_no_clobber", fail)
+    result = w.proc()
+    assert len(seen) == 1 and not result["ok"]
+    assert "local_repair_evidence" not in result
+
+# Actual round-runner envelope + original registered generation, before any
+# Row Merger cleanup. No live Consumer or model endpoint is required.
+from czjLLM.prompt_pipeline.round_runner import _run_prompt_job
+from czjLLM.prompt_pipeline.repair_worker_evidence import (
+    inspect_local_repair_document, LocalRepairDocumentUnavailable,
+)
+from czjLLM.es_mode.quality_retry_slice_evidence import SliceSetShape
+
+
+def observed_document(tmp_path, monkeypatch, count=2):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    results = []
+    for _ in range(count):
+        worker, _, _, _ = actual_worker_fixture(tmp_path, monkeypatch, row=(reg, item))
+        worker.removeFinPromptFile = True
+        result = _run_prompt_job(worker)
+        assert result["ok"] and "local_repair_evidence" in result["raw"]
+        results.append(result)
+    return reg, item, tuple(results)
+
+
+def test_original_manifest_requires_both_actual_worker_results(tmp_path, monkeypatch):
+    reg, item, results = observed_document(tmp_path, monkeypatch, count=1)
+    observation = inspect_local_repair_document(reg, item, results)
+    assert observation.shape is SliceSetShape.INCOMPLETE
+    assert (observation.expected, observation.observed) == (2, 1)
+    worker, _, _, _ = actual_worker_fixture(tmp_path, monkeypatch, row=(reg, item))
+    worker.removeFinPromptFile = True
+    second = _run_prompt_job(worker)
+    complete = inspect_local_repair_document(reg, item, (second, *results))
+    assert complete.shape is SliceSetShape.COMPLETE_SHAPE_ONLY
+    assert (complete.expected, complete.observed) == (2, 2)
+    assert inspect_local_repair_document(reg, item, ()).shape is SliceSetShape.INCOMPLETE
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "tamper", "extra_success", "requeue",
+                                    "replace", "remove", "wrong_worker_path"])
+def test_document_conflicting_or_retired_evidence_rejected(tmp_path, monkeypatch, fault):
+    reg, item, results = observed_document(tmp_path, monkeypatch)
+    if fault == "duplicate":
+        results = (results[0], results[0])
+    elif fault == "tamper":
+        (Path(item)/"Success"/"0.txt").write_bytes(b"changed")
+    elif fault == "extra_success":
+        (Path(item)/"Success"/"extra.txt").write_bytes(b"extra")
+    elif fault == "requeue":
+        # Even an unsuccessful later reservation retires the earlier taken
+        # association; no reconstruction from the unchanged Success file.
+        assert reg.reserve_repair_handoff(item, "0.txt") is None
+    elif fault == "replace":
+        reg.add(item, "new", "tmp", "out")
+    elif fault == "remove":
+        reg.remove(item)
+    else:
+        results = (dict(results[0], prompt_file=str(Path(item)/"RUNNING"/"other.txt")),
+                   results[1])
+    with pytest.raises(LocalRepairDocumentUnavailable):
+        inspect_local_repair_document(reg, item, results)

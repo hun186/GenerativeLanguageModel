@@ -174,6 +174,7 @@ def CallLLMAPI(
     stream_activity_sink=None,
     source_span_receipt=None,
     source_receipt_out: Optional[dict] = None,
+    repair_call_observation_out: Optional[dict] = None,
 ) -> Tuple[Any, float]:
     """
     呼叫 OpenAI 相容端點的簡化函式。
@@ -194,7 +195,10 @@ def CallLLMAPI(
     receipt_sink = source_receipt_out if type(source_receipt_out) is dict else None
     if receipt_sink is not None:
         receipt_sink.clear()
-    original_content = content if receipt_sink is not None else None
+    repair_sink = repair_call_observation_out if type(repair_call_observation_out) is dict else None
+    if repair_sink is not None:
+        repair_sink.clear()
+    original_content = content if receipt_sink is not None or repair_sink is not None else None
     model_spec = model_spec or {}
     read_timeout, max_retries, effort = request_policy(model_spec)
     stream_enabled = stream_response_enabled(model_spec)
@@ -339,6 +343,11 @@ def CallLLMAPI(
 
     if receipt_sink is not None and dispatched_receipt is not None:
         receipt_sink["receipt"] = dispatched_receipt
+    if repair_sink is not None:
+        from .repair_worker_evidence import observe_returned_repair_call
+        observation = observe_returned_repair_call(original_content, content, response)
+        if observation is not None:
+            repair_sink["observation"] = observation
     return response, cost_twd
 
 
