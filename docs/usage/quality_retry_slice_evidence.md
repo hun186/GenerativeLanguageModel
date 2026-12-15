@@ -1,0 +1,14 @@
+# Offline repair slice-set evidence contract (#313)
+
+This independent source-preparation candidate does not depend on the unmerged #541 aggregate. The narrow first route is a single-stage, same-concrete-ES-index, single-output repair; split/requeue/multi-stage correlation is not supported. The module is a pure consistency check, not a new production receipt store or an authentication implementation.
+
+- A caller supplies the original scoped repair identity, attempt UUID (canonical hyphenated UUIDv4), claim revision, and the immutable expected ordered slot list with actual Queue claim event IDs (canonical lowercase UUIDv4 hex, 32 characters, as returned by record_queue_transition) and prompt digests. Authentic creation of this manifest at the actual Producer/Queue boundary is future work.
+- A local observation supplies the same scope and slot, claim ID, actual Worker-call UUID hex, prompt digest and result digest. Authentication of each observation, persisted output bytes and consumed input remains future work. These are not provider HTTP acknowledgements.
+- The check accepts at most 256 expected and observed slots. No truncation, no directory inference or fallback. Empty/duplicate/ambiguous manifests and mismatched/reused observations fail closed. Missing slots yield INCOMPLETE, never proof of no result. Exact matching set yields COMPLETE_SHAPE_ONLY, not a quality verdict, not a permission to settle, not a proof that the merged output matches these results.
+- Even a syntactically valid complete set can be fabricated by a caller. No raw content or identifiers in returned diagnostic; no I/O, HMAC/signing, ledger mutation, provider call, ES/SQL/Queue action, manual reset, startup recovery or automatic dispatch. Existing Worker, audit and sink semantics unchanged.
+
+Next gates: actual immutable source/queue handoff and Worker result provenance; merge-input/result binding; exact full-candidate quality evaluation; accepted sink confirmation; crash/replay and operator authorization. Only complete, explicitly rejected document repair may debit once. Per-slice, lower-level retry, transport failure or ambiguous writeback never debit. #541 delivery and #524 security candidate remain separate.
+
+Regression: one/two/20/256 slots, arbitrary order, missing slots, duplicates, unexpected slot, stale scope/claim/prompt, reused call ID, malformed fields, privacy-safe summary, bounded inputs. Hosted Linux and Windows focused quality contract commands include these tests. Fresh CI and exact formal review required; no production acceptance.
+
+Review correction: both expected and observed Queue claim IDs use the existing 32-character UUIDv4 hex representation, distinct from the repair attempt UUID. A real disposable TODO→RUNNING claim and verified_claim_observation regression supplies actual Queue IDs; Worker results remain synthetic. No scheduler change.
