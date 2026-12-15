@@ -19,6 +19,7 @@ from czjLLM.handlers.handle_txt_file import handle_single_input_file  # 延用�
 #from czjLLM.prompt_pipeline.pipeline_controller import get_combined_result_path
 from czjLLM.utilities.path_utils import get_combined_result_path
 from czjLLM.reduction.execution import ExecutionCancelled
+from czjLLM.prompt_pipeline.repair_generation import RepairGenerationCapture, RepairGenerationUnavailable
 
 
 
@@ -65,9 +66,18 @@ def _prompt_wait_seconds(ctx) -> float:
     except (TypeError, ValueError):
         return 30.0
 
-def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, source_inputs: dict[str, str] | None = None):
+def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, source_inputs: dict[str, str] | None = None, *, repair_capture=None):
     """切片 -> 建 TODO -> 登錄 registry 與 meter（使用 per-row ctx overlay，避免 deepcopy/Queue 錯誤）"""
 
+    # Explicit development entry only; no existing Producer caller supplies it.
+    if repair_capture is not None:
+        if (type(repair_capture) is not RepairGenerationCapture
+                or str(getattr(ctx, "mode", "")).lower() != "es"
+                or _explicit_stage_flow(ctx) or source_inputs
+                or bool(getattr(ctx, "mock_llm_mode", False))
+                or not hasattr(registry, "reserve_repair_handoff")):
+            raise RepairGenerationUnavailable("repair generation unavailable")
+        repair_capture.start(text, ctx.task)
     temp_dir = os.path.join(ctx.llm_source_dir, "cache")
     fin_dir  = os.path.join(ctx.llm_source_finished_dir, "cache")
 
@@ -90,7 +100,8 @@ def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, sour
         base_dir=temp_dir,
         index=idx,
         row_key=pk,
-        prefix=f"excel_input_{run_id}",
+        prefix=(f"excel_input_{run_id}_{repair_capture.generation_id}"
+                if repair_capture is not None else f"excel_input_{run_id}"),
     )
     main_name = getMFNFromFN(temp_txt_path)
 
@@ -102,6 +113,7 @@ def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, sour
         main_file_name=main_name,
     )
     row_ctx.stage_source_inputs = source_inputs or {}
+    row_ctx._repair_generation_capture = repair_capture
 
     # mock 模式：直接建立單一 TODO prompt，跳過切片/模板互動流程
     if bool(getattr(ctx, "mock_llm_mode", False)):
@@ -172,6 +184,8 @@ def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, sour
         ),
         timeout_sec=slice_timeout
     )
+    if not ok and repair_capture is not None:
+        repair_capture.abandon()
     if not ok and why == "timeout":
         try:
             faulthandler.dump_traceback(file=getattr(ctx, "_faulthandler_fp", None) or sys.stderr)
@@ -201,6 +215,8 @@ def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, sour
 
     todo_count = _todo_txt_count(todo_dir)
     if not item_dir or not os.path.isdir(todo_dir) or todo_count == 0:
+        if repair_capture is not None:
+            repair_capture.abandon()
         temp_size = os.path.getsize(temp_txt_path) if os.path.isfile(temp_txt_path) else -1
         tlog_warn(
             f"❌ TODO 未產生或為空（{main_name} / pk={pk}），略過此列以避免卡死。"
@@ -209,6 +225,15 @@ def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, sour
         )
         return 0
 
+    repair_handoffs = None
+    if repair_capture is not None:
+        try:
+            repair_handoffs = repair_capture.seal(item_dir)
+        except RepairGenerationUnavailable:
+            return 0
+        if len(repair_handoffs) != todo_count:
+            repair_capture.abandon()
+            return 0
     total_chunks = todo_count
 
     # 先以 row_ctx 推導預期合併輸出路徑（單階段/多階段都會用到）
@@ -240,7 +265,10 @@ def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, sour
     # 同時若 combine 途中刪除 prompt item 目錄，row_merger 仍可用後續更新的
     # CombBackFN 寫回 SQL。
     handoffs = row_ctx._json_source_handoffs
-    if handoffs and hasattr(registry, "take_source_handoff"):
+    if repair_handoffs is not None:
+        registry.add(item_dir, pk, temp_txt_path, comb_back_fn,
+                     source_handoffs=handoffs, repair_handoffs=repair_handoffs)
+    elif handoffs and hasattr(registry, "take_source_handoff"):
         registry.add(item_dir, pk, temp_txt_path, comb_back_fn, source_handoffs=handoffs)
     else:
         registry.add(item_dir, pk, temp_txt_path, comb_back_fn)
