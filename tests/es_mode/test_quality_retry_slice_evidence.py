@@ -21,7 +21,7 @@ def fixture(count=2):
     identity = RetryIdentity("PRIVATE_SOURCE", "multidim_event_json", "a"*64, "quality-v1")
     scope = RepairEvidenceScope(identity, uid(1000), 2)
     manifest = SliceManifest(scope, tuple(
-        ExpectedSlice(i, uid(i+1), f"{i:064x}") for i in range(count)))
+        ExpectedSlice(i, uid(i+1, hex_form=True), f"{i:064x}") for i in range(count)))
     observations = tuple(
         LocalSliceObservation(scope, item.slot, item.queue_claim_event_id,
                               uid(item.slot+2000, hex_form=True),
@@ -74,7 +74,7 @@ def test_conflicting_or_replayed_shape_never_returns_complete(change):
                   "other_output":{"output_col":"other"}}
         bad = (a,replace(b,scope=replace(scope,identity=replace(scope.identity,**fields[change]))))
     elif change == "wrong_claim":
-        bad = (a,replace(b,queue_claim_event_id=uid(4001)))
+        bad = (a,replace(b,queue_claim_event_id=uid(4001, hex_form=True)))
     elif change == "wrong_prompt":
         bad = (a,replace(b,prompt_sha256="d"*64))
     elif change == "reused_worker":
@@ -99,7 +99,8 @@ def test_manifest_rejects_ambiguity_and_unbounded_input():
 
 
 @pytest.mark.parametrize("field,value", [
-    ("slot",True), ("slot",-1), ("queue_claim_event_id","not-uuid"),
+    ("slot",True), ("slot",-1), ("queue_claim_event_id","not-uuid"), ("queue_claim_event_id",uid(1)),
+    ("queue_claim_event_id","0"*32),
     ("worker_call_id",uid(1)), ("worker_call_id","0"*32),
     ("prompt_sha256","A"*64), ("result_sha256","private raw result"),
 ])
@@ -107,3 +108,45 @@ def test_invalid_observation_values_are_rejected(field,value):
     _,items = fixture()
     with pytest.raises(SliceEvidenceUnavailable):
         replace(items[0],**{field:value})
+
+
+def test_expected_slice_refuses_hyphenated_queue_claim_id():
+    with pytest.raises(SliceEvidenceUnavailable):
+        ExpectedSlice(0, uid(1), "a"*64)
+
+
+def test_real_queue_claim_ids_match_manifest_contract(tmp_path):
+    """Use the actual Queue handoff, not a fabricated receipt format."""
+    from hashlib import sha256
+    from pathlib import Path
+
+    from czjLLM.prompt_pipeline.runtime_support.prompt_queue import pick_and_claim_next_prompts
+    from czjLLM.prompt_pipeline.runtime_support.queue_observation import verified_claim_observation
+
+    item = tmp_path / "item"
+    todo = item / "TODO"
+    todo.mkdir(parents=True)
+    for slot in range(2):
+        (todo / f"{slot}.txt").write_bytes(f"private prompt {slot}".encode("utf-8"))
+    ids = {}
+    claimed = pick_and_claim_next_prompts([str(item)], claim_ids_out=ids)
+    assert len(claimed) == len(ids) == 2
+    expected = []
+    for running, item_dir in sorted(claimed):
+        path = Path(running)
+        claim = ids[running]
+        assert len(claim) == 32
+        assert verified_claim_observation(path, claim) == claim
+        expected.append(ExpectedSlice(int(path.stem), claim,
+                                      sha256(path.read_bytes()).hexdigest()))
+    manifest = SliceManifest(fixture()[0].scope, tuple(expected))
+    # Worker results are still synthetic: the actual Queue claim alone
+    # does not authenticate the result or establish the full repair lineage.
+    observations = tuple(
+        LocalSliceObservation(manifest.scope, part.slot, part.queue_claim_event_id,
+                              uid(2000+part.slot, hex_form=True),
+                              part.prompt_sha256, "b"*64)
+        for part in expected)
+    assert inspect_repair_slice_shape(manifest, observations).shape is SliceSetShape.COMPLETE_SHAPE_ONLY
+    assert not list(todo.glob("*.txt"))
+    assert all(Path(path).is_file() for path, _ in claimed)

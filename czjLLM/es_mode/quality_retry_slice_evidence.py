@@ -64,7 +64,7 @@ class ExpectedSlice:
 
     def __post_init__(self):
         _slot(self.slot)
-        _uuid(self.queue_claim_event_id)
+        _uuid(self.queue_claim_event_id, hex_form=True)
         _digest(self.prompt_sha256)
 
 
@@ -93,7 +93,7 @@ class LocalSliceObservation:
     def __post_init__(self):
         _require(type(self.scope) is RepairEvidenceScope)
         _slot(self.slot)
-        _uuid(self.queue_claim_event_id)
+        _uuid(self.queue_claim_event_id, hex_form=True)
         _uuid(self.worker_call_id, hex_form=True)
         _digest(self.prompt_sha256)
         _digest(self.result_sha256)
