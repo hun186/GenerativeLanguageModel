@@ -138,3 +138,132 @@ def test_abandoned_timeout_cannot_publish_late_receipt(tmp_path, monkeypatch):
     with pytest.raises(RepairGenerationUnavailable):
         pending[0]()
     assert reg.list_items() == {}
+
+# Direct Producer -> real filesystem Queue -> one-shot verified handoff.
+# No Consumer or LLM dispatch is enabled by these fixtures.
+from czjLLM.prompt_pipeline.runtime_support import prompt_queue as queue
+from czjLLM.prompt_pipeline.runtime_support.queue_observation import verified_claim_observation
+from czjLLM.prompt_pipeline.repair_generation import take_verified_repair_handoff
+
+
+def generated_row(tmp_path, monkeypatch):
+    ctx = setup(tmp_path, monkeypatch, ["one", "two"])
+    reg = ItemsRegistry()
+    evidence = capture("one\r\ntwo")
+    assert run(ctx, reg, "one\r\ntwo", evidence) == 2
+    item, = reg.list_items()
+    return reg, item, evidence
+
+
+def claim_one(reg, item):
+    ids = {}
+    jobs = queue.pick_and_claim_next_prompts(
+        [item], per_round_limit=1, claim_ids_out=ids,
+        source_receipt_registry=reg, repair_receipt_registry=reg)
+    return jobs, ids
+
+
+def test_actual_producer_queue_verified_handoff(tmp_path, monkeypatch):
+    reg, item, evidence = generated_row(tmp_path, monkeypatch)
+    ids = {}
+    jobs = queue.pick_and_claim_next_prompts([item], claim_ids_out=ids,
+        source_receipt_registry=reg, repair_receipt_registry=reg)
+    assert len(jobs) == len(ids) == 2
+    claims = set()
+    for path, root in jobs:
+        claim = ids[path]
+        assert root == item
+        assert verified_claim_observation(path, claim) == claim
+        assert take_verified_repair_handoff(reg, item, path, uuid4().hex) is None
+        record = take_verified_repair_handoff(reg, item, path, claim)
+        assert record.receipt.generation_id == evidence.generation_id
+        assert record.receipt.basename == Path(path).name
+        assert record.queue_claim_event_id == claim
+        assert take_verified_repair_handoff(reg, item, path, claim) is None
+        claims.add(claim)
+    assert len(claims) == 2
+
+
+def test_explicit_claim_map_required_before_move(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="explicit claim map"):
+        queue.pick_and_claim_next_prompts([item], repair_receipt_registry=reg)
+    assert (Path(item)/"TODO"/"0.txt").is_file()
+    assert not (Path(item)/"RUNNING").exists()
+
+
+@pytest.mark.parametrize("when", ["before_move", "after_move", "after_bind"])
+def test_tampered_prompt_never_yields_repair_handoff(tmp_path, monkeypatch, when):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    def mutate(path):
+        p = Path(path)
+        info = p.stat()
+        raw = p.read_bytes()
+        p.write_bytes(bytes([raw[0]^1])+raw[1:])
+        import os
+        os.utime(p, ns=(info.st_atime_ns, info.st_mtime_ns))
+    if when == "before_move":
+        mutate(Path(item)/"TODO"/"0.txt")
+    elif when == "after_move":
+        real = queue.record_queue_transition
+        def changed(path, *args, **kwargs):
+            mutate(path)
+            return real(path, *args, **kwargs)
+        monkeypatch.setattr(queue, "record_queue_transition", changed)
+    jobs, ids = claim_one(reg, item)
+    assert len(jobs) == 1
+    path, _ = jobs[0]
+    if when == "after_bind":
+        mutate(path)
+    assert take_verified_repair_handoff(reg, item, path, ids[path]) is None
+
+
+def test_claim_observation_failure_forfeits_fresh_receipt(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    monkeypatch.setattr(queue, "record_queue_transition", lambda *a, **k: False)
+    jobs, ids = claim_one(reg, item)
+    assert len(jobs) == 1 and ids == {}
+    assert reg.reserve_repair_handoff(item, "0.txt") is None
+
+
+def test_failed_move_retires_reservation(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    real = queue._claim_regular_source_no_clobber
+    def fail_first(src, dst):
+        return False if src.name == "0.txt" else real(src, dst)
+    monkeypatch.setattr(queue, "_claim_regular_source_no_clobber", fail_first)
+    jobs, _ = claim_one(reg, item)
+    assert len(jobs) == 1 and Path(jobs[0][0]).name == "1.txt"
+    monkeypatch.setattr(queue, "_claim_regular_source_no_clobber", real)
+    jobs, ids = claim_one(reg, item)
+    path, _ = jobs[0]
+    assert Path(path).name == "0.txt"
+    assert take_verified_repair_handoff(reg, item, path, ids[path]) is None
+
+
+def test_same_bytes_requeue_cannot_restore_old_generation(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    jobs, ids = claim_one(reg, item)
+    path, _ = jobs[0]
+    old = ids[path]
+    Path(path).rename(Path(item)/"TODO"/"0.txt")
+    jobs, ids = claim_one(reg, item)
+    new = ids[path]
+    assert new != old
+    # Old content-based Queue observation alone can still match.
+    assert verified_claim_observation(path, old) == old
+    assert take_verified_repair_handoff(reg, item, path, old) is None
+    assert take_verified_repair_handoff(reg, item, path, new) is None
+
+
+def test_reregister_between_move_and_bind_rejects_old_ticket(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    real = queue.record_queue_transition
+    def replace_registration(*args, **kwargs):
+        reg.add(item, "new-pk", "tmp", "out")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(queue, "record_queue_transition", replace_registration)
+    jobs, ids = claim_one(reg, item)
+    path, _ = jobs[0]
+    assert reg.get(item)["pk"] == "new-pk"
+    assert take_verified_repair_handoff(reg, item, path, ids[path]) is None

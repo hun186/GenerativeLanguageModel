@@ -142,12 +142,22 @@ def require_no_pending_todo_sources(item_dirs) -> None:
 def pick_and_claim_next_prompts(
     item_dirs, per_round_limit=128, *, claim_ids_out=None,
     excluded_todo_sources=None, source_receipt_registry=None,
+    repair_receipt_registry=None,
 ):
     """
     從各 item_dir 的 TODO 中挑選檔案，只領取不會覆寫 RUNNING 的檔案。
     同一 item 下名稱相同的巢狀 TODO 保留原狀，須先排除歧義。
     回傳 [(pf_running, item_dir), ...]，其中 pf_running 位於 RUNNING 目錄。
     """
+    # Explicit evidence-only opt-in. No current Consumer passes this keyword.
+    # Without the actual current claim ID map there is no defensible handoff.
+    if repair_receipt_registry is not None:
+        if type(claim_ids_out) is not dict:
+            raise ValueError("repair claim observation requires explicit claim map")
+        from czjLLM.prompt_pipeline.repair_generation import (
+            reserve_generated_repair_handoff, bind_generated_repair_claim,
+            retire_generated_repair_handoff,
+        )
     claimed = []
     # The legacy queue flattens nested TODO names into RUNNING/<basename>.
     # More than one real successful claim can therefore share a destination.
@@ -194,45 +204,58 @@ def pick_and_claim_next_prompts(
                     )
                 except Exception:
                     pass
-            if not _claim_regular_source_no_clobber(src_p, dst_p):
-                continue
-            # Another Worker may publish Success and release its former
-            # RUNNING file between the above existence check and our exclusive
-            # claim. Claiming is then possible only AFTER that old output is
-            # already present. Recheck *after* the successful claim and restore
-            # our source to its exact original TODO path before dispatching.
-            # Do not create a claim event, Worker call or false completion.
-            if prior_success.exists() or prior_success.is_symlink():
-                if not _claim_regular_source_no_clobber(dst_p, src_p):
-                    # Preserve all evidence; never schedule an ambiguous
-                    # RUNNING/Success pair or silently report it as claimed.
-                    raise QueueClaimRollbackError("queue claim collision recovery incomplete")
-                continue
-
-            # Observe the real completed rename without changing the legacy
-            # scheduling behavior. A duplicate destination (even when its
-            # earlier observation write failed) is never safe to attribute.
-            dst_key = str(dst_p)
-            if claim_ids_out is not None:
-                if dst_key in seen_destinations or dst_key in claim_ids_out:
-                    ambiguous_destinations.add(dst_key)
-                    claim_ids_out.pop(dst_key, None)
-                seen_destinations.add(dst_key)
-            try:
-                claim_id = record_queue_transition(
-                    dst_p, "claimed", previous_path=src_p,
-                    return_event_id=claim_ids_out is not None,
+            repair_ticket = None
+            if repair_receipt_registry is not None:
+                repair_ticket = reserve_generated_repair_handoff(
+                    repair_receipt_registry, str(item_dir), src_p,
                 )
-                if (claim_ids_out is not None and
-                        dst_key not in ambiguous_destinations and
-                        isinstance(claim_id, str)):
-                    claim_ids_out[dst_key] = claim_id
-                    if fresh_source_receipt is not None and src_p.parent == todo:
-                        source_receipt_registry.bind_source_claim(
-                            str(item_dir), dst_p.name, claim_id, fresh_source_receipt,
-                        )
-            except Exception:
-                pass
+            try:
+                if not _claim_regular_source_no_clobber(src_p, dst_p):
+                    continue
+                # Another Worker may publish Success and release its former
+                # RUNNING file between the above existence check and our exclusive
+                # claim. Claiming is then possible only AFTER that old output is
+                # already present. Recheck *after* the successful claim and restore
+                # our source to its exact original TODO path before dispatching.
+                # Do not create a claim event, Worker call or false completion.
+                if prior_success.exists() or prior_success.is_symlink():
+                    if not _claim_regular_source_no_clobber(dst_p, src_p):
+                        # Preserve all evidence; never schedule an ambiguous
+                        # RUNNING/Success pair or silently report it as claimed.
+                        raise QueueClaimRollbackError("queue claim collision recovery incomplete")
+                    continue
+
+                # Observe the real completed rename without changing the legacy
+                # scheduling behavior. A duplicate destination (even when its
+                # earlier observation write failed) is never safe to attribute.
+                dst_key = str(dst_p)
+                if claim_ids_out is not None:
+                    if dst_key in seen_destinations or dst_key in claim_ids_out:
+                        ambiguous_destinations.add(dst_key)
+                        claim_ids_out.pop(dst_key, None)
+                    seen_destinations.add(dst_key)
+                try:
+                    claim_id = record_queue_transition(
+                        dst_p, "claimed", previous_path=src_p,
+                        return_event_id=claim_ids_out is not None,
+                    )
+                    if (claim_ids_out is not None and
+                            dst_key not in ambiguous_destinations and
+                            isinstance(claim_id, str)):
+                        claim_ids_out[dst_key] = claim_id
+                        if repair_ticket is not None:
+                            bind_generated_repair_claim(
+                                repair_receipt_registry, repair_ticket, dst_p, claim_id,
+                            )
+                        if fresh_source_receipt is not None and src_p.parent == todo:
+                            source_receipt_registry.bind_source_claim(
+                                str(item_dir), dst_p.name, claim_id, fresh_source_receipt,
+                            )
+                except Exception:
+                    pass
+            finally:
+                if repair_ticket is not None:
+                    retire_generated_repair_handoff(repair_receipt_registry, repair_ticket)
             claimed.append((str(dst_p), str(item_dir)))
             if len(claimed) >= per_round_limit:
                 return claimed

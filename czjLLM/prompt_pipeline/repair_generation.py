@@ -188,3 +188,100 @@ class RepairGenerationCapture:
         except Exception:
             self.abandon()
             raise RepairGenerationUnavailable("repair generation unavailable") from None
+
+@dataclass(frozen=True)
+class ClaimedRepairSlice:
+    """One local claim handoff, not authorization or a Worker result."""
+    receipt: GeneratedRepairSlice = field(repr=False)
+    registry_generation: str = field(repr=False)
+    queue_claim_event_id: str = field(repr=False)
+
+
+def _matches_generated_file(receipt, path):
+    try:
+        p = Path(path)
+        _require(type(receipt) is GeneratedRepairSlice
+                 and type(receipt.scope) is RepairEvidenceScope
+                 and p.name == receipt.basename)
+        identity, raw = _read_snapshot(p)
+        return (identity == receipt.file_identity
+                and _sha(raw) == receipt.raw_sha256
+                and _text_sha(_normalize(raw.decode("utf-8"))) == receipt.prompt_text_sha256)
+    except Exception:
+        return False
+
+
+def reserve_generated_repair_handoff(registry, item_dir, source):
+    """Consume a fresh slot before the real move, even if validation fails."""
+    from .runtime_support.load_meter import RepairReservation
+
+    ticket = None
+    try:
+        p = Path(source)
+        root = Path(item_dir)
+        ticket = registry.reserve_repair_handoff(str(item_dir), p.name)
+        if (type(ticket) is RepairReservation
+                and ticket.item_dir == str(item_dir)
+                and ticket.basename == p.name
+                and p.parent == root / "TODO"
+                and _matches_generated_file(ticket.receipt, p)):
+            return ticket
+    except Exception:
+        pass
+    retire_generated_repair_handoff(registry, ticket)
+    return None
+
+
+def retire_generated_repair_handoff(registry, ticket):
+    # A successful bind already consumed the reservation; retirement is then
+    # a no-op. A failed move or observation must not leave a usable ticket.
+    if ticket is not None:
+        try:
+            registry.retire_repair_handoff(ticket)
+        except Exception:
+            pass
+
+
+def bind_generated_repair_claim(registry, ticket, prompt_file, claim_id):
+    """Bind only the explicit current Queue observation and original file."""
+    from .runtime_support.queue_observation import verified_claim_observation
+    from .runtime_support.load_meter import RepairReservation
+
+    try:
+        p = Path(prompt_file)
+        if (type(ticket) is RepairReservation
+                and p.parent == Path(ticket.item_dir) / "RUNNING"
+                and p.name == ticket.basename
+                and _matches_generated_file(ticket.receipt, p)
+                and verified_claim_observation(p, claim_id) == claim_id
+                and type(claim_id) is str and bool(claim_id)):
+            return registry.bind_repair_claim(ticket, claim_id) is True
+    except Exception:
+        pass
+    return False
+
+
+def take_verified_repair_handoff(registry, item_dir, prompt_file, claim_id):
+    """Consume once, verify current RUNNING bytes, never search for an ID.
+
+    No post-take generation liveness, effective pipeline/ES reobservation,
+    sent prompt or Worker result proof. A miss must never authorize repair
+    settlement; future dispatch admission is a separate gate.
+    """
+    from .runtime_support.queue_observation import verified_claim_observation
+    from .runtime_support.load_meter import RepairReservation
+
+    try:
+        p = Path(prompt_file)
+        if p.parent != Path(item_dir) / "RUNNING":
+            return None
+        ticket = registry.take_claimed_repair_handoff(str(item_dir), p.name, claim_id)
+        if (type(ticket) is RepairReservation
+                and ticket.item_dir == str(item_dir) and ticket.basename == p.name
+                and _matches_generated_file(ticket.receipt, p)
+                and verified_claim_observation(p, claim_id) == claim_id
+                and type(claim_id) is str and bool(claim_id)):
+            return ClaimedRepairSlice(ticket.receipt, ticket.generation, claim_id)
+    except Exception:
+        pass
+    return None
