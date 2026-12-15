@@ -551,3 +551,13 @@ def test_history_h5e_exact_archive(name,expected):
     assert stem in active and expected in active
     assert len(active.encode("utf-8"))<40000 and len(active.splitlines())<=200
     assert ".codex/archive/*-20261213-history-h5e.md -text" in (_ROOT/".gitattributes").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("name,expected", [("memory", "c03878ba4c832c94705802f45e34f250eb7c4a24"), ("backlog", "012b602aa6db36c38d60c77081d9fb42c812ded2")])
+def test_quality313_exact_precompact_archive(name, expected):
+    stem = f"{name}.md-20261215-quality313-precompact.md"
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha((_ROOT / ".codex" / "archive" / stem).read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
+    assert ".codex/archive/*-20261215-quality313-precompact.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
