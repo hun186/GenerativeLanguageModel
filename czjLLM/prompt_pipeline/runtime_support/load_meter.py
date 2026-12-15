@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from datetime import datetime
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from czjLLM.utilities.atomic_io import atomic_write_json, robust_json_read
@@ -21,6 +22,47 @@ def _normalized_parent_path(filename):
     return str(Path(filename).parent).replace(os.sep, "/")
 
 
+MAX_REPAIR_REGISTRY_SLOTS = 256
+
+
+@dataclass(frozen=True, eq=False)
+class RepairReservation:
+    """Opaque process-local ticket; possession is not repair authorization."""
+    item_dir: str = field(repr=False)
+    basename: str = field(repr=False)
+    generation: str = field(repr=False)
+    receipt: object = field(repr=False)
+
+
+def _valid_repair_claim_id(value):
+    if type(value) is not str or len(value) != 32:
+        return False
+    try:
+        parsed = uuid.UUID(hex=value)
+    except ValueError:
+        return False
+    return parsed.hex == value and parsed.version == 4
+
+
+def _repair_registration(handoffs):
+    """Only freeze bounded caller-supplied receipt references, not their origin.
+
+    A future trusted Producer must provide immutable scope/file receipts.
+    The Registry must not infer provenance from a basename, payload or count.
+    """
+    if handoffs is None:
+        return None
+    if type(handoffs) is not dict or not 1 <= len(handoffs) <= MAX_REPAIR_REGISTRY_SLOTS:
+        raise ValueError("invalid repair registration")
+    if any(type(name) is not str or not name.endswith(".txt")
+           or len(name) > 255 or name in (".txt", "..txt")
+           or any(ch in name for ch in ("/", "\\", "\x00", ":"))
+           or value is None for name, value in handoffs.items()):
+        raise ValueError("invalid repair registration")
+    return {"generation": uuid.uuid4().hex, "pending": dict(handoffs),
+            "reserved": {}, "bound": {}, "used_claims": set()}
+
+
 class ItemsRegistry:
     """
     執行緒安全：註冊「每列」的 item 目錄（含 TODO/Success）與對應 pk、暫存 txt。
@@ -30,10 +72,18 @@ class ItemsRegistry:
         self.lock = threading.Lock()
         self._source_handoffs = {}
         self._claimed_source_handoffs = {}
+        self._repair_registrations = {}
         self._items = {}  # item_dir -> {"pk":..., "temp_txt":...}
 
-    def add(self, item_dir, pk, temp_txt, comb_back_fn, *, source_handoffs=None):
+    def add(self, item_dir, pk, temp_txt, comb_back_fn, *, source_handoffs=None,
+            repair_handoffs=None):
+        # Optional, process-local evidence path; no new caller is enabled.
+        # Validate before replacing an existing row.
+        repair = _repair_registration(repair_handoffs)
         with self.lock:
+            self._repair_registrations.pop(item_dir, None)
+            if repair is not None:
+                self._repair_registrations[item_dir] = repair
             self._items[item_dir] = {
                 "pk": pk,
                 "temp_txt": temp_txt,
@@ -78,6 +128,70 @@ class ItemsRegistry:
                 self._claimed_source_handoffs.pop(item_dir, None)
             return bound[1] if bound is not None and bound[0] == claim_id else None
 
+    def reserve_repair_handoff(self, item_dir, basename):
+        """Consume fresh registration slot before an explicit claim attempt.
+
+        A subsequent attempt for this slot retires older reserved/bound
+        evidence, even if it has no fresh receipt. Never infer a generation
+        from the current filename. Legacy source handoffs are independent.
+        """
+        with self.lock:
+            row = self._repair_registrations.get(item_dir)
+            if row is None:
+                return None
+            row["reserved"].pop(basename, None)
+            row["bound"].pop(basename, None)
+            if basename not in row["pending"]:
+                return None
+            ticket = RepairReservation(item_dir, basename, row["generation"],
+                                       row["pending"].pop(basename))
+            row["reserved"][basename] = ticket
+            return ticket
+
+    def bind_repair_claim(self, ticket, claim_id):
+        """Bind a current exact ticket once. Caller verifies actual Queue I/O."""
+        if type(ticket) is not RepairReservation or not _valid_repair_claim_id(claim_id):
+            return False
+        with self.lock:
+            row = self._repair_registrations.get(ticket.item_dir)
+            if (row is None or row["generation"] != ticket.generation
+                    or row["reserved"].get(ticket.basename) is not ticket
+                    or claim_id in row["used_claims"]):
+                return False
+            row["reserved"].pop(ticket.basename)
+            row["bound"][ticket.basename] = (claim_id, ticket)
+            # Keep IDs after take, bounded by the original manifest size.
+            row["used_claims"].add(claim_id)
+            return True
+
+    def retire_repair_handoff(self, ticket):
+        """Failed/abandoned claim cannot retry with the same reservation."""
+        if type(ticket) is not RepairReservation:
+            return False
+        with self.lock:
+            row = self._repair_registrations.get(ticket.item_dir)
+            if (row is None or row["generation"] != ticket.generation
+                    or row["reserved"].get(ticket.basename) is not ticket):
+                return False
+            row["reserved"].pop(ticket.basename)
+            return True
+
+    def take_claimed_repair_handoff(self, item_dir, basename, claim_id):
+        """Return the exact one-shot ticket, not an authenticated result.
+
+        A mismatched lookup does not consume another claim. The caller must
+        independently verify raw file identity/bytes and explicit Queue
+        receipt, and must not use a taken ticket to authorize settlement.
+        """
+        if not _valid_repair_claim_id(claim_id):
+            return None
+        with self.lock:
+            row = self._repair_registrations.get(item_dir)
+            bound = row["bound"].get(basename) if row else None
+            if bound is None or bound[0] != claim_id:
+                return None
+            return row["bound"].pop(basename)[1]
+
     def list_items(self):
         with self.lock:
             return dict(self._items)
@@ -94,6 +208,7 @@ class ItemsRegistry:
     def remove(self, item_dir):
         with self.lock:
             self._items.pop(item_dir, None)
+            self._repair_registrations.pop(item_dir, None)
             self._source_handoffs.pop(item_dir, None)
             self._claimed_source_handoffs.pop(item_dir, None)
 
