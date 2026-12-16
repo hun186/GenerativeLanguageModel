@@ -158,7 +158,7 @@ def _combine_step_debug_enabled(ctx) -> bool:
     return _truthy_debug_flag(getattr(ctx, "combine_debug", False))
 
 
-def combine_api_finished_item(item: str, ctx) -> str:
+def combine_api_finished_item(item: str, ctx, *, repair_merge_capture=None) -> str:
     import json
     import os
     import threading
@@ -176,6 +176,11 @@ def combine_api_finished_item(item: str, ctx) -> str:
     item_p = Path(item)
     suc_dir = item_p / "Success"
     out_path = None
+
+    if repair_merge_capture is not None:
+        from czjLLM.prompt_pipeline.repair_worker_evidence import RepairMergeCapture
+        if type(repair_merge_capture) is not RepairMergeCapture:
+            raise ValueError("invalid repair merge capture")
 
     combine_step_debug = _combine_step_debug_enabled(ctx)
 
@@ -233,6 +238,9 @@ def combine_api_finished_item(item: str, ctx) -> str:
                 merge_slices=should_merge_slices(ctx),
             )
         )
+
+        if repair_merge_capture is not None:
+            repair_merge_capture.begin(item, reduction_config.enabled)
 
         checkpoint(
             "before-detect-json-mode",
@@ -302,10 +310,9 @@ def combine_api_finished_item(item: str, ctx) -> str:
                 exists=p.exists(),
             )
 
-            text = safe_read_text(
-                p,
-                encoding="utf-8",
-                logger=print,
+            text = (
+                repair_merge_capture.read(p) if repair_merge_capture is not None
+                else safe_read_text(p, encoding="utf-8", logger=print)
             )
 
             checkpoint(
@@ -792,12 +799,18 @@ def combine_api_finished_item(item: str, ctx) -> str:
             combined_chars=len(combined_text),
         )
 
+        if repair_merge_capture is not None:
+            repair_merge_capture.before_write(out_path, combined_text)
+
         safe_atomic_write_text(
             out_path,
             combined_text,
             encoding="utf-8",
             logger=print,
         )
+
+        if repair_merge_capture is not None:
+            repair_merge_capture.after_write(out_path)
 
         checkpoint(
             "after-atomic-write",
@@ -897,6 +910,8 @@ def combine_api_finished_item(item: str, ctx) -> str:
         return str(out_path)
 
     except BaseException as ex:
+        if repair_merge_capture is not None:
+            repair_merge_capture.invalidate()
         if isinstance(ex, MultidimEventSchemaError):
             # This is a completed LLM slice with an invalid Event reference,
             # not a crash that benefits from a full repeated traceback.
