@@ -679,6 +679,25 @@ def test_non_json_actual_merged_artifact_is_unavailable(tmp_path, monkeypatch):
         observe_merged_candidate(SimpleNamespace(ctx=SimpleNamespace()), None, merge, "output")
 
 
+@pytest.mark.parametrize("case", ["direct", "transport_changed", "unattested_hook"])
+def test_json_worker_direct_parse_is_not_repair(tmp_path, monkeypatch, case):
+    task = "fixture task to json format"
+    reg, item, _ = generated_row(tmp_path, monkeypatch, task=task)
+    raw = '{"value": 1}'
+    response = ("<think>hidden</think>" + raw if case == "transport_changed" else raw)
+    w, _, _, seen = actual_worker_fixture(tmp_path, monkeypatch, response_text=response,
+                                         row=(reg, item))
+    w.task = task
+    w.allow_to_retry = True
+    if case == "unattested_hook":
+        monkeypatch.setattr(w, "handle_json_output", lambda value: ([], value))
+    result = w.proc()
+    assert result["ok"] and len(seen) == 1
+    if case == "direct":
+        assert result["local_repair_evidence"].result_file_sha256 == hashlib.sha256(raw.encode()).hexdigest()
+    else:
+        assert "local_repair_evidence" not in result
+
 # Actual local Producer/Consumer/combiner and v2 SQLite CAS. Only source
 # reobservation and execution fingerprint are substituted at their boundaries;
 # no live ES, model, or production ledger is exercised.

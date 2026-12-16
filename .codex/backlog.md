@@ -163,7 +163,4 @@
 
 - Exact precompact backlog.md-20261215-quality313-precompact.md (012b602aa6db36c38d60c77081d9fb42c812ded2); all preceding open work and archive references recoverable.
 
-
-
-
-- #313 #548/#549 accepted; #550 merge provenance/#551 structural quality awaiting exact CI/parent acceptance; stacked v2 disposable merged rejection settlement and replay/lost ACK fixtures pending. Still open: authoritative source/pipeline/execution, actual sink ACK/accepted settlement, manual reset/audit, cross-host recovery, retention, production gates and physical H100/Windows. No live activation. Exact preceding backlog in archive backlog.md-20261216-merged-settlement-precompact.md.
+- #313 #549 main CI PASS; #550/#551 CI corrective synced; #552 v2 rejection CAS pending full CI. Accepted sink ACK, source/pipeline authority, reset/audit, recovery, physical H100/Windows and production activation remain open. #536 frozen. Archives: backlog.md-20261216-merge-ci-precompact.md (7a955c3dec39a73e5568f3f93a4ef98a86220b94); backlog.md-20261216-merged-settlement-precompact.md (961a8c23d61863f268a316a140c74903b38c780c); backlog.md-20261216-settlement-ci-reconcile.md (ed2e7e13938cd5d42c567611010a7c0648f91bdd).

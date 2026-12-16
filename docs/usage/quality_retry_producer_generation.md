@@ -35,3 +35,7 @@ The explicit read-only observer uses the completed merge capture's own artifact 
 ## Disposable actual merged rejection settlement
 
 Explicit fixture-only v2 SQLite settlement invokes the existing read-only scope inspection with the actual merged candidate observer (no supplied payload/verdict), requires exact scope, attempt, revision, policy and IN_FLIGHT state, and finalizes only a definite structural/required-output rejection. The existing atomic CAS and per-attempt rejection receipt debit exactly once; receipt readback is required. Accepted/unavailable or stale evidence leaves the claim unresolved, not a successful sink ACK. Failed acknowledgement may have committed: inspect the existing receipt, never blind retry. Tests compose actual local merge and real SQLite with substituted source/fingerprint and model boundaries, including lost ACK and replay. No production caller, automatic dispatch, live ES/SQL, reset, uncertain reconciliation or activation.
+
+### CI corrective reconciliation
+
+Synchronize exact corrected #550/#551 parents, including direct unchanged JSON validation evidence and archive budget gates. No change to rejection settlement algorithm. Fresh full CI and formal review required; prior failure remains historical evidence.

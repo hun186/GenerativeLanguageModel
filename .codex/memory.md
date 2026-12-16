@@ -157,8 +157,4 @@
 
 - Archive-first #313 compaction: exact prior memory.md-20261215-quality313-precompact.md (c03878ba4c832c94705802f45e34f250eb7c4a24) and backlog.md-20261215-quality313-precompact.md (012b602aa6db36c38d60c77081d9fb42c812ded2); original blobs retained, Windows -text and hash regression. Only historical #313 summaries compacted; all open production constraints preserved.
 
-
-- #549 accepted main 1c6e0d05d63632baf63e635d2fee96f1b4d7ba4a, exact CI 49693088203/scan 49693088220 and formal clean review, readback tree da27fffe39084dec464d51fab7b8c9df417a31ca. Candidate next opt-in legacy merge read/write association with same generation and actual source/output bytes; local historical proof only, reduction unsupported, no quality/sink/settlement authority. Hosted and parent postmerge CI pending; #536 frozen.
-
-
-- #313: #548/#549 accepted through main 1c6e0d05; #550 bef0390 and #551 8d0eb91 formal Code Review/scan PASS, full CI and parent postmerge pending. New stacked v2 disposable actual merged rejection CAS/receipt candidate; source/fingerprint and model substituted in tests, no live writes or activation. #536 frozen. Archive-first compaction preserved exact prior .codex/archive/memory.md-20261216-merged-settlement-precompact.md (blob 234982ea7c95d085a65ff83bd7be8161111adae9) and backlog.md-20261216-merged-settlement-precompact.md (blob 961a8c23d61863f268a316a140c74903b38c780c); only superseded #313 summaries consolidated.
+- #313 #549 main CI PASS; #550/#551 CI corrective synced; #552 v2 rejection CAS pending full CI. Accepted sink ACK, source/pipeline authority, reset/audit, recovery, physical H100/Windows and production activation remain open. #536 frozen. Archives: memory.md-20261216-merge-ci-precompact.md (2d12956781425a1a107bd8b960e4b622292ac70c); memory.md-20261216-merged-settlement-precompact.md (234982ea7c95d085a65ff83bd7be8161111adae9); memory.md-20261216-settlement-ci-reconcile.md (ace2023fa2d7e31a84c536354c610a7005fe27c8).
