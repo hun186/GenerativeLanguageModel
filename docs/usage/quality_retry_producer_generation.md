@@ -39,3 +39,7 @@ Explicit fixture-only v2 SQLite settlement invokes the existing read-only scope 
 ### CI corrective reconciliation
 
 Synchronize exact corrected #550/#551 parents, including direct unchanged JSON validation evidence and archive budget gates. No change to rejection settlement algorithm. Fresh full CI and formal review required; prior failure remains historical evidence.
+
+### Disposable single-update ACK observation
+
+Explicit fixture-only single-document `_id` same-concrete-index route uses actual merged artifact, quality/source/ledger re-observation, real Sink normalization and document construction, realtime input/sequence/primary-term read, no upsert, no SDK retry or conflict retry, exact one update and HTTP 200 updated per-document response with complete shard success and version advancement. No legacy buffer, no runtime caller, no durable accepted settlement. Any missing/conflicting/transport/noop response or post-call scope change is unavailable (may have applied); same capture cannot replay. Tests substitute the ES SDK client and source/fingerprint observations; no live ES or real model. Future work: authenticated source/execution and durable success receipt plus uncertainty reconciliation; no production activation.

@@ -590,3 +590,13 @@ def test_settlement_reconcile_exact_archive(name, stamp, expected):
     assert stem in active and expected in active
     assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
     assert f".codex/archive/*-{stamp}.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("name,expected", [("memory","8d409bc38bcdc76d4a0447afe8b15e41849bb2a5"),("backlog","fbf891782b7af4dd4b6380fc2316d9d5e6f52ace")])
+def test_ack_precompact_exact_archive(name, expected):
+    stem = f"{name}.md-20261216-ack-precompact.md"
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha((_ROOT / ".codex" / "archive" / stem).read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
+    assert ".codex/archive/*-20261216-ack-precompact.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()

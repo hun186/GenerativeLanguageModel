@@ -799,3 +799,105 @@ def test_actual_merged_rejection_disposable_sqlite(tmp_path, monkeypatch, case):
             assert reopened.read_rejection_receipt(scope.identity,
                        attempt_id=scope.attempt_id, claim_revision=2) is None
     assert sink._buffer == []
+
+
+# Explicit single-document ACK fixture. No live endpoint or automatic caller.
+from czjLLM.es_mode.quality_merged_write_ack import (
+    DisposableMergedWriteCapture, MergedWriteAckUnavailable,
+)
+
+
+@pytest.mark.parametrize("case", ["accepted", "noop", "wrong_id", "partial",
+                                  "timeout", "conflict", "wrong_claim",
+                                  "source_mismatch", "tamper", "source_after",
+                                  "status", "wrong_version"])
+def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
+    class Adapter(ElasticsearchPendingPolicyMixin):
+        pass
+    class Client:
+        def __init__(self):
+            self.calls = []
+        def options(self, **kwargs):
+            assert kwargs == {"max_retries": 0, "retry_on_timeout": False}
+            return self
+        def get(self, **kwargs):
+            assert kwargs == {"index": "fixture", "id": "doc", "realtime": True}
+            return SimpleNamespace(meta=SimpleNamespace(status=200), body={
+                "_index": "fixture", "_id": "doc", "found": True,
+                "_seq_no": 7, "_primary_term": 2, "_version": 4,
+                "_source": {"body": "changed" if case == "source_mismatch" else "one\r\ntwo"}})
+        def update(self, **kwargs):
+            self.calls.append(kwargs)
+            if case in {"timeout", "conflict"}:
+                raise OSError("fixture uncertain response")
+            return SimpleNamespace(meta=SimpleNamespace(status=201 if case == "status" else 200),
+                body={"_index": "fixture", "_id": "other" if case == "wrong_id" else "doc",
+                      "result": "noop" if case == "noop" else "updated",
+                      "_seq_no": 8, "_primary_term": 2,
+                      "_version": 7 if case == "wrong_version" else 5,
+                      "_shards": {"total": 2, "successful": 1 if case == "partial" else 2,
+                                  "failed": 1 if case == "partial" else 0}})
+    adapter = Adapter()
+    adapter.es = Client()
+    col = "multidim_event_json"
+    adapter.cfg = {"src_index": "fixture", "tgt_index": "fixture",
+                   "id_col": "_id", "input_col": "body", "output_col": col,
+                   "rerun": {"enable": True, "required_output_checks": ["article_title"]}}
+    sink = ESSink(SimpleNamespace(_es_adapter=adapter, output_profile="multidim_event"),
+                  adapter.es, "fixture", col)
+    version = observe_candidate_rule_version(sink, adapter, col)
+    payload = {"article_date_iso": None, "article_date_precision": "unknown",
+               "article_title": "fixture title", "Event": [{"event_id": "E1",
+                   "time_raw": "2026-01-01", "time_iso": "2026-01-01", "time_precision": "day"}]}
+    task = "fixture task to json format"
+    reg, item, consumer = _completed_consumer_capture(
+        tmp_path, monkeypatch, response=json.dumps(payload), task=task,
+        output_col=col, rule_version=version)
+    merge = RepairMergeCapture(consumer)
+    ctx = SimpleNamespace(task=task, prompt_dir=str(tmp_path/"prompt"),
+        temp_txt_finished_dir=str(tmp_path/"combined"), PGMSubDir=str(tmp_path),
+        debug=True, merge_slices=False)
+    out = combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
+    scope = merge.evidence.scope
+    digest = hashlib.sha256(json.dumps(["es-input-v1", [("body", "one\r\ntwo")]],
+        ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    source = SourceInputObservation(SourceObservation("cluster","index","fixture","doc"), digest)
+    adapter.observe_quality_retry_inputs = lambda *a, **kw: (
+        replace(source, input_sha256="b"*64) if case == "source_after" and adapter.es.calls else source)
+    monkeypatch.setattr(budget, "reobserve_computed_es_execution_fingerprint", lambda *a: "a"*64)
+    policy = RetryPolicy(enabled=True, max_failed_repairs=2)
+    store = DisposableQualityLedger(tmp_path/"ack.db", b"disposable-fixture-only"*3,
+                                    create=True, receipt_history=True)
+    store.transition(scope.identity, expected_revision=0, operation="observe_initial",
+                     result=QualityResult.REJECTED, failure_code="PROFILE_REJECTED")
+    state = store.transition(scope.identity, expected_revision=1, operation="claim",
+                             policy=policy, verified_attempt_id=scope.attempt_id)
+    claim = DisposableClaim(scope.identity, scope.attempt_id, state.revision, 0, policy)
+    if case == "wrong_claim":
+        claim = replace(claim, attempt_id=str(uuid4()))
+    if case == "tamper":
+        Path(out).write_text("{}", encoding="utf-8")
+    capture_ack = DisposableMergedWriteCapture()
+    def observe():
+        return capture_ack.observe(sink, adapter, store, policy, claim=claim, merge=merge,
+            logical_id="doc", expected_input="one\r\ntwo", expected_stage_inputs={}, output_col=col)
+    if case == "accepted":
+        ack = observe()
+        assert ack.scope == scope and ack.result_sha256 == merge.evidence.result_sha256
+        assert (ack.seq_no, ack.primary_term, ack.version) == (8, 2, 5)
+        assert len(ack.action_sha256) == 64
+    else:
+        with pytest.raises(MergedWriteAckUnavailable):
+            observe()
+    before_write = case in {"wrong_claim", "source_mismatch", "tamper"}
+    assert len(adapter.es.calls) == (0 if before_write else 1)
+    if adapter.es.calls:
+        action = adapter.es.calls[0]
+        assert action["index"] == "fixture" and action["id"] == "doc"
+        assert action["if_seq_no"] == 7 and action["if_primary_term"] == 2
+        assert action["doc_as_upsert"] is False and action["retry_on_conflict"] == 0
+        assert col in action["doc"] and "body" not in action["doc"]
+    with pytest.raises(MergedWriteAckUnavailable):
+        observe()
+    assert len(adapter.es.calls) == (0 if before_write else 1)
+    assert store.read(scope.identity) == state and sink._buffer == []
