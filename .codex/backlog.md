@@ -162,3 +162,5 @@
 - Exact archive backlog.md-20261213-history-h5e.md (ae52076a87adb44b559cae37cae2f61ee917b1a5).
 
 - Exact precompact backlog.md-20261215-quality313-precompact.md (012b602aa6db36c38d60c77081d9fb42c812ded2); all preceding open work and archive references recoverable.
+
+- #313 delivery update: #548 aggregate accepted and postmerge CI PASS; #544–547 preserved as superseded. #549 optional Consumer candidate requires fresh exact CI/scan/formal Review after Linux serial batch regression. Multiprocess/live provider, actual merge provenance, complete-document quality/sink settlement, reset audit and physical gates remain open; no production activation.
