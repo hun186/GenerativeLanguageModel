@@ -16,12 +16,12 @@ from czjLLM.prompt_pipeline.runtime_support.load_meter import ItemsRegistry
 from czjLLM.sql_mode.runtime import scheduler
 
 
-def capture(text, task="fixture task"):
+def capture(text, task="fixture task", output_col="output", rule_version="v1"):
     digest = hashlib.sha256(json.dumps(["es-input-v1", [("body", text)]],
         ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
     source = SourceInputObservation(SourceObservation("cluster","index","fixture","doc"), digest)
     scope = RepairEvidenceScope(RetryIdentity(source.scoped_document_revision(),
-        "output", "a"*64, "v1"), str(uuid4()), 2)
+        output_col, "a"*64, rule_version), str(uuid4()), 2)
     return RepairGenerationCapture(scope, source, input_col="body", expected_input=text, task=task)
 
 
@@ -146,10 +146,11 @@ from czjLLM.prompt_pipeline.runtime_support.queue_observation import verified_cl
 from czjLLM.prompt_pipeline.repair_generation import take_verified_repair_handoff
 
 
-def generated_row(tmp_path, monkeypatch):
+def generated_row(tmp_path, monkeypatch, *, task="fixture task", output_col="output", rule_version="v1"):
     ctx = setup(tmp_path, monkeypatch, ["one", "two"])
+    ctx.task = task
     reg = ItemsRegistry()
-    evidence = capture("one\r\ntwo")
+    evidence = capture("one\r\ntwo", task, output_col, rule_version)
     assert run(ctx, reg, "one\r\ntwo", evidence) == 2
     item, = reg.list_items()
     return reg, item, evidence
@@ -418,8 +419,10 @@ from czjLLM.prompt_pipeline.repair_worker_evidence import ConsumerRepairCapture
 import threading
 
 
-def _completed_consumer_capture(tmp_path, monkeypatch):
-    reg, item, _ = generated_row(tmp_path, monkeypatch)
+def _completed_consumer_capture(tmp_path, monkeypatch, *, response="answer", task="fixture task",
+                                output_col="output", rule_version="v1"):
+    reg, item, _ = generated_row(tmp_path, monkeypatch, task=task,
+                                output_col=output_col, rule_version=rule_version)
     capture = ConsumerRepairCapture(reg, item)
     seen = []
     def create(**kwargs):
@@ -427,7 +430,7 @@ def _completed_consumer_capture(tmp_path, monkeypatch):
         return SimpleNamespace(
             usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2, total_tokens=5),
             choices=[SimpleNamespace(finish_reason="stop",
-                message=SimpleNamespace(content="answer"))])
+                message=SimpleNamespace(content=response))])
     monkeypatch.setattr(llm_caller, "OpenAI", lambda **kw: SimpleNamespace(
         chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
     monkeypatch.setattr(llm_caller, "_create_http_client", lambda: object())
@@ -441,7 +444,7 @@ def _completed_consumer_capture(tmp_path, monkeypatch):
         operation(meter)
         return meter
     monkeypatch.setattr(pc, "meter_update", meter_update)
-    ctx = SimpleNamespace(task="fixture task", n_process=1, max_tokens=1024,
+    ctx = SimpleNamespace(task=task, n_process=1, max_tokens=1024,
         model_spec={"base_url":["http://offline.invalid"], "model_name":"qwen3-fixture",
                     "num_ctx":2048}, PGMSubDir=str(tmp_path), removeFinPromptFile=True)
     ids = {}
@@ -600,3 +603,77 @@ def test_real_combiner_local_repair_evidence(tmp_path, monkeypatch, fault):
     with pytest.raises(LocalRepairDocumentUnavailable):
         combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
     assert merge.evidence is None
+
+
+from czjLLM.es_mode.adapters.pending_policy import ElasticsearchPendingPolicyMixin
+from czjLLM.es_mode.runtime.sinks.es_sink import ESSink
+from czjLLM.es_mode.quality_candidate_observation import (
+    CandidateOutcome, observe_candidate_rule_version,
+)
+from czjLLM.es_mode.quality_merged_candidate_observation import (
+    MergedCandidateUnavailable, observe_merged_candidate,
+)
+
+
+@pytest.mark.parametrize("case", ["accepted", "profile_rejected", "required_rejected",
+                                  "tamper", "rule_change", "wrong_output", "stage"])
+def test_actual_merged_candidate_existing_quality_rules(tmp_path, monkeypatch, case):
+    class Adapter(ElasticsearchPendingPolicyMixin):
+        pass
+    adapter = Adapter()
+    adapter.es = object()  # No external service or write method exists.
+    col = "multidim_event_json"
+    adapter.cfg = {"src_index": "index", "tgt_index": "index", "output_col": col,
+                   "rerun": {"enable": True,
+                             "required_output_checks": ["article_title"]}}
+    sink_ctx = SimpleNamespace(_es_adapter=adapter, output_profile="multidim_event")
+    sink = ESSink(sink_ctx, adapter.es, "index", col)
+    version = observe_candidate_rule_version(sink, adapter, col)
+    payload = {"article_date_iso": None, "article_date_precision": "unknown",
+               "article_title": "fixture title", "Event": [{
+                   "event_id": "E1", "time_raw": "2026-01-01",
+                   "time_iso": "2026-01-01", "time_precision": "day"}]}
+    if case == "profile_rejected":
+        payload.pop("Event")
+    if case == "required_rejected":
+        payload.pop("article_title")
+    task = "fixture task to json format"
+    reg, item, consumer = _completed_consumer_capture(
+        tmp_path, monkeypatch, response=json.dumps(payload), task=task,
+        output_col=col, rule_version=version)
+    merge = RepairMergeCapture(consumer)
+    ctx = SimpleNamespace(task=task, prompt_dir=str(tmp_path/"prompt"),
+        temp_txt_finished_dir=str(tmp_path/"combined"), PGMSubDir=str(tmp_path),
+        debug=True, merge_slices=False)
+    out = combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
+    if case == "tamper":
+        Path(out).write_text("{}", encoding="utf-8")
+    if case == "rule_change":
+        adapter.cfg["rerun"]["required_output_checks"] = ["Event.time_iso"]
+    if case == "stage":
+        sink_ctx.sql_writeback_source = "stage"
+    if case in {"tamper", "rule_change", "wrong_output", "stage"}:
+        with pytest.raises(MergedCandidateUnavailable):
+            observe_merged_candidate(sink, adapter, merge,
+                                     "wrong" if case == "wrong_output" else col)
+    else:
+        observed = observe_merged_candidate(sink, adapter, merge, col)
+        assert observed.outcome is {
+            "accepted": CandidateOutcome.STRUCTURALLY_ACCEPTED,
+            "profile_rejected": CandidateOutcome.PROFILE_REJECTED,
+            "required_rejected": CandidateOutcome.REQUIRED_OUTPUT_REJECTED,
+        }[case]
+        assert observed.result_sha256 == hashlib.sha256(Path(out).read_bytes()).hexdigest()
+        assert observed.scope == merge.evidence.scope
+    assert sink._buffer == []
+
+
+def test_non_json_actual_merged_artifact_is_unavailable(tmp_path, monkeypatch):
+    reg, item, consumer = _completed_consumer_capture(tmp_path, monkeypatch)
+    merge = RepairMergeCapture(consumer)
+    ctx = SimpleNamespace(task="fixture task", prompt_dir=str(tmp_path/"prompt"),
+        temp_txt_finished_dir=str(tmp_path/"combined"), PGMSubDir=str(tmp_path),
+        debug=True, merge_slices=False)
+    combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
+    with pytest.raises(MergedCandidateUnavailable):
+        observe_merged_candidate(SimpleNamespace(ctx=SimpleNamespace()), None, merge, "output")

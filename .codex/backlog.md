@@ -166,3 +166,5 @@
 - #313 delivery update: #548 aggregate accepted and postmerge CI PASS; #544–547 preserved as superseded. #549 optional Consumer candidate requires fresh exact CI/scan/formal Review after Linux serial batch regression. Multiprocess/live provider, actual merge provenance, complete-document quality/sink settlement, reset audit and physical gates remain open; no production activation.
 
 - #313 #549 accepted; next candidate actual legacy combiner local source/output association only. Complete-document quality including semantic/JSON fallback, current source/pipeline attestation, durable sink ACK/settlement, audit/reset, physical and activation gates remain open. No real model, H100 or production writes.
+
+- #313 next stacked candidate binds the actual merged bytes to existing structural quality observation; no settlement yet. Source/pipeline reobservation, exact claim/SQLite rejection CAS and sink ACK reconciliation remain separate; no production activation.

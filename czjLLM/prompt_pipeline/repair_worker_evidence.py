@@ -514,3 +514,19 @@ class RepairMergeCapture:
         except Exception:
             self.invalidate()
             raise LocalRepairDocumentUnavailable("local repair merge unavailable") from None
+
+
+    def artifact_snapshot(self):
+        """Read the captured output path, never a caller-supplied substitute.
+
+        Historical byte association only; the Registry/workspace may already
+        have been retired. No liveness or sink authority is inferred.
+        """
+        try:
+            self._require(self._state == "complete" and self._evidence is not None)
+            identity, raw = _read_snapshot(self._output[0])
+            self._require(_sha(raw) == self._output[1] == self._evidence.result_sha256)
+            return self._evidence, identity, raw
+        except Exception:
+            self.invalidate()
+            raise LocalRepairDocumentUnavailable("local repair merge unavailable") from None
