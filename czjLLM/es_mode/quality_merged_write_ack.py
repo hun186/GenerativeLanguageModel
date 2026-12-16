@@ -21,6 +21,7 @@ from .quality_output_profile_observation import (
 from .quality_retry_budget_inspection import _inspect
 from .quality_retry_contract import Phase, RetryPolicy
 from .quality_retry_disposable_claim import DisposableClaim
+from .quality_retry_sqlite_proof import LocalSendReservation
 from .quality_retry_slice_evidence import RepairEvidenceScope
 from .quality_retry_source_observation import (
     SourceInputObservation, _input_snapshot, extract_by_path,
@@ -159,7 +160,6 @@ class DisposableMergedWriteCapture:
                      and merge.artifact_snapshot() == (artifact, identity, raw)
                      and sink._buffer == [] and sink._buffer_bytes == 0)
             if ledger.send_reservation_history_enabled:
-                from .quality_retry_sqlite_proof import LocalSendReservation
                 ledger.reserve_send(
                     claim.identity, attempt_id=claim.attempt_id,
                     expected_revision=claim.revision, policy=policy,

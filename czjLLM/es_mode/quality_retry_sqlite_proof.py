@@ -673,6 +673,11 @@ class DisposableQualityLedger:
                 and kwargs.get("result") in (QualityResult.ACCEPTED, QualityResult.ACCEPTED_UNKNOWN_DATE)):
             raise LedgerUnavailable("local accepted receipt required")
 
+        if operation == "accept_merged_ack":
+            # Lazy import avoids a module initialization cycle; import failures
+            # must remain visible outside the transaction exception handler.
+            from .quality_merged_write_ack import DisposableMergedWriteCapture, LocalMergedWriteAck
+
         con = self._connect()
         try:
             con.execute("BEGIN IMMEDIATE")
@@ -689,8 +694,6 @@ class DisposableQualityLedger:
             accepted_receipt = None
             opts = dict(kwargs)
             if operation == "accept_merged_ack":
-                # Lazy import avoids a dependency cycle with the observation API.
-                from .quality_merged_write_ack import DisposableMergedWriteCapture, LocalMergedWriteAck
                 capture = opts.pop("capture")
                 if type(capture) is not DisposableMergedWriteCapture:
                     raise LedgerUnavailable("local accepted receipt unavailable")
