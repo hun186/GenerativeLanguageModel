@@ -371,3 +371,146 @@ class ConsumerRepairCapture:
                 self._bytes = 0
         except Exception:
             self.invalidate()
+
+
+@dataclass(frozen=True)
+class LocalMergedRepairEvidence:
+    """Historical local read/write association; never a quality or sink ACK."""
+    scope: object = field(repr=False)
+    generation_id: str = field(repr=False)
+    slices: tuple = field(repr=False)
+    result_sha256: str = field(repr=False)
+
+
+class RepairMergeCapture:
+    """Explicit single-use observation for the existing legacy combiner.
+
+    Only a completed Consumer capture is accepted. No production caller,
+    authenticated origin, atomic cross-file snapshot or durable authority.
+    Unsupported or inconsistent evidence fails the explicit disposable call,
+    without changing the uninstrumented legacy path.
+    """
+
+    def __init__(self, consumer):
+        self._state = "new"
+        self._evidence = None
+        self._consumer = consumer
+        self._seen = {}
+        self._snapshot = None
+        self._expected = {}
+
+    @property
+    def evidence(self):
+        return self._evidence
+
+    def invalidate(self):
+        self._state = "invalid"
+        self._evidence = None
+
+    def _require(self, condition):
+        if not condition:
+            self.invalidate()
+            raise LocalRepairDocumentUnavailable("local repair merge unavailable")
+
+    def _current(self):
+        c = self._consumer
+        self._require(type(c) is ConsumerRepairCapture and c._current()
+                      and c._registry.repair_dispatch_snapshot(c._item) == self._snapshot)
+
+    def begin(self, item, reduction_enabled):
+        from czjLLM.es_mode.quality_retry_slice_evidence import SliceSetShape
+        try:
+            c = self._consumer
+            self._require(self._state == "new" and type(c) is ConsumerRepairCapture
+                          and str(item) == c._item and not reduction_enabled
+                          and c.observation is not None
+                          and c.observation.shape is SliceSetShape.COMPLETE_SHAPE_ONLY)
+            self._snapshot = c._registry.repair_dispatch_snapshot(c._item)
+            self._current()
+            generation, expected, taken = self._snapshot
+            receipts, claims = dict(expected), dict(taken)
+            self._expected = {e.claim.receipt.basename: e for e in c.completed_evidence}
+            self._require(len(self._expected) == len(c.completed_evidence) == len(receipts)
+                          == len(claims) and set(self._expected) == set(receipts) == set(claims))
+            for name, e in self._expected.items():
+                claim_id, ticket = claims[name]
+                self._require(e.claim.receipt == receipts[name] == ticket.receipt
+                              and e.claim.registry_generation == generation == ticket.generation
+                              and e.claim.queue_claim_event_id == claim_id)
+            self._state = "reading"
+            self._check_sources()
+        except Exception:
+            self.invalidate()
+            raise LocalRepairDocumentUnavailable("local repair merge unavailable") from None
+
+    def _check_sources(self):
+        from .repair_generation import _safe
+        self._current()
+        root = Path(self._consumer._item)
+        _safe(root / "Success")
+        self._require({p.name for p in (root / "Success").iterdir()} == set(self._expected))
+        for folder in ("TODO", "RUNNING"):
+            p = root / folder
+            _safe(p)
+            self._require(not p.exists() or (p.is_dir() and not any(p.iterdir())))
+
+    def read(self, path):
+        from .repair_generation import _normalize
+        try:
+            self._require(self._state == "reading")
+            self._current()
+            p = Path(path)
+            self._require(p.parent == Path(self._consumer._item) / "Success"
+                          and p.name in self._expected and p.name not in self._seen)
+            identity, raw = _read_snapshot(p)
+            self._require(_sha(raw) == self._expected[p.name].result_file_sha256)
+            text = _normalize(raw.decode("utf-8"))
+            self._seen[p.name] = identity
+            return text
+        except Exception:
+            self.invalidate()
+            raise LocalRepairDocumentUnavailable("local repair merge unavailable") from None
+
+    def before_write(self, path, text):
+        from .repair_generation import _safe
+        import os
+        try:
+            self._require(self._state == "reading" and set(self._seen) == set(self._expected))
+            self._check_sources()
+            root = Path(self._consumer._item)
+            for name, identity in self._seen.items():
+                current, raw = _read_snapshot(root / "Success" / name)
+                self._require(current == identity and _sha(raw) == self._expected[name].result_file_sha256)
+            self._current()
+            p = Path(path)
+            _safe(p)
+            self._require(root.resolve() not in (p.resolve(), *p.resolve().parents))
+            self._require(_bounded_text(text))
+            # Match the existing text-mode writer, including Windows newlines.
+            raw = text.replace("\n", os.linesep).encode("utf-8")
+            self._require(0 < len(raw) <= MAX_PROMPT_BYTES)
+            self._output = (p, _sha(raw))
+            self._state = "writing"
+        except Exception:
+            self.invalidate()
+            raise LocalRepairDocumentUnavailable("local repair merge unavailable") from None
+
+    def after_write(self, path):
+        try:
+            self._require(self._state == "writing" and Path(path) == self._output[0])
+            self._check_sources()
+            root = Path(self._consumer._item)
+            for name, identity in self._seen.items():
+                current, raw = _read_snapshot(root / "Success" / name)
+                self._require(current == identity and _sha(raw) == self._expected[name].result_file_sha256)
+            _, raw = _read_snapshot(Path(path))
+            self._require(_sha(raw) == self._output[1])
+            self._current()
+            ordered = tuple(sorted(self._expected.values(), key=lambda e: e.claim.receipt.slot))
+            first = ordered[0].claim.receipt
+            self._evidence = LocalMergedRepairEvidence(first.scope, first.generation_id,
+                                                       ordered, self._output[1])
+            self._state = "complete"
+        except Exception:
+            self.invalidate()
+            raise LocalRepairDocumentUnavailable("local repair merge unavailable") from None

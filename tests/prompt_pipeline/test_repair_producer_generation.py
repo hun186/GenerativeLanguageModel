@@ -418,7 +418,7 @@ from czjLLM.prompt_pipeline.repair_worker_evidence import ConsumerRepairCapture
 import threading
 
 
-def test_consumer_live_refill_collects_actual_worker_receipts(tmp_path, monkeypatch):
+def _completed_consumer_capture(tmp_path, monkeypatch):
     reg, item, _ = generated_row(tmp_path, monkeypatch)
     capture = ConsumerRepairCapture(reg, item)
     seen = []
@@ -455,6 +455,11 @@ def test_consumer_live_refill_collects_actual_worker_receipts(tmp_path, monkeypa
     assert len(capture.completed_evidence) == 2
     assert capture._results == {} and capture._bytes == 0
     assert meter["queue"]["completed"] == 2
+    return reg, item, capture
+
+
+def test_consumer_live_refill_collects_actual_worker_receipts(tmp_path, monkeypatch):
+    _completed_consumer_capture(tmp_path, monkeypatch)
 
 
 def test_consumer_capture_missing_return_cannot_recover_from_success(tmp_path, monkeypatch):
@@ -557,3 +562,41 @@ def test_linux_consumer_capture_before_meter_ack(tmp_path, monkeypatch, limit, d
                               (2, SliceSetShape.COMPLETE_SHAPE_ONLY, 2)] if limit == 1
                              else [(2, SliceSetShape.COMPLETE_SHAPE_ONLY, 2)])
     assert capture._results == {} and capture._bytes == 0
+
+
+# Actual legacy combiner, using the actual Consumer/Worker fixture above.
+from czjLLM.prompt_pipeline.repair_worker_evidence import RepairMergeCapture
+from czjLLM.utilities import combine_utils
+
+
+@pytest.mark.parametrize("fault", ["none", "tamper", "extra", "retired", "write_mismatch"])
+def test_real_combiner_local_repair_evidence(tmp_path, monkeypatch, fault):
+    reg, item, consumer = _completed_consumer_capture(tmp_path, monkeypatch)
+    merge = RepairMergeCapture(consumer)
+    ctx = SimpleNamespace(task="fixture task", prompt_dir=str(tmp_path/"prompt"),
+        temp_txt_finished_dir=str(tmp_path/"combined"), PGMSubDir=str(tmp_path),
+        debug=True, merge_slices=False)
+    if fault == "tamper":
+        (Path(item)/"Success"/"0.txt").write_text("different", encoding="utf-8")
+    elif fault == "extra":
+        (Path(item)/"Success"/"other.txt").write_text("extra", encoding="utf-8")
+    elif fault == "retired":
+        reg.reserve_repair_handoff(item, "0.txt")
+    elif fault == "write_mismatch":
+        real = combine_utils.safe_atomic_write_text
+        def wrong(path, text, **kw):
+            return real(path, "different", **kw)
+        monkeypatch.setattr(combine_utils, "safe_atomic_write_text", wrong)
+    if fault != "none":
+        with pytest.raises(LocalRepairDocumentUnavailable):
+            combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
+        assert merge.evidence is None
+        return
+    out = combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
+    assert Path(out).read_text(encoding="utf-8") == "answer\nanswer\n"
+    assert merge.evidence.result_sha256 == hashlib.sha256(Path(out).read_bytes()).hexdigest()
+    assert tuple(e.claim.receipt.slot for e in merge.evidence.slices) == (0, 1)
+    assert merge.evidence.scope == consumer.completed_evidence[0].claim.receipt.scope
+    with pytest.raises(LocalRepairDocumentUnavailable):
+        combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
+    assert merge.evidence is None
