@@ -215,3 +215,159 @@ def inspect_local_repair_document(registry, item_dir, results):
         return observation
     except Exception:
         raise LocalRepairDocumentUnavailable("local repair document unavailable") from None
+
+MAX_CONSUMER_CAPTURE_BYTES = 16_000_000
+
+
+class ConsumerRepairCapture:
+    """Explicit, single-row, process-local observation of real Consumer returns.
+
+    Construct only for a disposable, already registered generation. The
+    existing runtime does not construct or enable this object. It never
+    authorizes dispatch, changes retries, writes a sink or settles a ledger.
+    Only Consumer coordinator callbacks use it; never send it to Workers.
+    """
+
+    def __init__(self, registry, item_dir):
+        from .repair_generation import GeneratedRepairSlice
+        from czjLLM.es_mode.quality_retry_slice_evidence import MAX_SLICES
+
+        snapshot = registry.repair_dispatch_snapshot(str(item_dir))
+        if (snapshot is None or snapshot[2] or not 1 <= len(snapshot[1]) <= MAX_SLICES
+                or any(type(value) is not GeneratedRepairSlice for _, value in snapshot[1])):
+            raise LocalRepairDocumentUnavailable("local repair document unavailable")
+        self._registry = registry
+        self._item = str(item_dir)
+        self._initial = snapshot[:2]
+        self._paths = {str(Path(self._item) / "RUNNING" / name)
+                       for name, _ in snapshot[1]}
+        self._issued = {}
+        self._results = {}
+        self._bytes = 0
+        self._invalid = False
+        self._observation = inspect_local_repair_document(registry, self._item, ())
+        self._completed_evidence = ()
+
+    @property
+    def observation(self):
+        """Historical local shape observed before Meter ACK, not current authority."""
+        return self._observation
+
+    @property
+    def completed_evidence(self):
+        """Bounded digest-only evidence; callers must revalidate before further use."""
+        return self._completed_evidence
+
+    def invalidate(self):
+        self._invalid = True
+        self._results.clear()
+        self._issued.clear()
+        self._bytes = 0
+        self._observation = None
+        self._completed_evidence = ()
+
+    def _current(self):
+        snapshot = self._registry.repair_dispatch_snapshot(self._item)
+        return not self._invalid and snapshot is not None and snapshot[:2] == self._initial
+
+    # Narrow adapter for the existing optional Queue observation entry.
+    # Unrelated rows must not consume their independent repair receipts.
+    def reserve_repair_handoff(self, item_dir, basename):
+        if str(item_dir) != self._item:
+            return None
+        if not self._current():
+            self.invalidate()
+            return None
+        return self._registry.reserve_repair_handoff(item_dir, basename)
+
+    def bind_repair_claim(self, ticket, claim_id):
+        if ticket.item_dir != self._item or not self._current():
+            self.invalidate()
+            return False
+        return self._registry.bind_repair_claim(ticket, claim_id)
+
+    def retire_repair_handoff(self, ticket):
+        return self._registry.retire_repair_handoff(ticket)
+
+    def worker_kwargs(self, registry, item_dir, prompt_file, claim_id):
+        from .repair_generation import take_verified_repair_handoff
+
+        if str(item_dir) != self._item:
+            return {}
+        try:
+            path = str(prompt_file)
+            if (registry is not self._registry or not self._current()
+                    or path not in self._paths or path in self._issued
+                    or self._completed_evidence):
+                raise LocalRepairDocumentUnavailable("local repair document unavailable")
+            claim = take_verified_repair_handoff(registry, item_dir, path, claim_id)
+            if claim is None:
+                raise LocalRepairDocumentUnavailable("local repair document unavailable")
+            self._issued[path] = claim
+            return {"repair_claimed_slice": claim}
+        except Exception:
+            self.invalidate()
+            return {}
+
+    def observe_batch(self, batch, results):
+        """Consume actual normalized Worker envelopes before completion Meter ACK.
+
+        Missing, duplicate, contradictory or over-budget returns irreversibly
+        invalidate this capture. No inference from queue counts or Success alone.
+        Temporary raw output references are bounded and released on completion
+        or invalidation; nothing is logged/persisted here.
+        """
+        if self._invalid:
+            return
+        try:
+            selected = [str(path) for path, item in batch if str(item) == self._item]
+            if not selected:
+                return
+            if (not self._current() or self._completed_evidence
+                    or len(selected) != len(set(selected))
+                    or any(path not in self._issued or path in self._results for path in selected)):
+                raise LocalRepairDocumentUnavailable("local repair document unavailable")
+            matches = {}
+            for result in results or ():
+                if type(result) is not dict:
+                    continue
+                path = result.get("prompt_file")
+                if path not in selected:
+                    continue
+                if path in matches:
+                    raise LocalRepairDocumentUnavailable("local repair document unavailable")
+                matches[path] = result
+            if set(matches) != set(selected):
+                raise LocalRepairDocumentUnavailable("local repair document unavailable")
+            for path, result in matches.items():
+                raw = result.get("raw")
+                evidence = raw.get("local_repair_evidence") if type(raw) is dict else None
+                output = result.get("output")
+                if (type(evidence) is not LocalWorkerRepairEvidence
+                        or evidence.claim != self._issued[path] or not _bounded_text(output)):
+                    raise LocalRepairDocumentUnavailable("local repair document unavailable")
+                self._bytes += len(output.encode("utf-8"))
+                if self._bytes > MAX_CONSUMER_CAPTURE_BYTES:
+                    raise LocalRepairDocumentUnavailable("local repair document unavailable")
+                # Retain only fields required by the existing document check,
+                # not arbitrary raw Worker metadata.
+                self._results[path] = {
+                    "prompt_file": path, "ok": result.get("ok"), "error": result.get("error"),
+                    "output": output, "raw": {
+                        "promptFile": raw.get("promptFile"), "outputSaveFN": raw.get("outputSaveFN"),
+                        "ok": raw.get("ok"), "error": raw.get("error"),
+                        "output": raw.get("output"), "local_repair_evidence": evidence,
+                    },
+                }
+            observation = inspect_local_repair_document(
+                self._registry, self._item, tuple(self._results.values()))
+            self._observation = observation
+            from czjLLM.es_mode.quality_retry_slice_evidence import SliceSetShape
+            if observation.shape is SliceSetShape.COMPLETE_SHAPE_ONLY:
+                self._completed_evidence = tuple(
+                    result["raw"]["local_repair_evidence"]
+                    for result in self._results.values())
+                self._results.clear()
+                self._bytes = 0
+        except Exception:
+            self.invalidate()

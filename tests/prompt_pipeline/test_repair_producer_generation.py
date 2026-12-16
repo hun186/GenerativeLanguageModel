@@ -411,3 +411,149 @@ def test_document_conflicting_or_retired_evidence_rejected(tmp_path, monkeypatch
                    results[1])
     with pytest.raises(LocalRepairDocumentUnavailable):
         inspect_local_repair_document(reg, item, results)
+
+# Actual Windows live refill callback path with disposable generated row.
+# The existing Consumer scheduler runs its real claims, Workers and Meter ACKs.
+from czjLLM.prompt_pipeline.repair_worker_evidence import ConsumerRepairCapture
+import threading
+
+
+def test_consumer_live_refill_collects_actual_worker_receipts(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    capture = ConsumerRepairCapture(reg, item)
+    seen = []
+    def create(**kwargs):
+        seen.append(kwargs["messages"][1]["content"])
+        return SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2, total_tokens=5),
+            choices=[SimpleNamespace(finish_reason="stop",
+                message=SimpleNamespace(content="answer"))])
+    monkeypatch.setattr(llm_caller, "OpenAI", lambda **kw: SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    monkeypatch.setattr(llm_caller, "_create_http_client", lambda: object())
+    monkeypatch.setattr(pc, "select_idle_ollama_url", lambda *a, **k: "http://offline.invalid")
+    monkeypatch.setattr(pc, "maintain_url_load_lease", lambda *a, **k: nullcontext())
+    monkeypatch.setattr(pc, "release_url_load", lambda *a, **k: None)
+    pk = str(reg.get(item)["pk"])
+    meter = {"queue": {"pending": 2, "running": 0, "completed": 0},
+             "rows": {pk: {"queue_pending": 2, "queue_running": 0, "done": 0, "total": 2}}}
+    def meter_update(_, operation):
+        operation(meter)
+        return meter
+    monkeypatch.setattr(pc, "meter_update", meter_update)
+    ctx = SimpleNamespace(task="fixture task", n_process=1, max_tokens=1024,
+        model_spec={"base_url":["http://offline.invalid"], "model_name":"qwen3-fixture",
+                    "num_ctx":2048}, PGMSubDir=str(tmp_path), removeFinPromptFile=True)
+    ids = {}
+    first = queue.pick_and_claim_next_prompts([item], per_round_limit=1, claim_ids_out=ids,
+                                             repair_receipt_registry=capture)
+    stats = pc._run_windows_live_slot_refill(ctx, reg, str(tmp_path/"meter.json"),
+        threading.Event(), threading.Event(), first=first[0], first_claim_ids=ids,
+        per_round_limit=2, repair_capture=capture)
+    assert stats.claimed == stats.acknowledged == len(seen) == 2
+    assert capture.observation.shape is SliceSetShape.COMPLETE_SHAPE_ONLY
+    assert len(capture.completed_evidence) == 2
+    assert capture._results == {} and capture._bytes == 0
+    assert meter["queue"]["completed"] == 2
+
+
+def test_consumer_capture_missing_return_cannot_recover_from_success(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    capture = ConsumerRepairCapture(reg, item)
+    ids = {}
+    batch = queue.pick_and_claim_next_prompts([item], per_round_limit=1, claim_ids_out=ids,
+                                             repair_receipt_registry=capture)
+    path, _ = batch[0]
+    assert capture.worker_kwargs(reg, item, path, ids[path])
+    capture.observe_batch(batch, ())
+    assert capture.observation is None
+    assert capture.worker_kwargs(reg, item, path, ids[path]) == {}
+    assert capture.completed_evidence == ()
+
+
+def test_consumer_capture_ignores_unrelated_registered_row(tmp_path, monkeypatch):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    capture = ConsumerRepairCapture(reg, item)
+    # Other row's evidence is not consumed by this single-row adapter.
+    reg.add("other-item", "other", "temp", "out", repair_handoffs={"0.txt": object()})
+    assert capture.reserve_repair_handoff("other-item", "0.txt") is None
+    assert reg.reserve_repair_handoff("other-item", "0.txt") is not None
+    assert capture.worker_kwargs(reg, "other-item", "path", uuid4().hex) == {}
+    assert capture.observation.shape is SliceSetShape.INCOMPLETE
+
+# POSIX coordinator entry, real legacy round runner (serial fixture provider).
+# Do not emulate sys.platform or claim multiprocessing/real-provider acceptance.
+import sys
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux Consumer batch entry")
+@pytest.mark.parametrize("limit,drop_return", [(1, False), (2, False), (2, True)])
+def test_linux_consumer_capture_before_meter_ack(tmp_path, monkeypatch, limit, drop_return):
+    reg, item, _ = generated_row(tmp_path, monkeypatch)
+    capture = ConsumerRepairCapture(reg, item)
+    seen = []
+    def create(**kwargs):
+        seen.append(kwargs["messages"][1]["content"])
+        return SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2, total_tokens=5),
+            choices=[SimpleNamespace(finish_reason="stop",
+                message=SimpleNamespace(content="answer"))])
+    monkeypatch.setattr(llm_caller, "OpenAI", lambda **kw: SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    monkeypatch.setattr(llm_caller, "_create_http_client", lambda: object())
+    monkeypatch.setattr(pc, "select_idle_ollama_url", lambda *a, **k: "http://offline.invalid")
+    monkeypatch.setattr(pc, "maintain_url_load_lease", lambda *a, **k: nullcontext())
+    monkeypatch.setattr(pc, "release_url_load", lambda *a, **k: None)
+    pk = str(reg.get(item)["pk"])
+    meter = {"queue": {"pending": 2, "running": 0, "completed": 0},
+             "rows": {pk: {"queue_pending": 2, "queue_running": 0, "done": 0, "total": 2}}}
+    before_ack = []
+    def meter_update(_, operation):
+        old = meter["queue"]["completed"]
+        observation = capture.observation
+        operation(meter)
+        new = meter["queue"]["completed"]
+        if new > old:
+            before_ack.append((new, None if observation is None else observation.shape,
+                               0 if observation is None else observation.observed))
+        return meter
+    monkeypatch.setattr(pc, "meter_update", meter_update)
+    monkeypatch.setattr(pc, "meter_read", lambda _: meter)
+    if drop_return:
+        real_round = pc._run_legacy_leaf_round
+        def missing_return(ctx, jobs):
+            results = real_round(ctx, jobs)
+            return results[:-1]
+        monkeypatch.setattr(pc, "_run_legacy_leaf_round", missing_return)
+    real_pick = pc.pick_and_claim_next_prompts
+    picks = []
+    def bounded_pick(*args, **kwargs):
+        picks.append(1)
+        if len(picks) > 8:
+            raise RuntimeError("fixture exceeded expected drain")
+        return real_pick(*args, **kwargs)
+    monkeypatch.setattr(pc, "pick_and_claim_next_prompts", bounded_pick)
+    ctx = SimpleNamespace(task="fixture task", n_process=1, max_tokens=1024,
+        model_spec={"base_url":["http://offline.invalid"], "model_name":"qwen3-fixture",
+                    "num_ctx":2048}, PGMSubDir=str(tmp_path), removeFinPromptFile=True,
+        _queue_claim_blocked_event=threading.Event())
+    stop = threading.Event()
+    stop.set()  # Drain existing work, then exit; no additional Producer.
+    pc.llm_stream_consumer(ctx, reg, str(tmp_path/"meter.json"), stop,
+                           threading.Event(), per_round_limit=limit, repair_capture=capture)
+    assert not ctx._queue_claim_blocked_event.is_set()
+    assert len(seen) == 2
+    assert meter["queue"] == {"pending": 0, "running": 0, "completed": 2}
+    assert meter["rows"][pk]["done"] == 2
+    assert meter["consumer"]["alive"] is False
+    assert {p.name for p in (Path(item)/"Success").iterdir()} == {"0.txt", "1.txt"}
+    if drop_return:
+        assert capture.observation is None and capture.completed_evidence == ()
+        assert before_ack == [(2, None, 0)]
+    else:
+        assert capture.observation.shape is SliceSetShape.COMPLETE_SHAPE_ONLY
+        assert len(capture.completed_evidence) == 2
+        assert before_ack == ([(1, SliceSetShape.INCOMPLETE, 1),
+                              (2, SliceSetShape.COMPLETE_SHAPE_ONLY, 2)] if limit == 1
+                             else [(2, SliceSetShape.COMPLETE_SHAPE_ONLY, 2)])
+    assert capture._results == {} and capture._bytes == 0

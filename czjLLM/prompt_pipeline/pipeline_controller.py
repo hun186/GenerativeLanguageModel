@@ -494,7 +494,7 @@ def _require_recovery_integrity(ctx):
 def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                         stop_event: threading.Event,
                         restart_event: threading.Event,   # ★ 新增
-                        is_sqlite=False, per_round_limit=128):
+                        is_sqlite=False, per_round_limit=128, *, repair_capture=None):
     """
     連續從所有 item_dir 的 TODO 中抓取 prompt 檔，以小批次呼叫 LLM。
     - 僅使用呼叫端傳入的 `meter_fn`（不可於此處重算路徑）
@@ -509,6 +509,10 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
     round_timed_out = False
     MPresult = []
     ok_prompt_files = set()
+    if repair_capture is not None:
+        from .repair_worker_evidence import ConsumerRepairCapture
+        if type(repair_capture) is not ConsumerRepairCapture:
+            raise ValueError("invalid Consumer evidence capture")
 
     try:
         try:
@@ -680,6 +684,7 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                     per_round_limit=(1 if sys.platform.startswith("win") else per_round_limit),
                     claim_ids_out=claimed_evidence,
                     source_receipt_registry=registry,
+                    **({"repair_receipt_registry": repair_capture} if repair_capture is not None else {}),
                 )
             except QueueClaimRollbackError:
                 # Rollback itself failed after a real claim; preserve all
@@ -760,6 +765,7 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                     ctx, registry, meter_fn, stop_event, restart_event,
                     first=batch[0], first_claim_ids=claimed_evidence,
                     per_round_limit=per_round_limit,
+                    **({"repair_capture": repair_capture} if repair_capture is not None else {}),
                 )
                 continue
 
@@ -805,6 +811,8 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                     ),
                     queue_claim_event_id=claimed_evidence.get(pf, ""),
                     dispatch_item_dir=item_dir,
+                    **(repair_capture.worker_kwargs(registry, item_dir, pf, claimed_evidence.get(pf, ""))
+                       if repair_capture is not None else {}),
                     **legacy_rule_worker_kwargs(ctx.task, task_pool=getattr(ctx, "taskSetting", None),
                                                 renderer_pool=taskSetting),
                     **_llm_call_audit_kwargs(ctx),
@@ -840,6 +848,9 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                 tlog_warn(f"❌ run_round 例外：{ex}；將本輪 RUNNING 切片退回 TODO 後重試")
                 #MPresult = []
                 
+            if repair_capture is not None:
+                repair_capture.observe_batch(batch, MPresult)
+
             # ---- 2.5) 以「實際完成」回報（檔案是否仍存在於 TODO）
             # 規則：成功 → 會移除 TODO/建立 Success；失敗 → TODO 留存（或重建），下輪再吃
             '''
@@ -970,6 +981,8 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
             time.sleep(0.01)
 
     except Exception as ex:
+        if repair_capture is not None:
+            repair_capture.invalidate()
         # If a marker is corrupt/unreadable, even the quarantine state cannot
         # be persisted. Always signal coordinator terminal incompleteness,
         # otherwise producer/backpressure can wait on an orphaned consumer.
@@ -3131,7 +3144,7 @@ def _run_legacy_leaf_round(ctx, jobs):
 
 def _run_windows_live_slot_refill(
     ctx, registry, meter_fn, stop_event, restart_event, *,
-    first, first_claim_ids, per_round_limit,
+    first, first_claim_ids, per_round_limit, repair_capture=None,
 ):
     """Real Queue claims and per-Worker ACKs before another slot is dispatched.
 
@@ -3183,6 +3196,7 @@ def _run_windows_live_slot_refill(
                 eligible, per_round_limit=1, claim_ids_out=claim_ids,
                 excluded_todo_sources=protected_children,
                 source_receipt_registry=registry,
+                **({"repair_receipt_registry": repair_capture} if repair_capture is not None else {}),
             )
             if not next_batch:
                 return None
@@ -3213,6 +3227,8 @@ def _run_windows_live_slot_refill(
             ),
             queue_claim_event_id=receipt,
             dispatch_item_dir=item_dir,
+            **(repair_capture.worker_kwargs(registry, item_dir, pf, receipt)
+               if repair_capture is not None else {}),
             **legacy_rule_worker_kwargs(ctx.task, task_pool=getattr(ctx, "taskSetting", None),
                                         renderer_pool=taskSetting),
             **_llm_call_audit_kwargs(ctx),
@@ -3236,6 +3252,8 @@ def _run_windows_live_slot_refill(
         pf, item_dir, pk, _job = claim.item
         if not isinstance(result, dict) or _canon_path(result.get("prompt_file", "")) != _canon_path(pf):
             raise RuntimeError("Worker result does not match claimed prompt")
+        if repair_capture is not None:
+            repair_capture.observe_batch(((pf, item_dir),), (result,))
         success = _to_success(pf)
         todo = _to_todo(pf)
         split_children = ()
