@@ -31,3 +31,7 @@ The existing legacy combiner accepts a keyword-only RepairMergeCapture based on 
 ## Actual merged artifact structural candidate observation
 
 The explicit read-only observer uses the completed merge capture's own artifact path, checks exact raw output digest and stable file identity around validation, requires a nonempty strict JSON object/array (duplicate keys/nonfinite constants refused), and reuses the existing Multidim Event Profile plus Required Output candidate API. The resulting rule version and output column must match the original repair scope. Unsupported combined/stage configurations and malformed artifacts are unavailable, not a debit. No semantic accuracy, current source/pipeline/claim authority, sink ACK, ledger transition or runtime caller. Tests exercise actual local Producer/Worker/Consumer/combiner with offline model substitution and real profile/rule API; no live ES. Parent #550 and exact gates required.
+
+### Direct JSON validation corrective
+
+The Worker evidence gate now distinguishes the actual direct successful json.loads branch from nested repair, transformed bytes, truncation and overridden validation hooks. The existing unchanged raw provider/result digest comparison remains mandatory. No dispatch or retry policy change. Tests cover direct JSON, transport changes and an unattested validation hook; prior Linux/Windows CI failed at Consumer capture for valid JSON, so fresh exact CI is required.
