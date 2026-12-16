@@ -27,6 +27,7 @@ from czjLLM.es_mode.quality_retry_contract import (
 _SCHEMA_VERSION = 1
 _RECEIPT_SCHEMA_VERSION = 2
 _ACCEPTED_RECEIPT_SCHEMA_VERSION = 3
+_SEND_RESERVATION_SCHEMA_VERSION = 4
 _MAX_PAYLOAD = 4096
 _FIELDS = (
     "phase", "failed_repairs", "revision", "active_attempt_id",
@@ -70,6 +71,7 @@ def _key_check(secret: bytes, version: int = _SCHEMA_VERSION) -> str:
         _SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v1",
         _RECEIPT_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v2",
         _ACCEPTED_RECEIPT_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v3",
+        _SEND_RESERVATION_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v4",
     }[version]
     return hmac.new(secret, domain, hashlib.sha256).hexdigest()
 
@@ -205,6 +207,43 @@ def _decode_accepted(raw):
         raise LedgerUnavailable("local accepted receipt invalid") from None
 
 
+@dataclass(frozen=True)
+class LocalSendReservation:
+    """Conservative local hold, not evidence that a request reached ES."""
+    claim_revision: int
+    generation_id: str = field(repr=False)
+    result_sha256: str = field(repr=False)
+    action_sha256: str = field(repr=False)
+
+    def __post_init__(self):
+        if (type(self.claim_revision) is not int or self.claim_revision < 2
+                or any(type(v) is not str or not re.fullmatch(r"[0-9a-f]{64}", v)
+                       for v in (self.result_sha256, self.action_sha256))):
+            raise LedgerUnavailable("local send reservation invalid")
+        try:
+            if (type(self.generation_id) is not str
+                    or UUID(self.generation_id).version != 4
+                    or UUID(self.generation_id).hex != self.generation_id):
+                raise ValueError
+        except (ValueError, TypeError, AttributeError):
+            raise LedgerUnavailable("local send reservation invalid") from None
+
+
+def _send_key(identity_key, attempt_id, claim_revision, secret):
+    _uuid4(attempt_id)
+    if type(claim_revision) is not int or claim_revision < 2:
+        raise LedgerUnavailable("local send reservation invalid")
+    raw = json.dumps([identity_key, attempt_id, claim_revision],
+                     separators=(",", ":")).encode("ascii")
+    return hmac.new(secret, b"glm-quality-send-key-v4\0" + raw, hashlib.sha256).hexdigest()
+
+
+def _send_mac(key, raw, secret):
+    return hmac.new(secret, b"glm-quality-send-hold-v4\0" +
+                    key.encode("ascii") + b"\0" + raw.encode("utf-8"),
+                    hashlib.sha256).hexdigest()
+
+
 def _encode(state: RetryState) -> str:
     body = {name: (state.phase.value if name == "phase" else getattr(state, name))
             for name in _FIELDS}
@@ -254,12 +293,16 @@ class DisposableQualityLedger:
 
     def __init__(self, path: Path, secret: bytes, *, create: bool = False,
                  receipt_history: bool = False,
-                 accepted_receipt_history: bool = False):
+                 accepted_receipt_history: bool = False,
+                 send_reservation_history: bool = False):
         if (type(receipt_history) is not bool
                 or type(accepted_receipt_history) is not bool
-                or (accepted_receipt_history and not receipt_history)):
+                or type(send_reservation_history) is not bool
+                or (accepted_receipt_history and not receipt_history)
+                or (send_reservation_history and not accepted_receipt_history)):
             raise LedgerUnavailable("ledger schema unsupported")
-        self._schema_version = (_ACCEPTED_RECEIPT_SCHEMA_VERSION if accepted_receipt_history
+        self._schema_version = (_SEND_RESERVATION_SCHEMA_VERSION if send_reservation_history
+                                else _ACCEPTED_RECEIPT_SCHEMA_VERSION if accepted_receipt_history
                                 else _RECEIPT_SCHEMA_VERSION if receipt_history
                                 else _SCHEMA_VERSION)
         self.path = Path(path)
@@ -293,6 +336,11 @@ class DisposableQualityLedger:
                         "CREATE TABLE quality_accepted_receipts ("
                         "receipt_key TEXT PRIMARY KEY, payload TEXT NOT NULL,"
                         " mac TEXT NOT NULL)")
+                if self.send_reservation_history_enabled:
+                    connection.execute(
+                        "CREATE TABLE quality_send_reservations ("
+                        "receipt_key TEXT PRIMARY KEY, payload TEXT NOT NULL,"
+                        " mac TEXT NOT NULL)")
                 connection.execute(f"PRAGMA user_version={self._schema_version}")
                 connection.commit()
             else:
@@ -307,11 +355,17 @@ class DisposableQualityLedger:
     @property
     def receipt_history_enabled(self) -> bool:
         return self._schema_version in (_RECEIPT_SCHEMA_VERSION,
-                                        _ACCEPTED_RECEIPT_SCHEMA_VERSION)
+                                        _ACCEPTED_RECEIPT_SCHEMA_VERSION,
+                                        _SEND_RESERVATION_SCHEMA_VERSION)
 
     @property
     def accepted_receipt_history_enabled(self) -> bool:
-        return self._schema_version == _ACCEPTED_RECEIPT_SCHEMA_VERSION
+        return self._schema_version in (_ACCEPTED_RECEIPT_SCHEMA_VERSION,
+                                        _SEND_RESERVATION_SCHEMA_VERSION)
+
+    @property
+    def send_reservation_history_enabled(self) -> bool:
+        return self._schema_version == _SEND_RESERVATION_SCHEMA_VERSION
 
     def _validate_seal(self, con):
         """Verify the current connection within the caller's transaction."""
@@ -321,13 +375,15 @@ class DisposableQualityLedger:
         rows = con.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
             " AND name IN ('quality_states','quality_seal','quality_rejection_receipts',"
-            "'quality_accepted_receipts')"
+            "'quality_accepted_receipts','quality_send_reservations')"
         ).fetchall()
         expected = {"quality_states", "quality_seal"}
         if self.receipt_history_enabled:
             expected.add("quality_rejection_receipts")
         if self.accepted_receipt_history_enabled:
             expected.add("quality_accepted_receipts")
+        if self.send_reservation_history_enabled:
+            expected.add("quality_send_reservations")
         if {row[0] for row in rows} != expected:
             raise LedgerUnavailable("ledger schema unsupported")
         seals = con.execute(
@@ -441,6 +497,98 @@ class DisposableQualityLedger:
         finally:
             con.close()
 
+    def _read_send(self, con, identity_key, attempt_id, claim_revision):
+        key = _send_key(identity_key, attempt_id, claim_revision, self.secret)
+        row = con.execute(
+            "SELECT payload,mac FROM quality_send_reservations WHERE receipt_key=?",
+            (key,)).fetchone()
+        if row is None:
+            return key, None
+        raw, mac = row
+        if (type(raw) is not str or len(raw.encode("utf-8")) > _MAX_PAYLOAD
+                or type(mac) is not str
+                or not hmac.compare_digest(mac, _send_mac(key, raw, self.secret))):
+            raise LedgerUnavailable("local send reservation invalid")
+        try:
+            body = json.loads(raw)
+            if type(body) is not dict:
+                raise ValueError
+            reservation = LocalSendReservation(**body)
+            if reservation.claim_revision != claim_revision:
+                raise ValueError
+        except (ValueError, KeyError, TypeError, OverflowError):
+            raise LedgerUnavailable("local send reservation invalid") from None
+        return key, reservation
+
+    def read_send_reservation(self, identity: RetryIdentity, *, attempt_id: str,
+                              claim_revision: int) -> LocalSendReservation | None:
+        """Historical hold; never proof of non-delivery or permission to resend."""
+        if not self.send_reservation_history_enabled:
+            raise LedgerUnavailable("local send reservation unavailable")
+        con = self._connect()
+        try:
+            con.execute("BEGIN")
+            self._validate_seal(con)
+            identity_key, state = self._read(con, identity)
+            _, reservation = self._read_send(con, identity_key, attempt_id, claim_revision)
+            if reservation is not None and (
+                    state.revision < claim_revision
+                    or (state.revision == claim_revision
+                        and (state.phase is not Phase.IN_FLIGHT
+                             or state.active_attempt_id != attempt_id))):
+                raise LedgerUnavailable("local send reservation invalid")
+            con.commit()
+            return reservation
+        except StateTransitionError:
+            con.rollback()
+            raise
+        except (sqlite3.Error, ValueError, TypeError, OSError):
+            con.rollback()
+            raise LedgerUnavailable("local send reservation unavailable") from None
+        finally:
+            con.close()
+
+    def reserve_send(self, identity: RetryIdentity, *, attempt_id: str,
+                     expected_revision: int, policy: RetryPolicy,
+                     reservation: LocalSendReservation) -> None:
+        """One durable local winner; never reissue a reservation.
+
+        An exception, including a lost COMMIT acknowledgement, is a hold.
+        No expiry or release is implemented. SQLite rollback/deletion,
+        multi-host and real source authorization are outside this fixture.
+        """
+        if (not self.send_reservation_history_enabled
+                or type(reservation) is not LocalSendReservation
+                or type(policy) is not RetryPolicy or not policy.enabled
+                or type(expected_revision) is not int
+                or reservation.claim_revision != expected_revision):
+            raise LedgerUnavailable("local send reservation unavailable")
+        con = self._connect()
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            self._validate_seal(con)
+            identity_key, state = self._read(con, identity)
+            if (state.revision != expected_revision or state.phase is not Phase.IN_FLIGHT
+                    or state.active_attempt_id != attempt_id
+                    or state.failed_repairs >= policy.max_failed_repairs):
+                raise LedgerUnavailable("local send reservation unavailable")
+            key, existing = self._read_send(con, identity_key, attempt_id, expected_revision)
+            if existing is not None:
+                raise LedgerUnavailable("local send already reserved")
+            raw = json.dumps(vars(reservation), sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=True)
+            con.execute("INSERT INTO quality_send_reservations(receipt_key,payload,mac)"
+                        " VALUES(?,?,?)", (key, raw, _send_mac(key, raw, self.secret)))
+            con.execute("COMMIT")
+        except StateTransitionError:
+            con.rollback()
+            raise
+        except (sqlite3.Error, ValueError, TypeError, OSError):
+            con.rollback()
+            raise LedgerUnavailable("local send reservation unavailable") from None
+        finally:
+            con.close()
+
     def read_accepted_receipt(self, identity: RetryIdentity, *, attempt_id: str,
                               claim_revision: int) -> LocalAcceptedReceipt | None:
         """Exact local v3 receipt. Missing is not proof that ES was not written."""
@@ -470,6 +618,12 @@ class DisposableQualityLedger:
                     or state.active_attempt_id is not None
                     or state.failed_repairs != receipt.failed_repairs):
                 raise LedgerUnavailable("local accepted receipt invalid")
+            if self.send_reservation_history_enabled:
+                _, reservation = self._read_send(con, identity_key, attempt_id, claim_revision)
+                if reservation != LocalSendReservation(
+                        receipt.claim_revision, receipt.generation_id,
+                        receipt.result_sha256, receipt.action_sha256):
+                    raise LedgerUnavailable("local accepted receipt reservation mismatch")
             con.commit()
             return receipt
         except LedgerUnavailable:
@@ -526,6 +680,12 @@ class DisposableQualityLedger:
             key, current = self._read(con, identity)
             if current.revision != expected_revision:
                 raise StaleRevision("stale offline ledger revision")
+            reservation = None
+            if self.send_reservation_history_enabled and current.phase in (Phase.IN_FLIGHT, Phase.UNCERTAIN):
+                claim_revision = current.revision - (current.phase is Phase.UNCERTAIN)
+                _, reservation = self._read_send(con, key, current.active_attempt_id, claim_revision)
+                if reservation is not None and operation != "accept_merged_ack":
+                    raise LedgerUnavailable("local send reservation blocks settlement")
             accepted_receipt = None
             opts = dict(kwargs)
             if operation == "accept_merged_ack":
@@ -542,6 +702,9 @@ class DisposableQualityLedger:
                         or current.phase is not Phase.IN_FLIGHT
                         or current.failed_repairs >= policy.max_failed_repairs):
                     raise LedgerUnavailable("local accepted receipt unavailable")
+                if self.send_reservation_history_enabled and reservation != LocalSendReservation(
+                        current.revision, ack.generation_id, ack.result_sha256, ack.action_sha256):
+                    raise LedgerUnavailable("local accepted receipt reservation mismatch")
                 accepted_receipt = LocalAcceptedReceipt(
                     current.revision, current.revision + 1, current.failed_repairs,
                     ack.generation_id, ack.result_sha256, ack.action_sha256,

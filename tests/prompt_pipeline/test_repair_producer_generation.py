@@ -815,7 +815,9 @@ import sqlite3
                                   "source_mismatch", "tamper", "source_after",
                                   "status", "wrong_version",
                                   "accepted_v3", "accepted_v3_rollback",
-                                  "accepted_v3_tampered_receipt", "accepted_v3_stale"])
+                                  "accepted_v3_tampered_receipt", "accepted_v3_stale",
+                                  "accepted_v4", "v4_timeout", "v4_reserve_ack_lost",
+                                  "v4_tampered_hold", "v4_reserve_race"])
 def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
     class Adapter(ElasticsearchPendingPolicyMixin):
         pass
@@ -833,7 +835,7 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
                 "_source": {"body": "changed" if case == "source_mismatch" else "one\r\ntwo"}})
         def update(self, **kwargs):
             self.calls.append(kwargs)
-            if case in {"timeout", "conflict"}:
+            if case in {"timeout", "conflict", "v4_timeout", "v4_tampered_hold"}:
                 raise OSError("fixture uncertain response")
             return SimpleNamespace(meta=SimpleNamespace(status=201 if case == "status" else 200),
                 body={"_index": "fixture", "_id": "other" if case == "wrong_id" else "doc",
@@ -871,11 +873,12 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
         replace(source, input_sha256="b"*64) if case == "source_after" and adapter.es.calls else source)
     monkeypatch.setattr(budget, "reobserve_computed_es_execution_fingerprint", lambda *a: "a"*64)
     policy = RetryPolicy(enabled=True, max_failed_repairs=2)
-    v3 = case.startswith("accepted_v3")
+    v4 = case == "accepted_v4" or case.startswith("v4_")
+    v3 = case.startswith("accepted_v3") or v4
     db = tmp_path/"ack.db"
     secret = b"disposable-fixture-only"*3
     store = DisposableQualityLedger(db, secret, create=True, receipt_history=True,
-                                    accepted_receipt_history=v3)
+                                    accepted_receipt_history=v3, send_reservation_history=v4)
     store.transition(scope.identity, expected_revision=0, operation="observe_initial",
                      result=QualityResult.REJECTED, failure_code="PROFILE_REJECTED")
     state = store.transition(scope.identity, expected_revision=1, operation="claim",
@@ -886,6 +889,30 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
     if case == "tamper":
         Path(out).write_text("{}", encoding="utf-8")
     capture_ack = DisposableMergedWriteCapture()
+    if case == "v4_reserve_ack_lost":
+        original_reserve = store.reserve_send
+        def lost_reserve(*args, **kwargs):
+            original_reserve(*args, **kwargs)
+            raise OSError("fixture lost reservation ACK")
+        monkeypatch.setattr(store, "reserve_send", lost_reserve)
+    if case == "v4_reserve_race":
+        # Separate SQLite connections contend for one exact hold, independent
+        # of the non-thread-safe Producer/Consumer fixture.
+        from concurrent.futures import ThreadPoolExecutor
+        from czjLLM.es_mode.quality_retry_sqlite_proof import LocalSendReservation
+        reservation = LocalSendReservation(scope.claim_revision, merge.evidence.generation_id,
+                                           merge.evidence.result_sha256, "a"*64)
+        def reserve():
+            other = DisposableQualityLedger(db, secret, receipt_history=True,
+                accepted_receipt_history=True, send_reservation_history=True)
+            try:
+                other.reserve_send(scope.identity, attempt_id=scope.attempt_id,
+                    expected_revision=scope.claim_revision, policy=policy, reservation=reservation)
+                return True
+            except LedgerUnavailable:
+                return False
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert sorted(pool.map(lambda _: reserve(), range(2))) == [False, True]
     def observe():
         return capture_ack.observe(sink, adapter, store, policy, claim=claim, merge=merge,
             logical_id="doc", expected_input="one\r\ntwo", expected_stage_inputs={}, output_col=col)
@@ -897,7 +924,8 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
     else:
         with pytest.raises(MergedWriteAckUnavailable):
             observe()
-    before_write = case in {"wrong_claim", "source_mismatch", "tamper"}
+    before_write = case in {"wrong_claim", "source_mismatch", "tamper",
+                            "v4_reserve_ack_lost", "v4_reserve_race"}
     assert len(adapter.es.calls) == (0 if before_write else 1)
     if adapter.es.calls:
         action = adapter.es.calls[0]
@@ -909,6 +937,39 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
         observe()
     assert len(adapter.es.calls) == (0 if before_write else 1)
     assert store.read(scope.identity) == state and sink._buffer == []
+    if v4:
+        reopened = DisposableQualityLedger(db, secret, receipt_history=True,
+            accepted_receipt_history=True, send_reservation_history=True)
+        with pytest.raises(LedgerUnavailable):
+            DisposableQualityLedger(db, secret, receipt_history=True, accepted_receipt_history=True)
+        hold = reopened.read_send_reservation(scope.identity, attempt_id=scope.attempt_id,
+                                              claim_revision=scope.claim_revision)
+        assert hold.generation_id == merge.evidence.generation_id
+        if case == "accepted_v4":
+            assert hold.action_sha256 == ack.action_sha256
+        if case == "v4_tampered_hold":
+            with sqlite3.connect(db) as con:
+                con.execute("UPDATE quality_send_reservations SET mac='invalid'")
+            with pytest.raises(LedgerUnavailable):
+                reopened.read_send_reservation(scope.identity, attempt_id=scope.attempt_id,
+                                               claim_revision=scope.claim_revision)
+        with pytest.raises(MergedWriteAckUnavailable):
+            DisposableMergedWriteCapture().observe(
+                sink, adapter, reopened, policy, claim=claim, merge=merge,
+                logical_id="doc", expected_input="one\r\ntwo",
+                expected_stage_inputs={}, output_col=col)
+        assert len(adapter.es.calls) == (0 if before_write else 1)
+        for outcome in (QualityResult.REJECTED, QualityResult.PROVEN_NO_RESULT,
+                        QualityResult.UNCERTAIN):
+            with pytest.raises(LedgerUnavailable):
+                reopened.transition(scope.identity, expected_revision=state.revision,
+                    operation="finalize", policy=policy, verified_attempt_id=scope.attempt_id,
+                    result=outcome, failure_code="PROFILE_REJECTED" if outcome is QualityResult.REJECTED else None)
+        assert reopened.read(scope.identity) == state
+        if case != "accepted_v4":
+            assert reopened.read_accepted_receipt(scope.identity, attempt_id=scope.attempt_id,
+                                                  claim_revision=scope.claim_revision) is None
+            return
     if not v3:
         with pytest.raises(LedgerUnavailable):
             store.read_accepted_receipt(scope.identity, attempt_id=scope.attempt_id,
@@ -947,7 +1008,7 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
         assert final.phase is Phase.COMPLETE and final.failed_repairs == state.failed_repairs
         assert final.revision == state.revision + 1 and final.active_attempt_id is None
         reopened = DisposableQualityLedger(db, secret, receipt_history=True,
-                                           accepted_receipt_history=True)
+                                           accepted_receipt_history=True, send_reservation_history=v4)
         assert reopened.read(scope.identity) == final
         persisted = receipt(reopened)
         assert persisted.result_sha256 == ack.result_sha256

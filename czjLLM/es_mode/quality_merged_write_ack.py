@@ -158,6 +158,18 @@ class DisposableMergedWriteCapture:
                          logical_id, expected_input=expected_input, expected_stage_inputs=stages) == source
                      and merge.artifact_snapshot() == (artifact, identity, raw)
                      and sink._buffer == [] and sink._buffer_bytes == 0)
+            if ledger.send_reservation_history_enabled:
+                from .quality_retry_sqlite_proof import LocalSendReservation
+                ledger.reserve_send(
+                    claim.identity, attempt_id=claim.attempt_id,
+                    expected_revision=claim.revision, policy=policy,
+                    reservation=LocalSendReservation(
+                        claim.revision, observed.generation_id, observed.result_sha256, digest))
+                # If any check or return fails after COMMIT, retain the hold.
+                _require(inspect() == (observed, state)
+                         and _digest(action) == digest
+                         and merge.artifact_snapshot() == (artifact, identity, raw)
+                         and sink._buffer == [] and sink._buffer_bytes == 0)
             # Exactly one explicitly requested single update. No automatic
             # retry or legacy buffer/atexit replay on an uncertain response.
             response = _response(client.update(**action), index, doc_id)
