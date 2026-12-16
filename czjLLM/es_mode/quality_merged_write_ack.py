@@ -21,6 +21,7 @@ from .quality_output_profile_observation import (
 from .quality_retry_budget_inspection import _inspect
 from .quality_retry_contract import Phase, RetryPolicy
 from .quality_retry_disposable_claim import DisposableClaim
+from .quality_retry_sqlite_proof import LocalSendReservation
 from .quality_retry_slice_evidence import RepairEvidenceScope
 from .quality_retry_source_observation import (
     SourceInputObservation, _input_snapshot, extract_by_path,
@@ -158,6 +159,17 @@ class DisposableMergedWriteCapture:
                          logical_id, expected_input=expected_input, expected_stage_inputs=stages) == source
                      and merge.artifact_snapshot() == (artifact, identity, raw)
                      and sink._buffer == [] and sink._buffer_bytes == 0)
+            if ledger.send_reservation_history_enabled:
+                ledger.reserve_send(
+                    claim.identity, attempt_id=claim.attempt_id,
+                    expected_revision=claim.revision, policy=policy,
+                    reservation=LocalSendReservation(
+                        claim.revision, observed.generation_id, observed.result_sha256, digest))
+                # If any check or return fails after COMMIT, retain the hold.
+                _require(inspect() == (observed, state)
+                         and _digest(action) == digest
+                         and merge.artifact_snapshot() == (artifact, identity, raw)
+                         and sink._buffer == [] and sink._buffer_bytes == 0)
             # Exactly one explicitly requested single update. No automatic
             # retry or legacy buffer/atexit replay on an uncertain response.
             response = _response(client.update(**action), index, doc_id)
