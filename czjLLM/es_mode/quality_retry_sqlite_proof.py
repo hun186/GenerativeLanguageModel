@@ -6,7 +6,8 @@ authenticated here; no runtime dispatch may rely on this proof.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import UUID
 import hashlib
 import hmac
 import json
@@ -25,6 +26,7 @@ from czjLLM.es_mode.quality_retry_contract import (
 
 _SCHEMA_VERSION = 1
 _RECEIPT_SCHEMA_VERSION = 2
+_ACCEPTED_RECEIPT_SCHEMA_VERSION = 3
 _MAX_PAYLOAD = 4096
 _FIELDS = (
     "phase", "failed_repairs", "revision", "active_attempt_id",
@@ -64,9 +66,11 @@ def _snapshot_mac(key: str, raw: str, secret: bytes) -> str:
 
 
 def _key_check(secret: bytes, version: int = _SCHEMA_VERSION) -> str:
-    domain = (b"glm-disposable-ledger-key-check-v2"
-              if version == _RECEIPT_SCHEMA_VERSION
-              else b"glm-disposable-ledger-key-check-v1")
+    domain = {
+        _SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v1",
+        _RECEIPT_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v2",
+        _ACCEPTED_RECEIPT_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v3",
+    }[version]
     return hmac.new(secret, domain, hashlib.sha256).hexdigest()
 
 
@@ -134,6 +138,73 @@ def _decode_receipt(raw):
         raise LedgerUnavailable("local rejection receipt invalid") from None
 
 
+@dataclass(frozen=True)
+class LocalAcceptedReceipt:
+    """Local fixture CAS record, not authenticated remote write evidence."""
+    claim_revision: int
+    settled_revision: int
+    failed_repairs: int
+    generation_id: str = field(repr=False)
+    result_sha256: str = field(repr=False)
+    action_sha256: str = field(repr=False)
+    seq_no: int
+    primary_term: int
+    version: int
+
+    def __post_init__(self):
+        if (type(self.claim_revision) is not int or self.claim_revision < 2
+                or type(self.settled_revision) is not int
+                or self.settled_revision != self.claim_revision + 1
+                or type(self.failed_repairs) is not int
+                or self.failed_repairs not in (0, 1)
+                or type(self.seq_no) is not int or self.seq_no < 0
+                or type(self.primary_term) is not int or self.primary_term < 1
+                or type(self.version) is not int or self.version < 1
+                or any(type(v) is not str or not re.fullmatch(r"[0-9a-f]{64}", v)
+                       for v in (self.result_sha256, self.action_sha256))):
+            raise LedgerUnavailable("local accepted receipt invalid")
+        try:
+            if (type(self.generation_id) is not str
+                    or UUID(self.generation_id).version != 4
+                    or UUID(self.generation_id).hex != self.generation_id):
+                raise ValueError
+        except (ValueError, TypeError, AttributeError):
+            raise LedgerUnavailable("local accepted receipt invalid") from None
+
+
+def _accepted_key(identity_key, attempt_id, claim_revision, secret):
+    _uuid4(attempt_id)
+    if type(claim_revision) is not int or claim_revision < 2:
+        raise LedgerUnavailable("local accepted receipt invalid")
+    data = json.dumps([identity_key, attempt_id, claim_revision],
+                      separators=(",", ":")).encode("ascii")
+    return hmac.new(secret, b"glm-quality-accepted-receipt-key-v3\0" + data,
+                    hashlib.sha256).hexdigest()
+
+
+def _accepted_mac(key, raw, secret):
+    return hmac.new(secret, b"glm-quality-accepted-receipt-v3\0" +
+                    key.encode("ascii") + b"\0" + raw.encode("utf-8"),
+                    hashlib.sha256).hexdigest()
+
+
+def _encode_accepted(receipt):
+    return json.dumps(vars(receipt), sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True)
+
+
+def _decode_accepted(raw):
+    if type(raw) is not str or len(raw.encode("utf-8")) > _MAX_PAYLOAD:
+        raise LedgerUnavailable("local accepted receipt invalid")
+    try:
+        body = json.loads(raw)
+        if type(body) is not dict:
+            raise ValueError
+        return LocalAcceptedReceipt(**body)
+    except (ValueError, KeyError, TypeError, OverflowError):
+        raise LedgerUnavailable("local accepted receipt invalid") from None
+
+
 def _encode(state: RetryState) -> str:
     body = {name: (state.phase.value if name == "phase" else getattr(state, name))
             for name in _FIELDS}
@@ -182,10 +253,14 @@ class DisposableQualityLedger:
     """Explicitly created local fixture; not an ES/Worker authorization API."""
 
     def __init__(self, path: Path, secret: bytes, *, create: bool = False,
-                 receipt_history: bool = False):
-        if type(receipt_history) is not bool:
+                 receipt_history: bool = False,
+                 accepted_receipt_history: bool = False):
+        if (type(receipt_history) is not bool
+                or type(accepted_receipt_history) is not bool
+                or (accepted_receipt_history and not receipt_history)):
             raise LedgerUnavailable("ledger schema unsupported")
-        self._schema_version = (_RECEIPT_SCHEMA_VERSION if receipt_history
+        self._schema_version = (_ACCEPTED_RECEIPT_SCHEMA_VERSION if accepted_receipt_history
+                                else _RECEIPT_SCHEMA_VERSION if receipt_history
                                 else _SCHEMA_VERSION)
         self.path = Path(path)
         self.secret = _secret(secret)
@@ -208,14 +283,17 @@ class DisposableQualityLedger:
                     "INSERT INTO quality_seal(id,check_hmac) VALUES(1,?)",
                     (_key_check(self.secret, self._schema_version),),
                 )
-                if self._schema_version == _RECEIPT_SCHEMA_VERSION:
+                if self.receipt_history_enabled:
                     connection.execute(
                         "CREATE TABLE quality_rejection_receipts ("
                         "receipt_key TEXT PRIMARY KEY, payload TEXT NOT NULL,"
                         " mac TEXT NOT NULL)")
-                    connection.execute("PRAGMA user_version=2")
-                else:
-                    connection.execute("PRAGMA user_version=1")
+                if self.accepted_receipt_history_enabled:
+                    connection.execute(
+                        "CREATE TABLE quality_accepted_receipts ("
+                        "receipt_key TEXT PRIMARY KEY, payload TEXT NOT NULL,"
+                        " mac TEXT NOT NULL)")
+                connection.execute(f"PRAGMA user_version={self._schema_version}")
                 connection.commit()
             else:
                 connection.execute("BEGIN")
@@ -228,7 +306,12 @@ class DisposableQualityLedger:
 
     @property
     def receipt_history_enabled(self) -> bool:
-        return self._schema_version == _RECEIPT_SCHEMA_VERSION
+        return self._schema_version in (_RECEIPT_SCHEMA_VERSION,
+                                        _ACCEPTED_RECEIPT_SCHEMA_VERSION)
+
+    @property
+    def accepted_receipt_history_enabled(self) -> bool:
+        return self._schema_version == _ACCEPTED_RECEIPT_SCHEMA_VERSION
 
     def _validate_seal(self, con):
         """Verify the current connection within the caller's transaction."""
@@ -237,11 +320,14 @@ class DisposableQualityLedger:
             raise LedgerUnavailable("ledger schema unsupported")
         rows = con.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
-            " AND name IN ('quality_states','quality_seal','quality_rejection_receipts')"
+            " AND name IN ('quality_states','quality_seal','quality_rejection_receipts',"
+            "'quality_accepted_receipts')"
         ).fetchall()
         expected = {"quality_states", "quality_seal"}
-        if version == _RECEIPT_SCHEMA_VERSION:
+        if self.receipt_history_enabled:
             expected.add("quality_rejection_receipts")
+        if self.accepted_receipt_history_enabled:
+            expected.add("quality_accepted_receipts")
         if {row[0] for row in rows} != expected:
             raise LedgerUnavailable("ledger schema unsupported")
         seals = con.execute(
@@ -317,7 +403,7 @@ class DisposableQualityLedger:
         Only explicit v2 fixture stores support this. No migration, fallback,
         deletion/rollback protection or external result authentication.
         """
-        if self._schema_version != _RECEIPT_SCHEMA_VERSION:
+        if not self.receipt_history_enabled:
             raise LedgerUnavailable("local rejection receipt unavailable")
         con = self._connect()
         try:
@@ -355,6 +441,58 @@ class DisposableQualityLedger:
         finally:
             con.close()
 
+    def read_accepted_receipt(self, identity: RetryIdentity, *, attempt_id: str,
+                              claim_revision: int) -> LocalAcceptedReceipt | None:
+        """Exact local v3 receipt. Missing is not proof that ES was not written."""
+        if not self.accepted_receipt_history_enabled:
+            raise LedgerUnavailable("local accepted receipt unavailable")
+        con = self._connect()
+        try:
+            con.execute("BEGIN")
+            self._validate_seal(con)
+            identity_key, state = self._read(con, identity)
+            key = _accepted_key(identity_key, attempt_id, claim_revision, self.secret)
+            row = con.execute(
+                "SELECT payload,mac FROM quality_accepted_receipts WHERE receipt_key=?",
+                (key,)).fetchone()
+            if row is None:
+                con.commit()
+                return None
+            raw, mac = row
+            if (type(raw) is not str or len(raw.encode("utf-8")) > _MAX_PAYLOAD
+                    or type(mac) is not str
+                    or not hmac.compare_digest(mac, _accepted_mac(key, raw, self.secret))):
+                raise LedgerUnavailable("local accepted receipt invalid")
+            receipt = _decode_accepted(raw)
+            if (receipt.claim_revision != claim_revision
+                    or state.revision != receipt.settled_revision
+                    or state.phase is not Phase.COMPLETE
+                    or state.active_attempt_id is not None
+                    or state.failed_repairs != receipt.failed_repairs):
+                raise LedgerUnavailable("local accepted receipt invalid")
+            con.commit()
+            return receipt
+        except LedgerUnavailable:
+            con.rollback()
+            raise
+        except (sqlite3.Error, ValueError, TypeError, OSError, OverflowError):
+            con.rollback()
+            raise LedgerUnavailable("local accepted receipt unavailable") from None
+        finally:
+            con.close()
+
+    def settle_accepted(self, identity: RetryIdentity, *, expected_revision: int,
+                        policy: RetryPolicy, capture) -> RetryState:
+        """Explicit disposable v3 CAS; process-local capture is not authentication.
+
+        Does not call the sink, retry a write, reconcile uncertainty or authorize
+        dispatch. On a failed return inspect the original receipt, never replay ES.
+        """
+        return self.transition(identity, expected_revision=expected_revision,
+                               operation="accept_merged_ack", policy=policy,
+                               capture=capture)
+
+
     def transition(self, identity: RetryIdentity, *, expected_revision: int,
                    operation: str, policy: RetryPolicy | None = None, **kwargs) -> RetryState:
         """Atomic synthetic transition. Caller authorization is NOT verified."""
@@ -365,12 +503,21 @@ class DisposableQualityLedger:
             "reconcile": reconcile_uncertain,
             "normalize_exhaustion": normalize_policy_exhaustion,
             "manual_reset": authorized_manual_reset,
+            "accept_merged_ack": finalize_quality_repair,
         }
         if operation not in actions or type(expected_revision) is not int:
             raise LedgerUnavailable("ledger operation unsupported")
-        if (operation in ("claim", "finalize", "reconcile", "normalize_exhaustion")
+        if (operation in ("claim", "finalize", "reconcile", "normalize_exhaustion",
+                          "accept_merged_ack")
                 and not isinstance(policy, RetryPolicy)):
             raise LedgerUnavailable("ledger policy required")
+        if operation == "accept_merged_ack" and (
+                not self.accepted_receipt_history_enabled or type(policy) is not RetryPolicy
+                or not policy.enabled or set(kwargs) != {"capture"}):
+            raise LedgerUnavailable("local accepted receipt unavailable")
+        if (self.accepted_receipt_history_enabled and operation in ("finalize", "reconcile")
+                and kwargs.get("result") in (QualityResult.ACCEPTED, QualityResult.ACCEPTED_UNKNOWN_DATE)):
+            raise LedgerUnavailable("local accepted receipt required")
 
         con = self._connect()
         try:
@@ -379,9 +526,31 @@ class DisposableQualityLedger:
             key, current = self._read(con, identity)
             if current.revision != expected_revision:
                 raise StaleRevision("stale offline ledger revision")
+            accepted_receipt = None
             opts = dict(kwargs)
+            if operation == "accept_merged_ack":
+                # Lazy import avoids a dependency cycle with the observation API.
+                from .quality_merged_write_ack import DisposableMergedWriteCapture, LocalMergedWriteAck
+                capture = opts.pop("capture")
+                if type(capture) is not DisposableMergedWriteCapture:
+                    raise LedgerUnavailable("local accepted receipt unavailable")
+                ack = capture.observed_ack
+                if (type(ack) is not LocalMergedWriteAck
+                        or ack.scope.identity != current.identity
+                        or ack.scope.attempt_id != current.active_attempt_id
+                        or ack.scope.claim_revision != current.revision
+                        or current.phase is not Phase.IN_FLIGHT
+                        or current.failed_repairs >= policy.max_failed_repairs):
+                    raise LedgerUnavailable("local accepted receipt unavailable")
+                accepted_receipt = LocalAcceptedReceipt(
+                    current.revision, current.revision + 1, current.failed_repairs,
+                    ack.generation_id, ack.result_sha256, ack.action_sha256,
+                    ack.seq_no, ack.primary_term, ack.version)
+                opts = dict(verified_attempt_id=ack.scope.attempt_id,
+                            result=QualityResult.ACCEPTED)
             opts["expected_revision"] = expected_revision
-            if operation in ("claim", "finalize", "reconcile", "normalize_exhaustion"):
+            if operation in ("claim", "finalize", "reconcile", "normalize_exhaustion",
+                             "accept_merged_ack"):
                 proposed = actions[operation](current, policy, **opts)
             else:
                 proposed = actions[operation](current, **opts)
@@ -405,7 +574,7 @@ class DisposableQualityLedger:
                 ).rowcount
                 if changed != 1:
                     raise StaleRevision("stale offline ledger revision")
-            if (self._schema_version == _RECEIPT_SCHEMA_VERSION
+            if (self.receipt_history_enabled
                     and operation in ("finalize", "reconcile")
                     and kwargs.get("result") is QualityResult.REJECTED):
                 # UNCERTAIN can only be entered by finalizing the original
@@ -422,6 +591,19 @@ class DisposableQualityLedger:
                     "INSERT INTO quality_rejection_receipts(receipt_key,payload,mac)"
                     " VALUES(?,?,?)",
                     (receipt_key, payload, _receipt_mac(receipt_key, payload, self.secret)))
+            if accepted_receipt is not None:
+                if (proposed.phase is not Phase.COMPLETE
+                        or proposed.failed_repairs != current.failed_repairs
+                        or proposed.active_attempt_id is not None
+                        or proposed.revision != accepted_receipt.settled_revision):
+                    raise LedgerUnavailable("local accepted receipt invalid")
+                receipt_key = _accepted_key(key, current.active_attempt_id,
+                                            current.revision, self.secret)
+                payload = _encode_accepted(accepted_receipt)
+                con.execute(
+                    "INSERT INTO quality_accepted_receipts(receipt_key,payload,mac)"
+                    " VALUES(?,?,?)",
+                    (receipt_key, payload, _accepted_mac(receipt_key, payload, self.secret)))
             con.execute("COMMIT")
             return proposed
         except (LedgerUnavailable, StaleRevision, StateTransitionError):
