@@ -7,6 +7,7 @@ authenticated here; no runtime dispatch may rely on this proof.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum
 from uuid import UUID
 import hashlib
 import hmac
@@ -288,6 +289,21 @@ def _private_file(path: Path, *, create: bool) -> None:
         raise LedgerUnavailable("private ledger file unavailable") from None
 
 
+class RecoveryObservation(str, Enum):
+    """Local evidence classification only; none authorizes remote work."""
+    NO_HOLD_UNVERIFIED = "NO_HOLD_UNVERIFIED"
+    HOLD_REQUIRES_REVIEW = "HOLD_REQUIRES_REVIEW"
+    LOCAL_ACCEPTED_RECEIPT = "LOCAL_ACCEPTED_RECEIPT"
+
+
+@dataclass(frozen=True)
+class LocalRecoverySnapshot:
+    observation: RecoveryObservation
+    revision: int
+    failed_repairs: int
+    phase: Phase
+
+
 class DisposableQualityLedger:
     """Explicitly created local fixture; not an ES/Worker authorization API."""
 
@@ -547,6 +563,69 @@ class DisposableQualityLedger:
             raise LedgerUnavailable("local send reservation unavailable") from None
         finally:
             con.close()
+
+    def inspect_recovery(self, identity: RetryIdentity, *, attempt_id: str,
+                         claim_revision: int) -> LocalRecoverySnapshot:
+        """One read-only v4 snapshot of the exact attempt, without raw identifiers.
+
+        Existing ledger handle only; no migration, writes, release, transport,
+        inferred non-delivery or historical-attempt recovery. An absent hold
+        never establishes that ES did not receive a write. A local accepted
+        receipt is not independently authenticated remote evidence.
+        """
+        if not self.send_reservation_history_enabled or type(identity) is not RetryIdentity:
+            raise LedgerUnavailable("local recovery inspection unavailable")
+        con = None
+        try:
+            _uuid4(attempt_id)
+            if type(claim_revision) is not int or claim_revision < 2:
+                raise LedgerUnavailable("local recovery inspection unavailable")
+            _private_file(self.path, create=False)
+            con = sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro",
+                                  uri=True, timeout=3.0, isolation_level=None)
+            con.execute("PRAGMA query_only=ON")
+            con.execute("PRAGMA busy_timeout=3000")
+            con.execute("BEGIN")
+            self._validate_seal(con)
+            key, state = self._read(con, identity)
+            _, hold = self._read_send(con, key, attempt_id, claim_revision)
+            receipt_key = _accepted_key(key, attempt_id, claim_revision, self.secret)
+            row = con.execute(
+                "SELECT payload,mac FROM quality_accepted_receipts WHERE receipt_key=?",
+                (receipt_key,)).fetchone()
+            if row is None:
+                if (state.phase is not Phase.IN_FLIGHT
+                        or state.revision != claim_revision
+                        or state.active_attempt_id != attempt_id):
+                    raise LedgerUnavailable("local recovery inspection unavailable")
+                observation = (RecoveryObservation.HOLD_REQUIRES_REVIEW if hold is not None
+                               else RecoveryObservation.NO_HOLD_UNVERIFIED)
+            else:
+                raw, mac = row
+                if (type(raw) is not str or len(raw.encode("utf-8")) > _MAX_PAYLOAD
+                        or type(mac) is not str or not hmac.compare_digest(
+                            mac, _accepted_mac(receipt_key, raw, self.secret))):
+                    raise LedgerUnavailable("local recovery inspection unavailable")
+                receipt = _decode_accepted(raw)
+                if (receipt.claim_revision != claim_revision
+                        or state.phase is not Phase.COMPLETE
+                        or state.active_attempt_id is not None
+                        or state.revision != receipt.settled_revision
+                        or state.failed_repairs != receipt.failed_repairs
+                        or hold != LocalSendReservation(
+                            receipt.claim_revision, receipt.generation_id,
+                            receipt.result_sha256, receipt.action_sha256)):
+                    raise LedgerUnavailable("local recovery inspection unavailable")
+                observation = RecoveryObservation.LOCAL_ACCEPTED_RECEIPT
+            result = LocalRecoverySnapshot(observation, state.revision,
+                                           state.failed_repairs, state.phase)
+            con.commit()
+            return result
+        except (sqlite3.Error, OSError, ValueError, TypeError, StateTransitionError):
+            raise LedgerUnavailable("local recovery inspection unavailable") from None
+        finally:
+            if con is not None:
+                con.close()
 
     def reserve_send(self, identity: RetryIdentity, *, attempt_id: str,
                      expected_revision: int, policy: RetryPolicy,

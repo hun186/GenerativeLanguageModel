@@ -945,6 +945,13 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
         hold = reopened.read_send_reservation(scope.identity, attempt_id=scope.attempt_id,
                                               claim_revision=scope.claim_revision)
         assert hold.generation_id == merge.evidence.generation_id
+        from czjLLM.es_mode.quality_retry_sqlite_proof import RecoveryObservation
+        before = db.read_bytes()
+        local = reopened.inspect_recovery(scope.identity, attempt_id=scope.attempt_id,
+                                           claim_revision=scope.claim_revision)
+        assert local.observation is RecoveryObservation.HOLD_REQUIRES_REVIEW
+        assert local.phase is Phase.IN_FLIGHT and local.failed_repairs == state.failed_repairs
+        assert db.read_bytes() == before
         if case == "accepted_v4":
             assert hold.action_sha256 == ack.action_sha256
         if case == "v4_tampered_hold":
@@ -1022,6 +1029,22 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
         with pytest.raises(StaleRevision):
             settle()
         assert reopened.read(scope.identity) == final and receipt(reopened) == persisted
+        if v4:
+            from czjLLM.es_mode.quality_retry_sqlite_proof import RecoveryObservation
+            before = db.read_bytes()
+            local = reopened.inspect_recovery(scope.identity, attempt_id=scope.attempt_id,
+                                               claim_revision=scope.claim_revision)
+            assert local.observation is RecoveryObservation.LOCAL_ACCEPTED_RECEIPT
+            assert local.phase is Phase.COMPLETE and local.revision == final.revision
+            assert local.failed_repairs == state.failed_repairs
+            assert db.read_bytes() == before
+            with sqlite3.connect(db) as con:
+                con.execute("UPDATE quality_accepted_receipts SET mac='invalid'")
+            tampered = db.read_bytes()
+            with pytest.raises(LedgerUnavailable):
+                reopened.inspect_recovery(scope.identity, attempt_id=scope.attempt_id,
+                                           claim_revision=scope.claim_revision)
+            assert db.read_bytes() == tampered
         if case == "accepted_v3_tampered_receipt":
             with sqlite3.connect(db) as con:
                 con.execute("UPDATE quality_accepted_receipts SET mac='invalid'")
