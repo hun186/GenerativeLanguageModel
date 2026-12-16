@@ -32,6 +32,10 @@ The existing legacy combiner accepts a keyword-only RepairMergeCapture based on 
 
 The explicit read-only observer uses the completed merge capture's own artifact path, checks exact raw output digest and stable file identity around validation, requires a nonempty strict JSON object/array (duplicate keys/nonfinite constants refused), and reuses the existing Multidim Event Profile plus Required Output candidate API. The resulting rule version and output column must match the original repair scope. Unsupported combined/stage configurations and malformed artifacts are unavailable, not a debit. No semantic accuracy, current source/pipeline/claim authority, sink ACK, ledger transition or runtime caller. Tests exercise actual local Producer/Worker/Consumer/combiner with offline model substitution and real profile/rule API; no live ES. Parent #550 and exact gates required.
 
-### Direct JSON validation corrective
+## Disposable actual merged rejection settlement
 
-The Worker evidence gate now distinguishes the actual direct successful json.loads branch from nested repair, transformed bytes, truncation and overridden validation hooks. The existing unchanged raw provider/result digest comparison remains mandatory. No dispatch or retry policy change. Tests cover direct JSON, transport changes and an unattested validation hook; prior Linux/Windows CI failed at Consumer capture for valid JSON, so fresh exact CI is required.
+Explicit fixture-only v2 SQLite settlement invokes the existing read-only scope inspection with the actual merged candidate observer (no supplied payload/verdict), requires exact scope, attempt, revision, policy and IN_FLIGHT state, and finalizes only a definite structural/required-output rejection. The existing atomic CAS and per-attempt rejection receipt debit exactly once; receipt readback is required. Accepted/unavailable or stale evidence leaves the claim unresolved, not a successful sink ACK. Failed acknowledgement may have committed: inspect the existing receipt, never blind retry. Tests compose actual local merge and real SQLite with substituted source/fingerprint and model boundaries, including lost ACK and replay. No production caller, automatic dispatch, live ES/SQL, reset, uncertain reconciliation or activation.
+
+### CI corrective reconciliation
+
+Synchronize exact corrected #550/#551 parents, including direct unchanged JSON validation evidence and archive budget gates. No change to rejection settlement algorithm. Fresh full CI and formal review required; prior failure remains historical evidence.

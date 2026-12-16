@@ -580,3 +580,13 @@ def test_merge_ci_precompact_exact_archive(name, expected):
     assert stem in active and expected in active
     assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
     assert ".codex/archive/*-20261216-merge-ci-precompact.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("name,stamp,expected", [("memory","20261216-merged-settlement-precompact","234982ea7c95d085a65ff83bd7be8161111adae9"),("backlog","20261216-merged-settlement-precompact","961a8c23d61863f268a316a140c74903b38c780c"),("memory","20261216-settlement-ci-reconcile","ace2023fa2d7e31a84c536354c610a7005fe27c8"),("backlog","20261216-settlement-ci-reconcile","ed2e7e13938cd5d42c567611010a7c0648f91bdd")])
+def test_settlement_reconcile_exact_archive(name, stamp, expected):
+    stem = f"{name}.md-{stamp}.md"
+    active = (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha((_ROOT / ".codex" / "archive" / stem).read_bytes()) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
+    assert f".codex/archive/*-{stamp}.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()

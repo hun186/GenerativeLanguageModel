@@ -697,3 +697,105 @@ def test_json_worker_direct_parse_is_not_repair(tmp_path, monkeypatch, case):
         assert result["local_repair_evidence"].result_file_sha256 == hashlib.sha256(raw.encode()).hexdigest()
     else:
         assert "local_repair_evidence" not in result
+
+# Actual local Producer/Consumer/combiner and v2 SQLite CAS. Only source
+# reobservation and execution fingerprint are substituted at their boundaries;
+# no live ES, model, or production ledger is exercised.
+from dataclasses import replace
+from czjLLM.es_mode import quality_retry_budget_inspection as budget
+from czjLLM.es_mode.quality_retry_contract import Phase, QualityResult, RetryPolicy
+from czjLLM.es_mode.quality_retry_disposable_claim import DisposableClaim
+from czjLLM.es_mode.quality_retry_sqlite_proof import DisposableQualityLedger
+from czjLLM.es_mode.quality_merged_rejection_settlement import (
+    MergedSettlementUnavailable, settle_disposable_merged_rejection,
+)
+
+
+@pytest.mark.parametrize("case", ["reject", "exhaust", "accepted", "tamper",
+                                  "wrong_claim", "source_change", "fingerprint_change",
+                                  "v1", "lost_ack"])
+def test_actual_merged_rejection_disposable_sqlite(tmp_path, monkeypatch, case):
+    class Adapter(ElasticsearchPendingPolicyMixin):
+        pass
+    adapter = Adapter()
+    adapter.es = object()
+    col = "multidim_event_json"
+    adapter.cfg = {"src_index": "fixture", "tgt_index": "fixture", "output_col": col,
+                   "rerun": {"enable": True, "required_output_checks": ["article_title"]}}
+    sink = ESSink(SimpleNamespace(_es_adapter=adapter, output_profile="multidim_event"),
+                  adapter.es, "fixture", col)
+    version = observe_candidate_rule_version(sink, adapter, col)
+    payload = {"article_date_iso": None, "article_date_precision": "unknown",
+               "Event": [{"event_id": "E1", "time_raw": "2026-01-01",
+                          "time_iso": "2026-01-01", "time_precision": "day"}]}
+    if case == "accepted":
+        payload["article_title"] = "fixture title"
+    task = "fixture task to json format"
+    reg, item, consumer = _completed_consumer_capture(
+        tmp_path, monkeypatch, response=json.dumps(payload), task=task,
+        output_col=col, rule_version=version)
+    merge = RepairMergeCapture(consumer)
+    ctx = SimpleNamespace(task=task, prompt_dir=str(tmp_path/"prompt"),
+        temp_txt_finished_dir=str(tmp_path/"combined"), PGMSubDir=str(tmp_path),
+        debug=True, merge_slices=False)
+    out = combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
+    scope = merge.evidence.scope
+    digest = hashlib.sha256(json.dumps(["es-input-v1", [("body", "one\r\ntwo")]],
+        ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    source = SourceInputObservation(SourceObservation("cluster","index","fixture","doc"), digest)
+    if case == "source_change":
+        source = replace(source, input_sha256="b"*64)
+    adapter.observe_quality_retry_inputs = lambda *a, **kw: source
+    monkeypatch.setattr(budget, "reobserve_computed_es_execution_fingerprint",
+                        lambda *a: "b"*64 if case == "fingerprint_change" else "a"*64)
+    policy = RetryPolicy(enabled=True, max_failed_repairs=1 if case == "exhaust" else 2)
+    secret = b"disposable-fixture-only" * 3
+    path = tmp_path / "quality-ledger.db"
+    history = case != "v1"
+    store = DisposableQualityLedger(path, secret, create=True, receipt_history=history)
+    store.transition(scope.identity, expected_revision=0, operation="observe_initial",
+                     result=QualityResult.REJECTED, failure_code="PROFILE_REJECTED")
+    state = store.transition(scope.identity, expected_revision=1, operation="claim",
+                             policy=policy, verified_attempt_id=scope.attempt_id)
+    claim = DisposableClaim(scope.identity, scope.attempt_id, state.revision, 0, policy)
+    if case == "wrong_claim":
+        claim = replace(claim, attempt_id=str(uuid4()))
+    if case == "tamper":
+        Path(out).write_text("{}", encoding="utf-8")
+    def settle():
+        return settle_disposable_merged_rejection(
+            sink, adapter, store, policy, claim=claim, merge=merge,
+            logical_id="doc", expected_input="one\r\ntwo",
+            expected_stage_inputs={}, output_col=col)
+    if case == "lost_ack":
+        original = store.read_rejection_receipt
+        def lost(*args, **kwargs):
+            raise OSError("fixture lost acknowledgement")
+        monkeypatch.setattr(store, "read_rejection_receipt", lost)
+        with pytest.raises(MergedSettlementUnavailable):
+            settle()
+        monkeypatch.setattr(store, "read_rejection_receipt", original)
+    elif case in {"reject", "exhaust"}:
+        result = settle()
+        assert result.failed_repairs == 1
+        assert result.outcome is CandidateOutcome.REQUIRED_OUTPUT_REJECTED
+    else:
+        with pytest.raises(MergedSettlementUnavailable):
+            settle()
+    reopened = DisposableQualityLedger(path, secret, receipt_history=history)
+    final = reopened.read(scope.identity)
+    if case in {"reject", "exhaust", "lost_ack"}:
+        assert final.phase is (Phase.NEEDS_REVIEW if case == "exhaust" else Phase.READY)
+        assert final.revision == 3 and final.failed_repairs == 1
+        receipt = reopened.read_rejection_receipt(scope.identity,
+                    attempt_id=scope.attempt_id, claim_revision=2)
+        assert receipt.failed_repairs == 1 and receipt.failure_code == "REQUIRED_OUTPUT_REJECTED"
+        with pytest.raises(MergedSettlementUnavailable):
+            settle()
+        assert reopened.read(scope.identity) == final
+    else:
+        assert final == state
+        if history:
+            assert reopened.read_rejection_receipt(scope.identity,
+                       attempt_id=scope.attempt_id, claim_revision=2) is None
+    assert sink._buffer == []
