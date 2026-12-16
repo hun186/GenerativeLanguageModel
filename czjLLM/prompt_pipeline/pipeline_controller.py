@@ -3593,6 +3593,7 @@ class PromptAPIPipeline:
         repair_call_sink = None
         repair_result = None
         repair_postprocess_entered = False
+        self._repair_direct_json_validated = False
         split_source_verified = False
         verified_queue_claim_id = ""
         transport_uncertain_claim_id = ""
@@ -3760,6 +3761,10 @@ class PromptAPIPipeline:
                     )
                 else:
                     DTBJobs_Retry, retMES = self.handle_json_output(retMES)
+                # The ordinary parser may validate unchanged provider bytes.
+                # Only the actual direct parse branch can attest this; all
+                # repair paths and overridden hooks remain excluded.
+                repair_postprocess_entered = not self._repair_direct_json_validated
             elif finish_reason == "length" and (
                 self.task.strip().lower() == "json format repair"
             ):
@@ -4205,6 +4210,7 @@ class PromptAPIPipeline:
         嘗試用json.loads驗證回傳訊息json正確性，
         回傳值為空清單或重跑任務物件清單跟修正後訊息。
         '''
+        self._repair_direct_json_validated = False
         source_context = self._take_dispatched_source_context()
         retMES_rep = None
         if finish_reason == "length":
@@ -4228,6 +4234,7 @@ class PromptAPIPipeline:
             #raise Exception
             json.loads(retMES)
             self._emit_json_quality("slice_json_validation", "JSON_VALID", "accepted")
+            self._repair_direct_json_validated = True
             return [],retMES
         except json.JSONDecodeError as parse_error:
             self._emit_json_quality("slice_json_validation", "JSON_SYNTAX_INVALID", "rejected")

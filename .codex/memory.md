@@ -158,3 +158,4 @@
 - Archive-first #313 compaction: exact prior memory.md-20261215-quality313-precompact.md (c03878ba4c832c94705802f45e34f250eb7c4a24) and backlog.md-20261215-quality313-precompact.md (012b602aa6db36c38d60c77081d9fb42c812ded2); original blobs retained, Windows -text and hash regression. Only historical #313 summaries compacted; all open production constraints preserved.
 
 - #313: #548/#549 merged; main 1c6e0d05d63632baf63e635d2fee96f1b4d7ba4a postmerge CI 49697106001 PASS. #550 product tests PASS, backlog 40022 bytes blocked CI; archive-first correction. #551/#552 dependent, no settlement/activation, H100 or live writes. Exact memory.md-20261216-merge-ci-precompact.md (2d12956781425a1a107bd8b960e4b622292ac70c).
+- #551 CI corrective: direct unchanged JSON parse evidence only; transformed/nested repair excluded. #552 held pending parent CI.
