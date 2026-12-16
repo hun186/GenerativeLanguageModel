@@ -82,6 +82,12 @@ class DisposableMergedWriteCapture:
 
     def __init__(self):
         self._used = False
+        self._observed_ack = None
+
+    @property
+    def observed_ack(self):
+        """Historical process-local ACK, not a durable or authenticated token."""
+        return self._observed_ack
 
     def observe(self, sink, adapter, ledger, policy, *, claim, merge, logical_id,
                 expected_input, expected_stage_inputs, output_col):
@@ -170,9 +176,10 @@ class DisposableMergedWriteCapture:
                          logical_id, expected_input=expected_input, expected_stage_inputs=stages) == source
                      and merge.artifact_snapshot() == (artifact, identity, raw)
                      and sink._buffer == [] and sink._buffer_bytes == 0)
-            return LocalMergedWriteAck(observed.scope, observed.generation_id,
-                                       observed.result_sha256, digest,
-                                       after_seq, after_term, after_version)
+            self._observed_ack = LocalMergedWriteAck(
+                observed.scope, observed.generation_id, observed.result_sha256,
+                digest, after_seq, after_term, after_version)
+            return self._observed_ack
         except MergedWriteAckUnavailable:
             raise
         except Exception:

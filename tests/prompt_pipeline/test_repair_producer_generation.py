@@ -805,12 +805,17 @@ def test_actual_merged_rejection_disposable_sqlite(tmp_path, monkeypatch, case):
 from czjLLM.es_mode.quality_merged_write_ack import (
     DisposableMergedWriteCapture, MergedWriteAckUnavailable,
 )
+from czjLLM.es_mode.quality_retry_sqlite_proof import LedgerUnavailable
+from czjLLM.es_mode.quality_retry_contract import StaleRevision
+import sqlite3
 
 
 @pytest.mark.parametrize("case", ["accepted", "noop", "wrong_id", "partial",
                                   "timeout", "conflict", "wrong_claim",
                                   "source_mismatch", "tamper", "source_after",
-                                  "status", "wrong_version"])
+                                  "status", "wrong_version",
+                                  "accepted_v3", "accepted_v3_rollback",
+                                  "accepted_v3_tampered_receipt", "accepted_v3_stale"])
 def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
     class Adapter(ElasticsearchPendingPolicyMixin):
         pass
@@ -866,8 +871,11 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
         replace(source, input_sha256="b"*64) if case == "source_after" and adapter.es.calls else source)
     monkeypatch.setattr(budget, "reobserve_computed_es_execution_fingerprint", lambda *a: "a"*64)
     policy = RetryPolicy(enabled=True, max_failed_repairs=2)
-    store = DisposableQualityLedger(tmp_path/"ack.db", b"disposable-fixture-only"*3,
-                                    create=True, receipt_history=True)
+    v3 = case.startswith("accepted_v3")
+    db = tmp_path/"ack.db"
+    secret = b"disposable-fixture-only"*3
+    store = DisposableQualityLedger(db, secret, create=True, receipt_history=True,
+                                    accepted_receipt_history=v3)
     store.transition(scope.identity, expected_revision=0, operation="observe_initial",
                      result=QualityResult.REJECTED, failure_code="PROFILE_REJECTED")
     state = store.transition(scope.identity, expected_revision=1, operation="claim",
@@ -881,7 +889,7 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
     def observe():
         return capture_ack.observe(sink, adapter, store, policy, claim=claim, merge=merge,
             logical_id="doc", expected_input="one\r\ntwo", expected_stage_inputs={}, output_col=col)
-    if case == "accepted":
+    if case.startswith("accepted"):
         ack = observe()
         assert ack.scope == scope and ack.result_sha256 == merge.evidence.result_sha256
         assert (ack.seq_no, ack.primary_term, ack.version) == (8, 2, 5)
@@ -901,3 +909,61 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
         observe()
     assert len(adapter.es.calls) == (0 if before_write else 1)
     assert store.read(scope.identity) == state and sink._buffer == []
+    if not v3:
+        with pytest.raises(LedgerUnavailable):
+            store.read_accepted_receipt(scope.identity, attempt_id=scope.attempt_id,
+                                        claim_revision=scope.claim_revision)
+        return
+    with pytest.raises(LedgerUnavailable):
+        DisposableQualityLedger(db, secret, receipt_history=True)
+    with pytest.raises(LedgerUnavailable):
+        store.transition(scope.identity, expected_revision=state.revision,
+                         operation="finalize", policy=policy,
+                         verified_attempt_id=scope.attempt_id, result=QualityResult.ACCEPTED)
+    with pytest.raises(LedgerUnavailable):
+        store.settle_accepted(scope.identity, expected_revision=state.revision,
+                              policy=policy, capture=DisposableMergedWriteCapture())
+    assert store.read(scope.identity) == state
+    def settle():
+        return store.settle_accepted(scope.identity, expected_revision=state.revision,
+                                     policy=policy, capture=capture_ack)
+    def receipt(ledger):
+        return ledger.read_accepted_receipt(scope.identity,
+            attempt_id=scope.attempt_id, claim_revision=scope.claim_revision)
+    if case == "accepted_v3_rollback":
+        with sqlite3.connect(db) as con:
+            con.execute("CREATE TRIGGER reject_receipt BEFORE INSERT ON quality_accepted_receipts "
+                        "BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END")
+        with pytest.raises(LedgerUnavailable):
+            settle()
+        assert store.read(scope.identity) == state and receipt(store) is None
+    elif case == "accepted_v3_stale":
+        with pytest.raises(StaleRevision):
+            store.settle_accepted(scope.identity, expected_revision=state.revision + 1,
+                                  policy=policy, capture=capture_ack)
+        assert store.read(scope.identity) == state and receipt(store) is None
+    else:
+        final = settle()
+        assert final.phase is Phase.COMPLETE and final.failed_repairs == state.failed_repairs
+        assert final.revision == state.revision + 1 and final.active_attempt_id is None
+        reopened = DisposableQualityLedger(db, secret, receipt_history=True,
+                                           accepted_receipt_history=True)
+        assert reopened.read(scope.identity) == final
+        persisted = receipt(reopened)
+        assert persisted.result_sha256 == ack.result_sha256
+        assert persisted.action_sha256 == ack.action_sha256
+        assert persisted.generation_id == ack.generation_id
+        assert persisted.claim_revision == state.revision
+        assert persisted.settled_revision == final.revision
+        assert (persisted.seq_no, persisted.primary_term, persisted.version) == (8, 2, 5)
+        assert reopened.read_accepted_receipt(scope.identity, attempt_id=str(uuid4()),
+                                              claim_revision=state.revision) is None
+        with pytest.raises(StaleRevision):
+            settle()
+        assert reopened.read(scope.identity) == final and receipt(reopened) == persisted
+        if case == "accepted_v3_tampered_receipt":
+            with sqlite3.connect(db) as con:
+                con.execute("UPDATE quality_accepted_receipts SET mac='invalid'")
+            with pytest.raises(LedgerUnavailable):
+                receipt(reopened)
+    assert len(adapter.es.calls) == 1 and sink._buffer == []
