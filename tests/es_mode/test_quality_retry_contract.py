@@ -690,3 +690,116 @@ def test_quality_execution_rehash_detects_stage_drift():
     assert reobserve_computed_es_execution_fingerprint(ctx, adapter) == digest
     ctx.stages[0]["task"] = "other"
     assert reobserve_computed_es_execution_fingerprint(ctx, adapter) is None
+
+
+# A real separate Python process exits at the SQLite COMMIT boundary. The
+# database and claim are synthetic; no ES SDK or model is invoked here.
+import subprocess
+import sys
+from pathlib import Path
+from czjLLM.es_mode.quality_retry_sqlite_proof import (
+    DisposableQualityLedger, LedgerUnavailable, LocalSendReservation,
+)
+
+_SEND_CRASH_CHILD = r"""
+import os
+import sys
+from pathlib import Path
+from czjLLM.es_mode.quality_retry_contract import RetryIdentity, RetryPolicy
+from czjLLM.es_mode.quality_retry_sqlite_proof import (
+    DisposableQualityLedger, LedgerUnavailable, LocalSendReservation,
+)
+
+db, mode = sys.argv[1:]
+identity = RetryIdentity("PRIVATE_ACTUAL_ES_SOURCE_DOCUMENT_ID",
+                         "multidim_event_json", "a"*64, "multidim_event_profile_v1")
+attempt = "12345678-1234-4234-8234-1234567890a1"
+policy = RetryPolicy(enabled=True)
+reservation = LocalSendReservation(2, "123456781234423482341234567890ab",
+                                   "b"*64, "c"*64)
+store = DisposableQualityLedger(Path(db), b"disposable-process-fixture"*3,
+    receipt_history=True, accepted_receipt_history=True, send_reservation_history=True)
+
+if mode in ("before_commit", "after_commit"):
+    original = store._connect
+    class Connection:
+        def __init__(self, con):
+            self.con = con
+        def __getattr__(self, name):
+            return getattr(self.con, name)
+        def execute(self, sql, *args):
+            if sql == "COMMIT":
+                if mode == "before_commit":
+                    os._exit(81)
+                self.con.execute(sql, *args)
+                os._exit(82)
+            return self.con.execute(sql, *args)
+    store._connect = lambda: Connection(original())
+
+try:
+    store.reserve_send(identity, attempt_id=attempt, expected_revision=2,
+                       policy=policy, reservation=reservation)
+except LedgerUnavailable:
+    if mode == "duplicate":
+        os._exit(84)
+    raise
+if mode == "after_return":
+    os._exit(83)
+# A duplicate must not return a new send reservation.
+os._exit(85)
+"""
+
+
+@pytest.mark.parametrize("boundary,code,committed", [
+    ("before_commit", 81, False),
+    ("after_commit", 82, True),
+    ("after_return", 83, True),
+])
+def test_v4_send_reservation_real_process_exit(tmp_path, boundary, code, committed):
+    db = tmp_path / "process-hold.db"
+    secret = b"disposable-process-fixture"*3
+    options = dict(receipt_history=True, accepted_receipt_history=True,
+                   send_reservation_history=True)
+    store = DisposableQualityLedger(db, secret, create=True, **options)
+    identity = new_state().identity
+    store.transition(identity, expected_revision=0, operation="observe_initial",
+                     result=QualityResult.REJECTED, failure_code="SCHEMA_EVENT_REFERENCE")
+    state = store.transition(identity, expected_revision=1, operation="claim",
+                             policy=ON, verified_attempt_id=ATTEMPT_A)
+
+    def child(mode):
+        return subprocess.run(
+            [sys.executable, "-c", _SEND_CRASH_CHILD, str(db), mode],
+            cwd=Path(__file__).resolve().parents[2], timeout=60,
+            capture_output=True, text=True, check=False,
+        )
+
+    result = child(boundary)
+    assert result.returncode == code, result.stderr
+    reopened = DisposableQualityLedger(db, secret, **options)
+    assert reopened.read(identity) == state
+    hold = reopened.read_send_reservation(identity, attempt_id=ATTEMPT_A,
+                                         claim_revision=state.revision)
+    assert reopened.read_accepted_receipt(identity, attempt_id=ATTEMPT_A,
+                                          claim_revision=state.revision) is None
+    if not committed:
+        # The instrumented child exited before COMMIT and before any send.
+        # This proves local rollback, NOT general remote non-delivery.
+        assert hold is None
+        return
+    assert hold == LocalSendReservation(
+        state.revision, "123456781234423482341234567890ab", "b"*64, "c"*64)
+    duplicate = child("duplicate")
+    assert duplicate.returncode == 84, duplicate.stderr
+    for outcome in (QualityResult.REJECTED, QualityResult.PROVEN_NO_RESULT,
+                    QualityResult.UNCERTAIN):
+        with pytest.raises(LedgerUnavailable):
+            reopened.transition(identity, expected_revision=state.revision,
+                operation="finalize", policy=ON, verified_attempt_id=ATTEMPT_A,
+                result=outcome,
+                failure_code="SCHEMA_TIME_PRECISION" if outcome is QualityResult.REJECTED else None)
+    assert reopened.read(identity) == state
+    assert reopened.read_send_reservation(identity, attempt_id=ATTEMPT_A,
+                                          claim_revision=state.revision) == hold
+    assert reopened.read_accepted_receipt(identity, attempt_id=ATTEMPT_A,
+                                          claim_revision=state.revision) is None
