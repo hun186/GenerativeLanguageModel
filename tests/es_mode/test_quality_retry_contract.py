@@ -803,3 +803,50 @@ def test_v4_send_reservation_real_process_exit(tmp_path, boundary, code, committ
                                           claim_revision=state.revision) == hold
     assert reopened.read_accepted_receipt(identity, attempt_id=ATTEMPT_A,
                                           claim_revision=state.revision) is None
+
+# Recovery inspection does not use the normal read/write connection factory.
+from czjLLM.es_mode.quality_retry_sqlite_proof import RecoveryObservation
+import sqlite3
+
+
+@pytest.mark.parametrize("case", ["no_hold", "held", "tampered", "wrong_attempt",
+                                  "wrong_revision", "wrong_identity", "old_schema"])
+def test_v4_recovery_snapshot_readonly(tmp_path, monkeypatch, case):
+    db = tmp_path / "recovery.db"
+    store = DisposableQualityLedger(db, b"disposable-recovery-fixture"*3,
+        create=True, receipt_history=True, accepted_receipt_history=True,
+        send_reservation_history=case != "old_schema")
+    identity = new_state().identity
+    store.transition(identity, expected_revision=0, operation="observe_initial",
+                     result=QualityResult.REJECTED, failure_code="SCHEMA_EVENT_REFERENCE")
+    state = store.transition(identity, expected_revision=1, operation="claim",
+                             policy=ON, verified_attempt_id=ATTEMPT_A)
+    if case not in ("no_hold", "old_schema"):
+        store.reserve_send(identity, attempt_id=ATTEMPT_A, expected_revision=2, policy=ON,
+            reservation=LocalSendReservation(2, "123456781234423482341234567890ab",
+                                             "b"*64, "c"*64))
+    if case == "tampered":
+        with sqlite3.connect(db) as con:
+            con.execute("UPDATE quality_send_reservations SET mac='invalid'")
+    before = db.read_bytes()
+    def forbidden():
+        pytest.fail("read/write connection factory called by inspection")
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_connect", forbidden)
+        args = dict(attempt_id=ATTEMPT_B if case == "wrong_attempt" else ATTEMPT_A,
+                    claim_revision=3 if case == "wrong_revision" else 2)
+        target = (replace(identity, source_document_id="different")
+                  if case == "wrong_identity" else identity)
+        if case in ("no_hold", "held"):
+            snapshot = store.inspect_recovery(target, **args)
+            assert snapshot.observation is (
+                RecoveryObservation.NO_HOLD_UNVERIFIED if case == "no_hold"
+                else RecoveryObservation.HOLD_REQUIRES_REVIEW)
+            assert snapshot.phase is Phase.IN_FLIGHT
+            assert snapshot.revision == 2 and snapshot.failed_repairs == 0
+            assert "PRIVATE_ACTUAL" not in repr(snapshot)
+        else:
+            with pytest.raises(LedgerUnavailable):
+                store.inspect_recovery(target, **args)
+    assert db.read_bytes() == before
+    assert store.read(identity) == state
