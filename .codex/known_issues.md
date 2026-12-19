@@ -166,3 +166,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - CENTRAL-06 real Chrome loopback E2E passed #498; physical Windows LAN TLS, production lifetime ownership, crash recovery, capacity/retention and live sink evidence remain open. Fixture drain timeout is not durable success.
 
 - P0 Docker bridge: host IP not assigned inside container; PKI creation alone does not imply listener. Candidate separate bind; NAT, trusted external identity, startup receipts and physical UAT pending.
+
+- #313 v5 GUI and reset are fixture-scoped. Actual actor authorization, physical storage durability and H100 remain unverified.

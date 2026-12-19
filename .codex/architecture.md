@@ -152,3 +152,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL-06 isolated history chain accepted through #498: terminal capture -> bounded serialized writer/query worker -> private SQLite v2 -> authorized page API -> optional GUI. Activation requires persistent-store ownership across service generations, not just runtime singleton. See history activation plan; normal startup unchanged.
 
 - CENTRAL LAN candidate separates explicit listener address from advertised TLS/HTTP identity; detached launcher passes it, config digest binds both when different; default/mTLS/local unchanged. NAT proof pending.
+
+- #313 v5 extends the disposable SQLite CAS with a pinned local approval authority, exact-revision reset, and a retained audit receipt in the same transaction. The status CLI and standalone Tk view query one private scope. Normal Producer, Consumer and central Web have no v5 caller.
