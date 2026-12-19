@@ -1,20 +1,25 @@
 """Disposable local SQLite CAS proof: synthetic only; no ES, LLM or runtime."""
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
+import json
 import multiprocessing
 import os
 import queue
 import sqlite3
+import subprocess
+import sys
 import threading
+from uuid import uuid4
 
 import pytest
 
 from czjLLM.es_mode.quality_retry_contract import (
     RetryIdentity, RetryPolicy, Phase, QualityResult, StaleRevision,
 )
+from czjLLM.es_mode.quality_retry_manual_approval import ManualResetApproval, ResetReason
 from czjLLM.es_mode.quality_retry_sqlite_proof import (
-    DisposableQualityLedger, LedgerUnavailable,
+    DisposableQualityLedger, LedgerUnavailable, LocalSendReservation, _identity_key,
 )
 
 KEY = b"synthetic-disposable-unit-test-key-42b" * 2
@@ -546,3 +551,273 @@ def test_receipt_insert_failure_rolls_back_state_and_tamper_fails_closed(tmp_pat
         con.execute("UPDATE quality_rejection_receipts SET mac=?", ("0"*64,))
     with pytest.raises(LedgerUnavailable):
         store.read_rejection_receipt(ident(), attempt_id=A, claim_revision=claim.revision)
+
+
+def _audit_store(path, *, create=False, read_only=False):
+    authority = b"synthetic offline fixture authority" * 2 if create else None
+    return DisposableQualityLedger(
+        path, KEY, create=create, read_only=read_only, receipt_history=True,
+        accepted_receipt_history=True, send_reservation_history=True,
+        manual_reset_audit=True, reset_authority_key=authority)
+
+
+def _reject_to_review(store, identity, *, initial=False):
+    policy = RetryPolicy(enabled=True, max_failed_repairs=1)
+    if initial:
+        store.transition(identity, expected_revision=0, operation="observe_initial",
+                         result=QualityResult.REJECTED, failure_code="INITIAL_INVALID")
+    revision = store.read(identity).revision
+    attempt = str(uuid4())
+    state = store.transition(identity, expected_revision=revision, operation="claim",
+                             policy=policy, verified_attempt_id=attempt)
+    return store.transition(identity, expected_revision=state.revision, operation="finalize",
+                            policy=policy, verified_attempt_id=attempt,
+                            result=QualityResult.REJECTED, failure_code="FIXTURE_INVALID")
+
+
+def _approval(store, identity, *, action_id=RESET, authority=None):
+    return ManualResetApproval.issue(
+        store.manual_reset_target(identity), action_id=action_id, actor_id=B,
+        reason=ResetReason.RESULT_REVIEWED,
+        authority_key=authority or b"synthetic offline fixture authority" * 2)
+
+
+def _reset(store, identity, approval, *, revision=None, authority=None):
+    return store.transition(
+        identity, operation="manual_reset",
+        expected_revision=approval.target.revision if revision is None else revision,
+        approval=approval, authority_key=authority or b"synthetic offline fixture authority" * 2)
+
+
+def test_audited_manual_reset_retains_history_and_refuses_replays(tmp_path):
+    path = tmp_path / "audit.db"
+    store = _audit_store(path, create=True)
+    identity = ident()
+    before = _reject_to_review(store, identity, initial=True)
+    assert before.phase is Phase.NEEDS_REVIEW
+    assert store.inspect_status(identity).review_required
+    first = _approval(store, identity)
+    after = _reset(store, identity, first)
+    assert (after.phase, after.failed_repairs, after.revision, after.manual_reset_generation) == (
+        Phase.READY, 0, before.revision + 1, 1)
+    assert after.last_quality_failure_code == before.last_quality_failure_code
+    store = _audit_store(path)
+    receipt = store.read_manual_reset_audit(identity, action_id=first.action_id)
+    assert (receipt.actor_id, receipt.reason, receipt.previous_revision, receipt.reset_revision,
+            receipt.generation, receipt.previous_failed_repairs, receipt.failure_code) == (
+        B, ResetReason.RESULT_REVIEWED, before.revision, after.revision, 1, 1, "FIXTURE_INVALID")
+    assert receipt.recorded_at_unix > 0
+    with pytest.raises(StaleRevision):
+        _reset(store, identity, first)
+    _reject_to_review(store, identity)
+    second = _approval(store, identity, action_id=str(uuid4()))
+    _reset(store, identity, second)
+    again = _reject_to_review(store, identity)
+    with pytest.raises(StaleRevision):
+        _reset(store, identity, first)
+    with pytest.raises(LedgerUnavailable, match="already recorded"):
+        _reset(store, identity, _approval(store, identity))
+    assert _audit_store(path).read(identity) == again
+    assert store.read_manual_reset_audit(identity, action_id=first.action_id) == receipt
+    assert store.read_manual_reset_audit(identity, action_id=second.action_id).generation == 2
+
+
+def test_audited_reset_binds_authority_ledger_scope_and_actor(tmp_path):
+    path = tmp_path / "audit.db"
+    with pytest.raises(LedgerUnavailable, match="independent authority key"):
+        DisposableQualityLedger(
+            path, KEY, create=True, receipt_history=True, accepted_receipt_history=True,
+            send_reservation_history=True, manual_reset_audit=True, reset_authority_key=KEY)
+    store = _audit_store(path, create=True)
+    identity = ident()
+    before = _reject_to_review(store, identity, initial=True)
+    other_identity = replace(identity, source_document_id="other-source")
+    _reject_to_review(store, other_identity, initial=True)
+    other_store = _audit_store(tmp_path / "other.db", create=True)
+    _reject_to_review(other_store, identity, initial=True)
+    approval = _approval(store, identity)
+    wrong_key = b"synthetic different authority" * 2
+    for candidate_store, candidate_identity, candidate_approval, key in (
+        (store, other_identity, approval, None),
+        (other_store, identity, approval, None),
+        (store, identity, _approval(store, identity, authority=wrong_key), wrong_key),
+        (store, identity, replace(approval, actor_id=A), None),
+        (store, identity, replace(approval, reason=ResetReason.SOURCE_REVIEWED), None),
+    ):
+        with pytest.raises(ValueError, match="manual reset approval invalid"):
+            _reset(candidate_store, candidate_identity, candidate_approval, authority=key)
+    with pytest.raises(LedgerUnavailable, match="audited manual reset approval required"):
+        store.transition(identity, operation="manual_reset", expected_revision=before.revision,
+                         operator_authorized=True, unique_operator_action_id=RESET)
+    assert store.inspect_status(identity).review_required
+    _reset(store, identity, approval)
+    with pytest.raises(LedgerUnavailable, match="already recorded"):
+        _reset(store, other_identity, _approval(store, other_identity))
+    assert store.inspect_status(other_identity).review_required
+    assert store.read_manual_reset_audit(other_identity, action_id=RESET) is None
+
+
+@pytest.mark.parametrize("phase", [Phase.READY, Phase.IN_FLIGHT, Phase.UNCERTAIN, Phase.COMPLETE])
+def test_audited_manual_reset_never_releases_non_review_states(tmp_path, phase):
+    store = _audit_store(tmp_path / "audit.db", create=True)
+    identity = ident()
+    _reject_to_review(store, identity, initial=True)
+    template = _approval(store, identity).target
+    scope = replace(identity, source_document_id="second-source")
+    initial = QualityResult.ACCEPTED_UNKNOWN_DATE if phase is Phase.COMPLETE else QualityResult.REJECTED
+    state = store.transition(scope, expected_revision=0, operation="observe_initial",
+                             result=initial, failure_code=None if phase is Phase.COMPLETE else "INVALID")
+    if phase in (Phase.IN_FLIGHT, Phase.UNCERTAIN):
+        state = store.transition(scope, expected_revision=state.revision, operation="claim",
+                                 policy=ON, verified_attempt_id=A)
+    if phase is Phase.UNCERTAIN:
+        state = store.transition(scope, expected_revision=state.revision, operation="finalize",
+                                 policy=ON, verified_attempt_id=A, result=QualityResult.UNCERTAIN)
+    assert state.phase is phase
+    if phase is Phase.IN_FLIGHT:
+        store.reserve_send(scope, attempt_id=A, expected_revision=state.revision, policy=ON,
+                           reservation=LocalSendReservation(state.revision, uuid4().hex,
+                                                            "a" * 64, "b" * 64))
+        assert store.inspect_status(scope).send_hold
+    with pytest.raises(LedgerUnavailable):
+        store.manual_reset_target(scope)
+    target = replace(template, scope_key=store._reset_mac("scope", _identity_key(scope, KEY)),
+                     revision=state.revision)
+    signed = ManualResetApproval.issue(target, action_id=RESET, actor_id=B,
+        reason=ResetReason.RESULT_REVIEWED, authority_key=b"synthetic offline fixture authority" * 2)
+    with pytest.raises(ValueError, match="requires authorized review state|blocks settlement"):
+        _reset(store, scope, signed)
+    assert store.read(scope) == state
+
+
+def _exit_at_manual_reset(path, boundary):
+    store = _audit_store(path)
+    approval = _approval(store, ident())
+    original = store._connect
+    if boundary == "audit_insert":
+        def connect():
+            con = original()
+            con.create_function("exit_at_audit", 0, lambda: os._exit(86))
+            con.execute("CREATE TEMP TRIGGER reset_exit AFTER INSERT ON main.quality_reset_audit "
+                        "BEGIN SELECT exit_at_audit(); END")
+            return con
+    else:
+        class Connection:
+            def __init__(self, con):
+                self.con = con
+
+            def __getattr__(self, name):
+                return getattr(self.con, name)
+
+            def execute(self, sql, *args):
+                result = self.con.execute(sql, *args)
+                if sql == "COMMIT":
+                    os._exit(87)
+                return result
+
+        def connect():
+            return Connection(original())
+    store._connect = connect
+    _reset(store, ident(), approval)
+    os._exit(99)
+
+
+@pytest.mark.parametrize(("boundary", "exit_code"), [("audit_insert", 86), ("commit", 87)])
+def test_process_exit_keeps_manual_reset_and_audit_atomic(tmp_path, boundary, exit_code):
+    path = tmp_path / "audit.db"
+    store = _audit_store(path, create=True)
+    before = _reject_to_review(store, ident(), initial=True)
+    process = multiprocessing.get_context("spawn").Process(
+        target=_exit_at_manual_reset, args=(str(path), boundary))
+    try:
+        process.start()
+        process.join(25)
+        assert process.exitcode == exit_code
+    finally:
+        if process.is_alive():
+            process.terminate()
+            process.join(5)
+    store = _audit_store(path)
+    state = store.read(ident())
+    record = store.read_manual_reset_audit(ident(), action_id=RESET)
+    if boundary == "audit_insert":
+        assert state == before and record is None
+        _reset(store, ident(), _approval(store, ident()))
+    else:
+        assert state.phase is Phase.READY and state.failed_repairs == 0
+        assert record.reset_revision == state.revision == before.revision + 1
+
+
+def test_racing_and_invalid_audit_insert_do_not_partially_reset(tmp_path):
+    path = tmp_path / "audit.db"
+    store = _audit_store(path, create=True)
+    state = _reject_to_review(store, ident(), initial=True)
+    approval = _approval(store, ident())
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TRIGGER fail_audit BEFORE INSERT ON quality_reset_audit "
+                    "BEGIN SELECT RAISE(ABORT, 'disposable audit fault'); END")
+    with pytest.raises(LedgerUnavailable):
+        _reset(store, ident(), approval)
+    assert store.read(ident()) == state
+    assert store.read_manual_reset_audit(ident(), action_id=RESET) is None
+    with sqlite3.connect(path) as con:
+        con.execute("DROP TRIGGER fail_audit")
+    barrier = threading.Barrier(2)
+
+    def apply(action):
+        reopened = _audit_store(path)
+        barrier.wait(timeout=5)
+        try:
+            _reset(reopened, ident(), action)
+        except StaleRevision:
+            return False
+        return True
+
+    competing = _approval(store, ident(), action_id=str(uuid4()))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(apply, [approval, competing])) == [False, True]
+    assert store.read(ident()).manual_reset_generation == 1
+    receipts = [store.read_manual_reset_audit(ident(), action_id=action.action_id)
+                for action in (approval, competing)]
+    assert sum(receipt is not None for receipt in receipts) == 1
+
+
+def test_quality_status_cli_and_read_only_handle(tmp_path):
+    path = tmp_path / "audit.db"
+    store = _audit_store(path, create=True)
+    state = _reject_to_review(store, ident(), initial=True)
+    approval = _approval(store, ident())
+    before = path.read_bytes()
+    readonly = _audit_store(path, read_only=True)
+    assert readonly.read(ident()) == state
+    assert readonly.inspect_status(ident()).review_required
+    with pytest.raises(LedgerUnavailable, match="read-only ledger"):
+        _reset(readonly, ident(), approval)
+    request = {"secret_hex": KEY.hex(), "identity": asdict(ident())}
+    cmd = [sys.executable, "-m", "czjLLM.cli_tools.quality_retry_status", str(path), "--schema", "5"]
+    result = subprocess.run(cmd, input=json.dumps(request), text=True, capture_output=True, timeout=20)
+    assert result.returncode == 0 and result.stderr == ""
+    assert json.loads(result.stdout) == {
+        "phase": "NEEDS_REVIEW", "revision": state.revision, "failed_repairs": 1,
+        "reset_generation": 0, "last_failure_code": "FIXTURE_INVALID",
+        "review_required": True, "outstanding_attempt": False, "send_hold": False}
+    assert ident().source_document_id not in result.stdout and KEY.hex() not in result.stdout
+    request["secret_hex"] = "ff" * 32
+    result = subprocess.run(cmd, input=json.dumps(request), text=True, capture_output=True, timeout=20)
+    assert result.returncode == 2 and not result.stdout
+    assert result.stderr.strip() == "quality ledger status unavailable"
+    assert path.read_bytes() == before
+    assert not path.with_name(path.name + "-journal").exists()
+
+
+def test_tampered_latest_reset_audit_fails_closed(tmp_path):
+    path = tmp_path / "audit.db"
+    store = _audit_store(path, create=True)
+    _reject_to_review(store, ident(), initial=True)
+    _reset(store, ident(), _approval(store, ident()))
+    with sqlite3.connect(path) as con:
+        con.execute("DELETE FROM quality_reset_audit")
+    with pytest.raises(LedgerUnavailable):
+        _audit_store(path).inspect_status(ident())
+    with pytest.raises(LedgerUnavailable):
+        store.read_manual_reset_audit(ident(), action_id=RESET)

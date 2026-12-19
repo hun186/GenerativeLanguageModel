@@ -7,20 +7,27 @@ from uuid import uuid4
 
 import pytest
 
+from czjLLM.es_mode.adapters.elasticsearch_adapter import ElasticsearchAdapter
 from czjLLM.es_mode.quality_retry_contract import RetryIdentity
+from czjLLM.es_mode.quality_retry_manual_approval import ManualResetApproval, ResetReason
 from czjLLM.es_mode.quality_retry_slice_evidence import RepairEvidenceScope
 from czjLLM.es_mode.quality_retry_source_observation import SourceObservation, SourceInputObservation
 from czjLLM.prompt_pipeline import prompt_generator as gen
 from czjLLM.prompt_pipeline.repair_generation import RepairGenerationCapture, RepairGenerationUnavailable
 from czjLLM.prompt_pipeline.runtime_support.load_meter import ItemsRegistry
+from czjLLM.reduction.persisted_freshness import bind_persisted_execution_fingerprint
 from czjLLM.sql_mode.runtime import scheduler
 
 
-def capture(text, task="fixture task", output_col="output", rule_version="v1"):
+def fixture_source(text):
     digest = hashlib.sha256(json.dumps(["es-input-v1", [("body", text)]],
         ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
-    source = SourceInputObservation(SourceObservation("cluster","index","fixture","doc"), digest)
-    scope = RepairEvidenceScope(RetryIdentity(source.scoped_document_revision(),
+    return SourceInputObservation(SourceObservation("cluster", "index", "fixture", "doc"), digest)
+
+
+def capture(text, task="fixture task", output_col="output", rule_version="v1", *, scope=None):
+    source = fixture_source(text)
+    scope = scope or RepairEvidenceScope(RetryIdentity(source.scoped_document_revision(),
         output_col, "a"*64, rule_version), str(uuid4()), 2)
     return RepairGenerationCapture(scope, source, input_col="body", expected_input=text, task=task)
 
@@ -146,11 +153,12 @@ from czjLLM.prompt_pipeline.runtime_support.queue_observation import verified_cl
 from czjLLM.prompt_pipeline.repair_generation import take_verified_repair_handoff
 
 
-def generated_row(tmp_path, monkeypatch, *, task="fixture task", output_col="output", rule_version="v1"):
+def generated_row(tmp_path, monkeypatch, *, task="fixture task", output_col="output",
+                  rule_version="v1", scope=None):
     ctx = setup(tmp_path, monkeypatch, ["one", "two"])
     ctx.task = task
     reg = ItemsRegistry()
-    evidence = capture("one\r\ntwo", task, output_col, rule_version)
+    evidence = capture("one\r\ntwo", task, output_col, rule_version, scope=scope)
     assert run(ctx, reg, "one\r\ntwo", evidence) == 2
     item, = reg.list_items()
     return reg, item, evidence
@@ -420,9 +428,9 @@ import threading
 
 
 def _completed_consumer_capture(tmp_path, monkeypatch, *, response="answer", task="fixture task",
-                                output_col="output", rule_version="v1"):
+                                output_col="output", rule_version="v1", scope=None):
     reg, item, _ = generated_row(tmp_path, monkeypatch, task=task,
-                                output_col=output_col, rule_version=rule_version)
+                                output_col=output_col, rule_version=rule_version, scope=scope)
     capture = ConsumerRepairCapture(reg, item)
     seen = []
     def create(**kwargs):
@@ -704,7 +712,10 @@ def test_json_worker_direct_parse_is_not_repair(tmp_path, monkeypatch, case):
 from dataclasses import replace
 from czjLLM.es_mode import quality_retry_budget_inspection as budget
 from czjLLM.es_mode.quality_retry_contract import Phase, QualityResult, RetryPolicy
-from czjLLM.es_mode.quality_retry_disposable_claim import DisposableClaim
+from czjLLM.es_mode.quality_retry_disposable_claim import (
+    DisposableClaim, DisposableClaimUnavailable, claim_disposable_quality_repair,
+    observe_disposable_initial_rejection,
+)
 from czjLLM.es_mode.quality_retry_sqlite_proof import DisposableQualityLedger
 from czjLLM.es_mode.quality_merged_rejection_settlement import (
     MergedSettlementUnavailable, settle_disposable_merged_rejection,
@@ -1051,3 +1062,162 @@ def test_disposable_merged_single_update_ack(tmp_path, monkeypatch, case):
             with pytest.raises(LedgerUnavailable):
                 receipt(reopened)
     assert len(adapter.es.calls) == 1 and sink._buffer == []
+
+
+@pytest.mark.parametrize("initial_unknown_accepted", [False, True])
+def test_v5_actual_pipeline_quality_lifecycle(tmp_path, monkeypatch, initial_unknown_accepted):
+    class Client:
+        def __init__(self):
+            self.updates = []
+            self.indices = SimpleNamespace(get_settings=self.get_settings)
+
+        def info(self, *, request_timeout):
+            return {"cluster_uuid": "cluster"}
+
+        def get_settings(self, *, index, request_timeout):
+            assert index == "fixture"
+            return {index: {"settings": {"index": {"uuid": "index"}}}}
+
+        def search(self, *, index, request_timeout, body):
+            assert index == "fixture"
+            assert body == {"query": {"ids": {"values": ["doc"]}}, "_source": ["body"],
+                            "size": 2, "track_total_hits": True}
+            return {"timed_out": False, "_shards": {"total": 1, "successful": 1, "failed": 0},
+                    "hits": {"total": {"value": 1, "relation": "eq"}, "hits": [
+                        {"_index": index, "_id": "doc", "_source": {"body": "one\r\ntwo"}}]}}
+
+        def options(self, **kwargs):
+            assert kwargs == {"max_retries": 0, "retry_on_timeout": False}
+            return self
+
+        def get(self, *, index, id, realtime):
+            assert (index, id, realtime) == ("fixture", "doc", True)
+            return SimpleNamespace(meta=SimpleNamespace(status=200), body={
+                "_index": index, "_id": id, "found": True, "_seq_no": 7,
+                "_primary_term": 2, "_version": 4, "_source": {"body": "one\r\ntwo"}})
+
+        def update(self, **kwargs):
+            self.updates.append(kwargs)
+            return SimpleNamespace(meta=SimpleNamespace(status=200), body={
+                "_index": "fixture", "_id": "doc", "result": "updated", "_seq_no": 8,
+                "_primary_term": 2, "_version": 5,
+                "_shards": {"total": 2, "successful": 2, "failed": 0}})
+
+    col = "multidim_event_json"
+    task = "fixture task to json format"
+    adapter = ElasticsearchAdapter({
+        "src_index": "fixture", "tgt_index": "fixture", "id_col": "_id",
+        "input_col": "body", "output_col": col, "rerun": {
+            "enable": True, "execution_fingerprint": "auto",
+            "required_output_checks": ["article_title"]}})
+    adapter.es = Client()
+    sink_ctx = SimpleNamespace(
+        _es_adapter=adapter, output_profile="multidim_event", mode="es", task=task,
+        taskSetting={task: {"task": "fixture prompt", "InputCutLen": 100}},
+        model_spec_name="fixture", model_spec={"model_name": "qwen3-fixture"},
+        max_tokens=1024, think_mode=True, reduction={"enabled": False},
+        worker_parallelism=2, _execution_budget=SimpleNamespace(capacity=2))
+    sink = ESSink(sink_ctx, adapter.es, "fixture", col)
+    fingerprint = bind_persisted_execution_fingerprint(sink_ctx, adapter)
+    version = observe_candidate_rule_version(sink, adapter, col)
+    source = adapter.observe_quality_retry_inputs(
+        "doc", expected_input="one\r\ntwo", expected_stage_inputs={})
+    identity = RetryIdentity(source.scoped_document_revision(), col, fingerprint, version)
+    ledger_secret = b"lifecycle fixture ledger only" * 2
+    authority = b"lifecycle fixture review authority" * 2
+    db = tmp_path / "lifecycle.db"
+
+    def open_ledger(create=False):
+        return DisposableQualityLedger(
+            db, ledger_secret, create=create, receipt_history=True, accepted_receipt_history=True,
+            send_reservation_history=True, manual_reset_audit=True,
+            reset_authority_key=authority if create else None)
+
+    def extract(name, *, title_present, scope=None, unknown=True, invalid_time=False):
+        run_dir = tmp_path / name
+        run_dir.mkdir()
+        event_date = None if unknown else "2026-01-01"
+        payload = {
+            "article_date_iso": None, "article_date_precision": "unknown", "Event": [{
+                "event_id": "E1", "time_raw": "undated" if unknown else "2026-01-01",
+                "time_iso": "bad-time" if invalid_time else event_date,
+                "time_precision": "unknown" if unknown else "day"}]}
+        if title_present:
+            payload["article_title"] = "fixture title"
+        _, item, consumer = _completed_consumer_capture(
+            run_dir, monkeypatch, response=json.dumps(payload), task=task, output_col=col,
+            rule_version=version, scope=scope)
+        merge = RepairMergeCapture(consumer)
+        ctx = SimpleNamespace(task=task, prompt_dir=str(run_dir / "prompt"),
+            temp_txt_finished_dir=str(run_dir / "combined"), PGMSubDir=str(run_dir),
+            debug=True, merge_slices=False)
+        out = combine_utils.combine_api_finished_item(item, ctx, repair_merge_capture=merge)
+        return merge, Path(out)
+
+    policy = RetryPolicy(enabled=True)
+    store = open_ledger(create=True)
+    initial, initial_output = extract("initial", title_present=True, unknown=initial_unknown_accepted,
+                                      invalid_time=not initial_unknown_accepted)
+    actual = observe_merged_candidate(sink, adapter, initial, col)
+    if initial_unknown_accepted:
+        assert actual.outcome is CandidateOutcome.STRUCTURALLY_ACCEPTED
+        state = store.transition(identity, expected_revision=0, operation="observe_initial",
+                                 result=QualityResult.ACCEPTED_UNKNOWN_DATE)
+        assert state.phase is Phase.COMPLETE and state.failed_repairs == 0
+        assert not adapter.es.updates
+        return
+    assert actual.outcome is CandidateOutcome.PROFILE_REJECTED
+    observed = observe_disposable_initial_rejection(
+        sink, adapter, store, policy, logical_id="doc", expected_input="one\r\ntwo",
+        expected_stage_inputs={}, payload=json.loads(initial_output.read_text(encoding="utf-8")),
+        output_col=col, expected_revision=0)
+    state = store.read(identity)
+    assert (state.phase, state.failed_repairs, state.revision) == (Phase.READY, 0, observed.revision)
+
+    def start_repair(ledger, state):
+        claim = claim_disposable_quality_repair(
+            sink, adapter, ledger, policy, logical_id="doc", expected_input="one\r\ntwo",
+            expected_stage_inputs={}, output_col=col, expected_revision=state.revision,
+            attempt_id=str(uuid4()))
+        return claim, RepairEvidenceScope(identity, claim.attempt_id, claim.revision)
+
+    for i in (1, 2):
+        claim, scope = start_repair(store, state)
+        merge, _ = extract(f"repair-{i}", title_present=False, scope=scope, unknown=False)
+        def settle():
+            return settle_disposable_merged_rejection(
+                sink, adapter, store, policy, claim=claim, merge=merge,
+                logical_id="doc", expected_input="one\r\ntwo", expected_stage_inputs={}, output_col=col)
+        assert settle().failed_repairs == i
+        store = open_ledger()
+        state = store.read(identity)
+        assert state.failed_repairs == i
+        with pytest.raises(MergedSettlementUnavailable):
+            settle()
+        assert store.read(identity) == state
+
+    assert (state.phase, state.failed_repairs) == (Phase.NEEDS_REVIEW, 2)
+    assert store.inspect_status(identity).review_required
+    with pytest.raises(DisposableClaimUnavailable):
+        start_repair(store, state)
+    action = str(uuid4())
+    approval = ManualResetApproval.issue(store.manual_reset_target(identity), action_id=action,
+        actor_id=str(uuid4()), reason=ResetReason.RESULT_REVIEWED, authority_key=authority)
+    reset = store.transition(identity, expected_revision=state.revision, operation="manual_reset",
+                             approval=approval, authority_key=authority)
+    store = open_ledger()
+    assert store.read(identity) == reset
+    assert store.read_manual_reset_audit(identity, action_id=action).previous_failed_repairs == 2
+    assert not adapter.es.updates
+
+    claim, scope = start_repair(store, reset)
+    merge, _ = extract("repair-after-review", title_present=True, scope=scope)
+    ack = DisposableMergedWriteCapture()
+    ack.observe(sink, adapter, store, policy, claim=claim, merge=merge, logical_id="doc",
+                expected_input="one\r\ntwo", expected_stage_inputs={}, output_col=col)
+    state = store.settle_accepted(identity, expected_revision=claim.revision, policy=policy, capture=ack)
+    reopened = open_ledger()
+    assert (state.phase, state.failed_repairs, state.manual_reset_generation) == (Phase.COMPLETE, 0, 1)
+    assert reopened.inspect_recovery(identity, attempt_id=claim.attempt_id,
+                                     claim_revision=claim.revision).observation.value == "LOCAL_ACCEPTED_RECEIPT"
+    assert len(adapter.es.updates) == 1

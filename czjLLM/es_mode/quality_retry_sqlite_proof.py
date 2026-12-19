@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from uuid import UUID
+from uuid import UUID, uuid4
 import hashlib
 import hmac
 import json
@@ -17,18 +17,25 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import time
 
 from czjLLM.es_mode.quality_retry_contract import (
     RetryIdentity, RetryPolicy, RetryState, Phase, QualityResult,
     StaleRevision, StateTransitionError, observe_initial, claim_quality_repair,
     finalize_quality_repair, reconcile_uncertain,
-    normalize_policy_exhaustion, authorized_manual_reset, _uuid4,
+    normalize_policy_exhaustion, authorized_manual_reset, _SHA256, _uuid4,
+)
+
+from .quality_retry_manual_approval import (
+    ManualResetApproval, ManualResetAudit, ResetReason, ResetTarget,
+    _authority_id, _canonical,
 )
 
 _SCHEMA_VERSION = 1
 _RECEIPT_SCHEMA_VERSION = 2
 _ACCEPTED_RECEIPT_SCHEMA_VERSION = 3
 _SEND_RESERVATION_SCHEMA_VERSION = 4
+_MANUAL_RESET_SCHEMA_VERSION = 5
 _MAX_PAYLOAD = 4096
 _FIELDS = (
     "phase", "failed_repairs", "revision", "active_attempt_id",
@@ -73,6 +80,7 @@ def _key_check(secret: bytes, version: int = _SCHEMA_VERSION) -> str:
         _RECEIPT_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v2",
         _ACCEPTED_RECEIPT_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v3",
         _SEND_RESERVATION_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v4",
+        _MANUAL_RESET_SCHEMA_VERSION: b"glm-disposable-ledger-key-check-v5",
     }[version]
     return hmac.new(secret, domain, hashlib.sha256).hexdigest()
 
@@ -304,27 +312,52 @@ class LocalRecoverySnapshot:
     phase: Phase
 
 
+@dataclass(frozen=True)
+class LocalQualityStatus:
+    phase: Phase
+    revision: int
+    failed_repairs: int
+    reset_generation: int
+    last_failure_code: str | None
+    review_required: bool
+    outstanding_attempt: bool
+    send_hold: bool
+
+
 class DisposableQualityLedger:
     """Explicitly created local fixture; not an ES/Worker authorization API."""
 
     def __init__(self, path: Path, secret: bytes, *, create: bool = False,
                  receipt_history: bool = False,
                  accepted_receipt_history: bool = False,
-                 send_reservation_history: bool = False):
+                 send_reservation_history: bool = False,
+                 manual_reset_audit: bool = False, reset_authority_key: bytes | None = None,
+                 read_only: bool = False):
         if (type(receipt_history) is not bool
                 or type(accepted_receipt_history) is not bool
                 or type(send_reservation_history) is not bool
                 or (accepted_receipt_history and not receipt_history)
-                or (send_reservation_history and not accepted_receipt_history)):
+                or type(manual_reset_audit) is not bool
+                or type(read_only) is not bool or type(create) is not bool
+                or (read_only and create)
+                or (manual_reset_audit and not send_reservation_history)
+                or (send_reservation_history and not accepted_receipt_history)
+                or ((reset_authority_key is not None) != (create and manual_reset_audit))):
             raise LedgerUnavailable("ledger schema unsupported")
-        self._schema_version = (_SEND_RESERVATION_SCHEMA_VERSION if send_reservation_history
+        self._schema_version = (_MANUAL_RESET_SCHEMA_VERSION if manual_reset_audit
+                                else _SEND_RESERVATION_SCHEMA_VERSION if send_reservation_history
                                 else _ACCEPTED_RECEIPT_SCHEMA_VERSION if accepted_receipt_history
                                 else _RECEIPT_SCHEMA_VERSION if receipt_history
                                 else _SCHEMA_VERSION)
         self.path = Path(path)
         self.secret = _secret(secret)
+        self._read_only = read_only
+        self._reset_binding = None
+        authority = _authority_id(reset_authority_key) if create and manual_reset_audit else None
+        if authority is not None and hmac.compare_digest(self.secret, reset_authority_key):
+            raise LedgerUnavailable("manual reset requires an independent authority key")
         _private_file(self.path, create=create)
-        connection = self._connect()
+        connection = self._connect_read_only() if read_only else self._connect()
         try:
             # Explicit creation only: never silently repair or migrate.
             if create:
@@ -357,11 +390,24 @@ class DisposableQualityLedger:
                         "CREATE TABLE quality_send_reservations ("
                         "receipt_key TEXT PRIMARY KEY, payload TEXT NOT NULL,"
                         " mac TEXT NOT NULL)")
+                if self.manual_reset_audit_enabled:
+                    connection.execute(
+                        "CREATE TABLE quality_reset_authority (id INTEGER PRIMARY KEY,"
+                        " ledger_id TEXT NOT NULL, authority_id TEXT NOT NULL, mac TEXT NOT NULL)")
+                    ledger_id = str(uuid4())
+                    mac = self._reset_mac("authority", ledger_id, authority)
+                    self._reset_binding = (ledger_id, authority)
+                    connection.execute(
+                        "INSERT INTO quality_reset_authority VALUES(1,?,?,?)",
+                        (ledger_id, authority, mac))
+                    connection.execute(
+                        "CREATE TABLE quality_reset_audit (action_key TEXT PRIMARY KEY,"
+                        " scope_key TEXT NOT NULL, payload TEXT NOT NULL, mac TEXT NOT NULL)")
                 connection.execute(f"PRAGMA user_version={self._schema_version}")
                 connection.commit()
             else:
                 connection.execute("BEGIN")
-                self._validate_seal(connection)
+                self._reset_binding = self._validate_seal(connection)
                 connection.commit()
         except sqlite3.Error:
             raise LedgerUnavailable("ledger schema unavailable") from None
@@ -372,16 +418,23 @@ class DisposableQualityLedger:
     def receipt_history_enabled(self) -> bool:
         return self._schema_version in (_RECEIPT_SCHEMA_VERSION,
                                         _ACCEPTED_RECEIPT_SCHEMA_VERSION,
-                                        _SEND_RESERVATION_SCHEMA_VERSION)
+                                        _SEND_RESERVATION_SCHEMA_VERSION,
+                                        _MANUAL_RESET_SCHEMA_VERSION)
 
     @property
     def accepted_receipt_history_enabled(self) -> bool:
         return self._schema_version in (_ACCEPTED_RECEIPT_SCHEMA_VERSION,
-                                        _SEND_RESERVATION_SCHEMA_VERSION)
+                                        _SEND_RESERVATION_SCHEMA_VERSION,
+                                        _MANUAL_RESET_SCHEMA_VERSION)
 
     @property
     def send_reservation_history_enabled(self) -> bool:
-        return self._schema_version == _SEND_RESERVATION_SCHEMA_VERSION
+        return self._schema_version in (_SEND_RESERVATION_SCHEMA_VERSION,
+                                        _MANUAL_RESET_SCHEMA_VERSION)
+
+    @property
+    def manual_reset_audit_enabled(self) -> bool:
+        return self._schema_version == _MANUAL_RESET_SCHEMA_VERSION
 
     def _validate_seal(self, con):
         """Verify the current connection within the caller's transaction."""
@@ -391,7 +444,8 @@ class DisposableQualityLedger:
         rows = con.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
             " AND name IN ('quality_states','quality_seal','quality_rejection_receipts',"
-            "'quality_accepted_receipts','quality_send_reservations')"
+            "'quality_accepted_receipts','quality_send_reservations',"
+            "'quality_reset_authority','quality_reset_audit')"
         ).fetchall()
         expected = {"quality_states", "quality_seal"}
         if self.receipt_history_enabled:
@@ -400,6 +454,8 @@ class DisposableQualityLedger:
             expected.add("quality_accepted_receipts")
         if self.send_reservation_history_enabled:
             expected.add("quality_send_reservations")
+        if self.manual_reset_audit_enabled:
+            expected.update(("quality_reset_authority", "quality_reset_audit"))
         if {row[0] for row in rows} != expected:
             raise LedgerUnavailable("ledger schema unsupported")
         seals = con.execute(
@@ -409,8 +465,137 @@ class DisposableQualityLedger:
                 or type(seals[0][1]) is not str
                 or not hmac.compare_digest(seals[0][1], _key_check(self.secret, version))):
             raise LedgerUnavailable("ledger secret mismatch")
+        if self.manual_reset_audit_enabled:
+            binding = self._read_reset_authority(con)
+            if self._reset_binding is not None and binding != self._reset_binding:
+                raise LedgerUnavailable("manual reset ledger changed")
+            return binding
+        return None
+
+    def _reset_mac(self, domain, *fields):
+        ledger_id = self._reset_binding[0] if domain != "authority" else None
+        payload = _canonical([domain, ledger_id, *fields]).encode("ascii")
+        return hmac.new(self.secret, b"glm-quality-reset-audit-v5\0" + payload,
+                        hashlib.sha256).hexdigest()
+
+    def _read_reset_authority(self, con):
+        rows = con.execute("SELECT id,ledger_id,authority_id,mac FROM quality_reset_authority"
+                           " LIMIT 2").fetchall()
+        if len(rows) != 1 or rows[0][0] != 1:
+            raise LedgerUnavailable("manual reset authority unavailable")
+        _, ledger_id, authority_id, mac = rows[0]
+        _uuid4(ledger_id)
+        if (type(authority_id) is not str or not _SHA256.fullmatch(authority_id)
+                or type(mac) is not str or not _SHA256.fullmatch(mac)
+                or not hmac.compare_digest(mac, self._reset_mac("authority", ledger_id, authority_id))):
+            raise LedgerUnavailable("manual reset authority unavailable")
+        return ledger_id, authority_id
+
+    def _insert_reset_audit(self, con, scope_key, action_key, approval, previous, proposed):
+        audit = ManualResetAudit(
+            approval.action_id, approval.actor_id, approval.reason, previous.revision,
+            proposed.revision, proposed.manual_reset_generation, previous.failed_repairs,
+            previous.last_quality_failure_code, int(time.time()))
+        payload = _canonical(vars(audit))
+        con.execute("INSERT INTO quality_reset_audit(action_key,scope_key,payload,mac)"
+                    " VALUES(?,?,?,?)", (action_key, scope_key, payload,
+                        self._reset_mac("record", scope_key, action_key, payload)))
+
+    def _read_reset_audit(self, con, scope_key, action_id):
+        _uuid4(action_id)
+        action_key = self._reset_mac("action", action_id)
+        row = con.execute("SELECT payload,mac FROM quality_reset_audit"
+                          " WHERE action_key=? AND scope_key=?", (action_key, scope_key)).fetchone()
+        if row is None:
+            return None
+        payload, mac = row
+        if (type(payload) is not str or len(payload.encode("utf-8")) > _MAX_PAYLOAD
+                or type(mac) is not str or not _SHA256.fullmatch(mac)
+                or not hmac.compare_digest(mac, self._reset_mac("record", scope_key, action_key, payload))):
+            raise LedgerUnavailable("manual reset audit invalid")
+        try:
+            body = json.loads(payload)
+            body["reason"] = ResetReason(body["reason"])
+            audit = ManualResetAudit(**body)
+            _uuid4(audit.actor_id)
+            if audit.action_id != action_id:
+                raise ValueError("invalid audit action")
+            return audit
+        except (ValueError, TypeError, KeyError):
+            raise LedgerUnavailable("manual reset audit invalid") from None
+
+    def _reset_observation(self, identity, *, action_id=None):
+        if not self.manual_reset_audit_enabled or type(identity) is not RetryIdentity:
+            raise LedgerUnavailable("manual reset audit unavailable")
+        con = self._connect_read_only()
+        try:
+            con.execute("BEGIN")
+            ledger_id, _ = self._validate_seal(con)
+            key, state = self._read(con, identity)
+            if action_id is None:
+                if state.phase is not Phase.NEEDS_REVIEW:
+                    raise LedgerUnavailable("manual reset requires review state")
+                observation = ResetTarget(ledger_id, key, state.revision)
+            else:
+                observation = self._read_reset_audit(con, key, action_id)
+            con.commit()
+            return observation
+        except (sqlite3.Error, OSError, ValueError, TypeError):
+            raise LedgerUnavailable("manual reset audit unavailable") from None
+        finally:
+            con.close()
+
+    def manual_reset_target(self, identity: RetryIdentity) -> ResetTarget:
+        """Return the exact review revision for an external approval decision."""
+        return self._reset_observation(identity)
+
+    def read_manual_reset_audit(self, identity: RetryIdentity, *, action_id: str) -> ManualResetAudit | None:
+        """Read the retained receipt for the exact private scope and action."""
+        _uuid4(action_id)
+        return self._reset_observation(identity, action_id=action_id)
+
+    def inspect_status(self, identity: RetryIdentity) -> LocalQualityStatus:
+        """Read redacted local status in one SQLite snapshot."""
+        con = self._connect_read_only()
+        try:
+            con.execute("BEGIN")
+            self._validate_seal(con)
+            key, state = self._read(con, identity)
+            outstanding = state.phase in (Phase.IN_FLIGHT, Phase.UNCERTAIN)
+            hold = None
+            if self.send_reservation_history_enabled and outstanding:
+                revision = state.revision - (state.phase is Phase.UNCERTAIN)
+                _, hold = self._read_send(con, key, state.active_attempt_id, revision)
+            result = LocalQualityStatus(
+                state.phase, state.revision, state.failed_repairs, state.manual_reset_generation,
+                state.last_quality_failure_code, state.phase is Phase.NEEDS_REVIEW,
+                outstanding, hold is not None)
+            con.commit()
+            return result
+        except (sqlite3.Error, OSError, ValueError, TypeError):
+            raise LedgerUnavailable("local quality status unavailable") from None
+        finally:
+            con.close()
+
+    def _connect_read_only(self):
+        _private_file(self.path, create=False)
+        con = None
+        try:
+            con = sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro",
+                                  uri=True, timeout=3.0, isolation_level=None)
+            con.execute("PRAGMA query_only=ON")
+            return con
+        except (sqlite3.Error, OSError, ValueError):
+            if con is not None:
+                con.close()
+            raise LedgerUnavailable("ledger access unavailable") from None
+
+    def _connect_for_read(self):
+        return self._connect_read_only() if self._read_only else self._connect()
 
     def _connect(self):
+        if self._read_only:
+            raise LedgerUnavailable("read-only ledger")
         _private_file(self.path, create=False)
         con = None
         try:
@@ -435,6 +620,8 @@ class DisposableQualityLedger:
 
     def _read(self, con, identity: RetryIdentity):
         key = _identity_key(identity, self.secret)
+        if self.manual_reset_audit_enabled:
+            key = self._reset_mac("scope", key)
         row = con.execute(
             "SELECT revision, snapshot, mac FROM quality_states "
             "WHERE identity_key=?", (key,)
@@ -449,10 +636,15 @@ class DisposableQualityLedger:
         state = _decode(raw, identity)
         if state.revision != revision:
             raise LedgerUnavailable("ledger snapshot invalid")
+        if self.manual_reset_audit_enabled and state.last_manual_reset_id is not None:
+            audit = self._read_reset_audit(con, key, state.last_manual_reset_id)
+            if (audit is None or audit.generation != state.manual_reset_generation
+                    or audit.reset_revision > state.revision):
+                raise LedgerUnavailable("manual reset audit invalid")
         return key, state
 
     def read(self, identity: RetryIdentity) -> RetryState:
-        con = self._connect()
+        con = self._connect_for_read()
         try:
             con.execute("BEGIN")
             self._validate_seal(con)
@@ -477,7 +669,7 @@ class DisposableQualityLedger:
         """
         if not self.receipt_history_enabled:
             raise LedgerUnavailable("local rejection receipt unavailable")
-        con = self._connect()
+        con = self._connect_for_read()
         try:
             con.execute("BEGIN")
             self._validate_seal(con)
@@ -541,7 +733,7 @@ class DisposableQualityLedger:
         """Historical hold; never proof of non-delivery or permission to resend."""
         if not self.send_reservation_history_enabled:
             raise LedgerUnavailable("local send reservation unavailable")
-        con = self._connect()
+        con = self._connect_for_read()
         try:
             con.execute("BEGIN")
             self._validate_seal(con)
@@ -566,7 +758,7 @@ class DisposableQualityLedger:
 
     def inspect_recovery(self, identity: RetryIdentity, *, attempt_id: str,
                          claim_revision: int) -> LocalRecoverySnapshot:
-        """One read-only v4 snapshot of the exact attempt, without raw identifiers.
+        """One read-only snapshot of the exact attempt, without raw identifiers.
 
         Existing ledger handle only; no migration, writes, release, transport,
         inferred non-delivery or historical-attempt recovery. An absent hold
@@ -580,11 +772,7 @@ class DisposableQualityLedger:
             _uuid4(attempt_id)
             if type(claim_revision) is not int or claim_revision < 2:
                 raise LedgerUnavailable("local recovery inspection unavailable")
-            _private_file(self.path, create=False)
-            con = sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro",
-                                  uri=True, timeout=3.0, isolation_level=None)
-            con.execute("PRAGMA query_only=ON")
-            con.execute("PRAGMA busy_timeout=3000")
+            con = self._connect_read_only()
             con.execute("BEGIN")
             self._validate_seal(con)
             key, state = self._read(con, identity)
@@ -673,7 +861,7 @@ class DisposableQualityLedger:
         """Exact local v3 receipt. Missing is not proof that ES was not written."""
         if not self.accepted_receipt_history_enabled:
             raise LedgerUnavailable("local accepted receipt unavailable")
-        con = self._connect()
+        con = self._connect_for_read()
         try:
             con.execute("BEGIN")
             self._validate_seal(con)
@@ -728,7 +916,7 @@ class DisposableQualityLedger:
 
     def transition(self, identity: RetryIdentity, *, expected_revision: int,
                    operation: str, policy: RetryPolicy | None = None, **kwargs) -> RetryState:
-        """Atomic synthetic transition. Caller authorization is NOT verified."""
+        """Atomic fixture transition, with pinned authority verification for v5 resets."""
         actions = {
             "observe_initial": observe_initial,
             "claim": claim_quality_repair,
@@ -738,6 +926,10 @@ class DisposableQualityLedger:
             "manual_reset": authorized_manual_reset,
             "accept_merged_ack": finalize_quality_repair,
         }
+        if operation == "manual_reset" and self.manual_reset_audit_enabled:
+            if (set(kwargs) != {"approval", "authority_key"}
+                    or type(kwargs["approval"]) is not ManualResetApproval or policy is not None):
+                raise LedgerUnavailable("audited manual reset approval required")
         if operation not in actions or type(expected_revision) is not int:
             raise LedgerUnavailable("ledger operation unsupported")
         if (operation in ("claim", "finalize", "reconcile", "normalize_exhaustion",
@@ -772,6 +964,16 @@ class DisposableQualityLedger:
                     raise LedgerUnavailable("local send reservation blocks settlement")
             accepted_receipt = None
             opts = dict(kwargs)
+            if operation == "manual_reset" and self.manual_reset_audit_enabled:
+                approval = opts["approval"]
+                ledger_id, authority_id = self._reset_binding
+                approval.verify(ResetTarget(ledger_id, key, current.revision),
+                                authority_key=opts["authority_key"], authority_id=authority_id)
+                action_key = self._reset_mac("action", approval.action_id)
+                if con.execute("SELECT 1 FROM quality_reset_audit WHERE action_key=?",
+                               (action_key,)).fetchone() is not None:
+                    raise LedgerUnavailable("manual reset action already recorded")
+                opts = dict(operator_authorized=True, unique_operator_action_id=approval.action_id)
             if operation == "accept_merged_ack":
                 capture = opts.pop("capture")
                 if type(capture) is not DisposableMergedWriteCapture:
@@ -836,6 +1038,8 @@ class DisposableQualityLedger:
                     "INSERT INTO quality_rejection_receipts(receipt_key,payload,mac)"
                     " VALUES(?,?,?)",
                     (receipt_key, payload, _receipt_mac(receipt_key, payload, self.secret)))
+            if operation == "manual_reset" and self.manual_reset_audit_enabled:
+                self._insert_reset_audit(con, key, action_key, approval, current, proposed)
             if accepted_receipt is not None:
                 if (proposed.phase is not Phase.COMPLETE
                         or proposed.failed_repairs != current.failed_repairs
