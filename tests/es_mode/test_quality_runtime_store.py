@@ -94,3 +94,22 @@ def test_managed_store_fences_competitors_and_refuses_fixture_authority(tmp_path
         con.execute("DELETE FROM es_quality_runtime_history WHERE serial=1")
     with pytest.raises(LedgerUnavailable):
         store.history(destination)
+
+
+def test_old_remote_revision_cannot_be_reported_as_complete(tmp_path):
+    store = QualityRuntimeStore(tmp_path / "managed.db", b"disposable store test key" * 2, create=True)
+    source = SourceObservation("fixture-cluster", "fixture-index", "fixture", "doc")
+    scope = RetryIdentity("input-one", "output", "a" * 64, "v1")
+    basis = (4, 1, 2)
+    initial, _ = store.start(source, scope, basis=basis)
+    store.finish(initial, code="PROFILE_REJECTED")
+    repair, _ = store.start(source, scope, basis=basis)
+    reservation = LocalSendReservation(repair.claim_revision, uuid4().hex, "a" * 64, "b" * 64)
+    store.reserve_send(repair, reservation)
+    store.finish(repair, ack={"action": reservation.action_sha256, "generation": reservation.generation_id,
+        "artifact": reservation.result_sha256, "seq": 5, "term": 1, "version": 3})
+
+    assert store.start(source, scope, basis=basis) == (None, "UNCERTAIN")
+    receipt = store.ledger.read_accepted_receipt(scope, attempt_id=repair.attempt,
+                                                 claim_revision=repair.claim_revision)
+    assert receipt.seq_no == 5 and receipt.failed_repairs == 0

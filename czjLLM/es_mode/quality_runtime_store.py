@@ -172,7 +172,9 @@ class QualityRuntimeStore:
             if previous is not None and previous["attempt"] is not None:
                 return None, previous["phase"]
             if previous and previous["ack"] and previous["ack"]["seq"] > basis[0]:
-                return None, "COMPLETE"
+                # A read older than the saved receipt cannot establish fresh
+                # completion (e.g. a concurrent winner or remote rollback).
+                return None, "UNCERTAIN"
             key, state = self.ledger._read(con, identity)
             if state.phase in (Phase.IN_FLIGHT, Phase.UNCERTAIN):
                 return None, state.phase.value
