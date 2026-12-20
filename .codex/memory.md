@@ -161,3 +161,4 @@
 - #559 accepted at 0d652af, postmerge CI 50464988301. #313 managed ES routes, native review and H100 gates are described in docs/usage/es_managed_quality_runtime.md.
 - Managed ES validation: 357 affected regressions, both normal/managed ES entry E2E cases, native Tk smoke, and independently spawned SQLite competitors passed locally. H100 and formal release remain gated.
 - Managed readback follows ES partial object merge semantics. The ES-entry E2E retains a legacy metadata field and proves the write reaches local settlement.
+- Legacy ACK metric assertions are scoped to their branch; managed E2E verifies event absence after lost ACK.

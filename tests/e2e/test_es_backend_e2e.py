@@ -212,6 +212,13 @@ def test_managed_quality_enters_normal_product_pipeline_and_preserves_holds(fake
     from czjLLM.es_mode.runtime.sinks import es_sink as sink_module
     from czjLLM.es_mode.quality_runtime import ManagedQualityUnavailable
     from czjLLM.es_mode.quality_runtime_store import QualityRuntimeStore
+    from czjLLM.sql_mode.runtime import row_merger_generic
+
+    confirmed = []
+    def capture_quality_event(*args, **event):
+        if event.get("event") == "document_writeback_confirmed":
+            confirmed.append(event["document_id"])
+    monkeypatch.setattr(row_merger_generic, "emit_quality_event", capture_quality_event)
 
     index = "fixture"
     output = "multidim_event_json"
@@ -299,6 +306,7 @@ def test_managed_quality_enters_normal_product_pipeline_and_preserves_holds(fake
         assert broken["failure"] == "PROFILE_REJECTED"
         assert broken["detail"] == "SCHEMA_TIME_PRECISION"
     assert es.updates == ["valid", "repairable"]
+    assert confirmed == ["valid", "repairable"]
     assert backing[index]["repairable"][output + "_meta"]["legacy_flag"] == "preserve"
     assert store.snapshot()["counts"]["send_uncertain"] == 0
     assert any(request["status"] == 429 for request in fake_openai.requests)
@@ -333,6 +341,7 @@ def test_managed_quality_enters_normal_product_pipeline_and_preserves_holds(fake
     assert run(pipeline_hash="c") == "failed"
     assert len(fake_openai.requests) == requests
     assert es.updates == written
+    assert confirmed == ["valid", "repairable"]
     assert store.snapshot()["counts"]["send_uncertain"] >= 1
     with pytest.raises(ManagedQualityUnavailable):
         run(active={**settings, "enabled": False})

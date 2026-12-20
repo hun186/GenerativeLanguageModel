@@ -1,4 +1,5 @@
 """Regression: quality counters must never confuse slice and document failure."""
+import inspect
 import json
 import pytest
 from czjLLM.utilities.processing_quality import (
@@ -93,7 +94,8 @@ def test_quality_gui_wiring_and_percent_unit_labels():
 def test_production_emitters_are_connected_without_console_regex():
     from pathlib import Path
     pipeline = Path("czjLLM/prompt_pipeline/pipeline_controller.py").read_text(encoding="utf-8")
-    row = Path("czjLLM/sql_mode/runtime/row_merger_generic.py").read_text(encoding="utf-8")
+    from czjLLM.sql_mode.runtime.row_merger_generic import row_merger_watchdog_generic
+    row = inspect.getsource(row_merger_watchdog_generic)
     assert '"slice_json_validation", "JSON_SYNTAX_INVALID"' in pipeline
     assert '"slice_json_repair", "JSON_REPAIR_SUCCEEDED"' in pipeline
     assert 'event="document_schema_rejected"' in row
@@ -125,10 +127,9 @@ def test_long_document_keys_remain_distinct(tmp_path):
 
 
 def test_unacknowledged_sinks_do_not_report_durable_success():
-    from pathlib import Path
-    code = Path("czjLLM/sql_mode/runtime/row_merger_generic.py").read_text(
-        encoding="utf-8"
-    )
+    from czjLLM.sql_mode.runtime.row_merger_generic import row_merger_watchdog_generic
+
+    code = inspect.getsource(row_merger_watchdog_generic)
     confirmation = code.index('if callable(confirm_writeback):')
     event = code.index('event="document_writeback_confirmed"')
     assert confirmation < event
