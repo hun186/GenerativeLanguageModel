@@ -34,6 +34,16 @@ def _require(condition):
         raise ManagedQualityUnavailable("managed ES quality unavailable")
 
 
+def _partial_update_value(old, update):
+    """Predict ES's recursive object patch for the fields in this update."""
+    if not isinstance(old, dict) or not isinstance(update, dict):
+        return update
+    expected = dict(old)
+    for name, value in update.items():
+        expected[name] = _partial_update_value(old.get(name), value)
+    return expected
+
+
 @dataclass(frozen=True)
 class ManagedRow:
     ticket: RuntimeTicket = field(repr=False)
@@ -198,7 +208,7 @@ class ManagedQuality:
                 result = self.store.finish(ticket, code=observed.outcome.value, detail=observed.detail_code)
                 self.unsettled = True
                 return "quality_needs_review" if result == "NEEDS_REVIEW" else "quality_rejected"
-            self._write(row, merge, observed, basis)
+            self._write(row, merge, observed, document, basis)
             self.confirmed.append(pk)
             return "merged"
         except Exception:
@@ -217,7 +227,7 @@ class ManagedQuality:
             self.rows.pop(pk, None)
             self.consumer.forget(item)
 
-    def _write(self, row, merge, observed, basis):
+    def _write(self, row, merge, observed, previous_document, basis):
         evidence, artifact, raw = merge.artifact_snapshot()
         _require(evidence.result_sha256 == observed.result_sha256)
         payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs, parse_constant=_invalid_constant)
@@ -229,6 +239,8 @@ class ManagedQuality:
         seq, term, version = basis
         params = {"if_seq_no": seq, "if_primary_term": term, "retry_on_conflict": 0, "refresh": "false"}
         body = {"doc": doc, "doc_as_upsert": False}
+        expected = {name: _partial_update_value(previous_document.get(name), value)
+                    for name, value in doc.items()}
         action = _digest([source.concrete_index, source.document_id, body, params])
         reservation = LocalSendReservation(row.ticket.claim_revision, evidence.generation_id,
                                            evidence.result_sha256, action)
@@ -248,7 +260,7 @@ class ManagedQuality:
                  _number(response, "_version", 1))
         _require(after[0] > seq and after[1:] == (term, version + 1))
         readback, read_basis = self._get(row.source, row.text)
-        _require(read_basis == after and all(readback.get(name) == value for name, value in doc.items())
+        _require(read_basis == after and all(readback.get(name) == value for name, value in expected.items())
                  and self.observe(source.document_id, row.text) == (row.ticket.identity, row.source))
         self.store.finish(row.ticket, ack={"action": action, "seq": after[0], "term": after[1],
                                           "version": after[2], "artifact": evidence.result_sha256,
@@ -269,8 +281,8 @@ def open_managed_quality(ctx, adapter, sink, settings):
         _require(settings["enabled"] is True and os.environ.get("GLM_ES_MANAGED_QUALITY") == "1")
         cfg = adapter.cfg
         hosts = cfg.get("hosts") or [cfg.get("es_host")]
-        _require(type(hosts) in (list, tuple) and bool(hosts)
-                 and all(type(host) is str and host.startswith("https://") for host in hosts)
+        _require(type(hosts) in (list, tuple) and len(hosts) == 1
+                 and type(hosts[0]) is str and hosts[0].startswith("https://")
                  and cfg.get("es_verify_certs", True) is True and cfg.get("es_ca_certs"))
         _require(type(sink) is ESSink and sink._es_id_col() == cfg.get("id_col") == "_id"
                  and sink.meta_field == sink.output_col + "_meta"

@@ -217,6 +217,7 @@ def test_managed_quality_enters_normal_product_pipeline_and_preserves_holds(fake
     output = "multidim_event_json"
     backing = {index: {name: {"body": f"ROW_ID={name}"}
                        for name in ("broken", "valid", "repairable")}}
+    backing[index]["repairable"][output + "_meta"] = {"legacy_flag": "preserve"}
     es = ManagedFakeES(backing)
     monkeypatch.setattr(adapter_module, "helpers", SimpleNamespace(scan=lambda **kw: scan(backing, **kw)))
     monkeypatch.setattr(sink_module, "helpers", SimpleNamespace(
@@ -298,6 +299,8 @@ def test_managed_quality_enters_normal_product_pipeline_and_preserves_holds(fake
         assert broken["failure"] == "PROFILE_REJECTED"
         assert broken["detail"] == "SCHEMA_TIME_PRECISION"
     assert es.updates == ["valid", "repairable"]
+    assert backing[index]["repairable"][output + "_meta"]["legacy_flag"] == "preserve"
+    assert store.snapshot()["counts"]["send_uncertain"] == 0
     assert any(request["status"] == 429 for request in fake_openai.requests)
     assert backing[index]["valid"][output][0]["Event"][0]["time_iso"] is None
     requests = len(fake_openai.requests)
