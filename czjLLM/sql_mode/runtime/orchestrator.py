@@ -625,7 +625,20 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
         except Exception:
             return False
 
+    managed = getattr(ctx, "_managed_quality", None)
+    quality_publish_at = 0.0
+    publish_quality = getattr(gui, "update_managed_quality", None)
+
+    def quality_status(*, include_rows=False):
+        try:
+            return managed.store.snapshot(include_rows=include_rows)
+        except Exception:
+            return {"unavailable": True}
+
     while True:
+        if managed is not None and callable(publish_quality) and time.monotonic() >= quality_publish_at:
+            publish_quality(quality_status(include_rows=True))
+            quality_publish_at = time.monotonic() + 5
         if gui is not None and callable(getattr(gui, "cancellation_requested", None)):
             if gui.cancellation_requested():
                 request_execution_cancel(ctx, source="gui")
@@ -847,6 +860,10 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
         close_gui=False,
     )
 
+    if managed is not None:
+        # A legacy pending observation must never credit a held write. Only
+        # rows with the managed ACK and independent readback enter this check.
+        ctx._pending_recheck_scheduled_pks = tuple(managed.confirmed)
     completion = recheck_scheduled_after_writeback(ctx)
     emit_pending_recheck_completion_summary(
         ctx,
@@ -857,6 +874,14 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
     # A request observed before authoritative post-writeback classification
     # makes the run cancelled even when producer traversal had just finished.
     # Requests made after this terminal transition cannot retroactively change it.
+    quality_pending = False
+    if managed is not None:
+        snapshot = quality_status(include_rows=callable(publish_quality))
+        if callable(publish_quality):
+            publish_quality(snapshot)
+        counts = snapshot.get("counts", {})
+        quality_pending = (managed.unsettled or snapshot.get("unavailable")
+                           or any(counts.get(key) for key in ("review", "send_uncertain", "incomplete")))
     cancelled = execution_cancel_requested(ctx)
     if cancelled:
         ctx.run_status = "cancelled"
@@ -868,6 +893,10 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
         ctx.run_status = "failed"
         observer.emit("run_failed", {"reason": "unclaimable_queue_sources"})
         tlog_warn("Queue blocked: unclaimable TODO sources retained; inspect pending files.")
+    elif quality_pending:
+        ctx.run_status = "failed"
+        observer.emit("run_failed", {"reason": "quality_review_or_unverified"})
+        tlog_warn("managed ES quality has review or unverified work")
     elif completion["pending"] or completion["errors"]:
         ctx.run_status = "failed"
         observer.emit("run_failed", {"reason": "incomplete_writeback"})

@@ -24,6 +24,7 @@ class MergedCandidateObservation:
     result_sha256: str = field(repr=False)
     quality_rule_version: str
     outcome: CandidateOutcome
+    detail_code: str | None = None
 
 
 def _require(ok):
@@ -75,7 +76,7 @@ def observe_merged_candidate(sink, adapter, merge, output_col):
                  and sink.ctx is ctx and combined_only())
         return MergedCandidateObservation(
             evidence.scope, evidence.generation_id, evidence.result_sha256,
-            candidate.quality_rule_version, candidate.outcome)
+            candidate.quality_rule_version, candidate.outcome, candidate.detail_code)
     except MergedCandidateUnavailable:
         raise
     except Exception:

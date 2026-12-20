@@ -173,3 +173,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - #524 LAN refresh login candidate: bounded generation-local opaque session digest store first; narrow HTTPS auth adapter and browser integration separate, strict same-origin/host-only Secure HttpOnly SameSite cookie, explicit revoke, no raw bearer browser persistence, no compute/control exposure. Eight-hour absolute expiry, 64 max, no eviction. See docs/usage/web_monitor_central_lan_session.md; no authorization changes or deployment in Stage A.
 
 - #313 v5 uses a fresh disposable schema with a separately pinned fixture authority. A reset approval binds the ledger, hashed scope, current revision, action, actor and coded reason. CAS and a ledger-wide unique action insert share one transaction. Historical replay is denied with the retained local database. A lost response is inspected by original action ID.
+
+- #313 separates the input and execution-scoped budget from the destination-scoped send hold. Only one optimistic update plus exact GET readback settles the managed row. The runtime has no fixture signing authority for operator resets.

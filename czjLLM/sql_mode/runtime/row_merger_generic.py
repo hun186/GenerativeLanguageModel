@@ -555,6 +555,42 @@ def _is_terminal_schema_writeback_error(exc: Exception) -> bool:
     )
 
 
+def _finish_managed_row(ctx, registry, meter_fn, done_q, item_dir, pk, temp_txt, status):
+    """Release run coordination while preserving failed and held artifacts."""
+    try:
+        mark_not_running(ctx, pk, state="writeback_completed" if status == "merged" else status)
+    except Exception:
+        tlog_warn("managed ES quality running marker release failed")
+    registry.remove(item_dir)
+    try:
+        def record(meter):
+            meter["rows"].setdefault(str(pk), {}).update(status=status, last_state_at=time.time())
+            meter.setdefault("progress", {})["last_progress_ts"] = time.time()
+        meter_update(meter_fn, record)
+    except Exception:
+        tlog_warn("managed ES quality meter update failed")
+    if status != "merged":
+        tlog_warn(f"managed ES quality row outcome: {status}")
+        return
+    if done_q is not None:
+        done_q.put_nowait(1)
+    try:
+        emit_quality_event(
+            getattr(ctx, "llm_call_audit_path", ""), run_id=getattr(ctx, "llm_call_audit_run_id", ""),
+            event="document_writeback_confirmed", code="WRITEBACK_CONFIRMED",
+            scope="document", outcome="confirmed", document_id=str(pk))
+    except Exception:
+        tlog_warn("managed ES quality completion audit failed")
+    try:
+        destination = DirReplace(temp_txt, ctx.llm_source_dir, ctx.llm_source_backup_dir)
+        MKDIR(getPathFromFN(destination))
+        safe_move(temp_txt, destination)
+        if getattr(ctx, "cleanup_prompt_item_after_writeback", True):
+            shutil.rmtree(item_dir, ignore_errors=True)
+    except Exception:
+        tlog_warn("managed ES quality completed artifact cleanup failed")
+
+
 def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                                 scan_interval=0.5, done_q=None):
     # 只在 TODO/Success 計數有變化時才印一次
@@ -954,6 +990,12 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                 #_log_state_once(item_dir)
                 # 只記錄狀態；若已存在合併檔，優先直接寫回（避免多階段已完成但 TODO/Success 計數不同步造成卡住）
                 _log_state_once(item_dir)
+                managed = getattr(ctx, "_managed_quality", None)
+                if managed is not None:
+                    status = managed.settle(str(pk), item_dir)
+                    _finish_managed_row(ctx, registry, meter_fn, done_q, item_dir, pk, temp_txt, status)
+                    progressed = True
+                    continue
                 comb_back_fn = meta.get("CombBackFN") if isinstance(meta, dict) else None
                 if not (comb_back_fn and os.path.isfile(comb_back_fn)):
                     if not _all_slices_done(item_dir, meta):

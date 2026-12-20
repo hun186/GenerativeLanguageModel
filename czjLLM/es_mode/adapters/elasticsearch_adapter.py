@@ -130,6 +130,12 @@ class ElasticsearchAdapter(ElasticsearchPendingPolicyMixin):
         self.es.info()
         return self
 
+    def open_quality_transport(self):
+        """Independent TLS-verified ES 7 transport with automatic writes disabled."""
+        cfg = dict(self.cfg, es_max_retries=0, es_retry_on_timeout=False,
+                   es_verify_certs=True, es_ssl_assert_hostname=None)
+        return ElasticsearchAdapter(cfg).connect()
+
     def connect_1219(self):
         if Elasticsearch is None:
             raise ImportError("elasticsearch 客戶端未安裝，請先 pip install 'elasticsearch<8'（對 ES 7.x）")

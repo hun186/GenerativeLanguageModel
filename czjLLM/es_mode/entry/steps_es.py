@@ -141,6 +141,7 @@ def resolve_es_connection(ctx, get_param, args):
         "es_flatten_writeback_rules": es_cfg.get("es_flatten_writeback_rules", None),
         "flatten_json_output": es_cfg.get("flatten_json_output", None),
         # －－－－ 新增這三項：讓 Adapter 知道怎麼判斷需重跑 －－－－
+        "quality_retry": get_param("quality_retry", es_cfg.get("quality_retry")),
         "rerun": rerun_cfg,                                      # ★ 必傳
         "fallback_date_field": es_cfg.get("fallback_date_field", "update_time_ai"),  # ★ 必傳
         "pk_keyword_suffix": es_cfg.get("pk_keyword_suffix", ".keyword"),            # 建議傳

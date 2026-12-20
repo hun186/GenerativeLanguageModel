@@ -815,6 +815,15 @@ class DisposableQualityLedger:
             if con is not None:
                 con.close()
 
+    def _write_send(self, con, identity_key, attempt_id, reservation):
+        key, existing = self._read_send(con, identity_key, attempt_id, reservation.claim_revision)
+        if existing is not None:
+            raise LedgerUnavailable("local send already reserved")
+        raw = json.dumps(vars(reservation), sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=True)
+        con.execute("INSERT INTO quality_send_reservations(receipt_key,payload,mac)"
+                    " VALUES(?,?,?)", (key, raw, _send_mac(key, raw, self.secret)))
+
     def reserve_send(self, identity: RetryIdentity, *, attempt_id: str,
                      expected_revision: int, policy: RetryPolicy,
                      reservation: LocalSendReservation) -> None:
@@ -839,13 +848,7 @@ class DisposableQualityLedger:
                     or state.active_attempt_id != attempt_id
                     or state.failed_repairs >= policy.max_failed_repairs):
                 raise LedgerUnavailable("local send reservation unavailable")
-            key, existing = self._read_send(con, identity_key, attempt_id, expected_revision)
-            if existing is not None:
-                raise LedgerUnavailable("local send already reserved")
-            raw = json.dumps(vars(reservation), sort_keys=True, separators=(",", ":"),
-                             ensure_ascii=True)
-            con.execute("INSERT INTO quality_send_reservations(receipt_key,payload,mac)"
-                        " VALUES(?,?,?)", (key, raw, _send_mac(key, raw, self.secret)))
+            self._write_send(con, identity_key, attempt_id, reservation)
             con.execute("COMMIT")
         except StateTransitionError:
             con.rollback()
@@ -913,6 +916,49 @@ class DisposableQualityLedger:
                                operation="accept_merged_ack", policy=policy,
                                capture=capture)
 
+    def _write_state(self, con, key, current, proposed):
+        if proposed.identity != current.identity or proposed.revision != current.revision + 1:
+            raise LedgerUnavailable("ledger transition invalid")
+        raw = _encode(proposed)
+        if len(raw.encode("utf-8")) > _MAX_PAYLOAD:
+            raise LedgerUnavailable("ledger snapshot invalid")
+        mac = _snapshot_mac(key, raw, self.secret)
+        if current.revision == 0:
+            con.execute(
+                "INSERT INTO quality_states(identity_key,revision,snapshot,mac)"
+                " VALUES(?,?,?,?)",
+                (key, proposed.revision, raw, mac),
+            )
+        else:
+            changed = con.execute(
+                "UPDATE quality_states SET revision=?,snapshot=?,mac=?"
+                " WHERE identity_key=? AND revision=?",
+                (proposed.revision, raw, mac, key, current.revision),
+            ).rowcount
+            if changed != 1:
+                raise StaleRevision("stale offline ledger revision")
+
+    def _write_rejection_receipt(self, con, key, current, proposed, policy, claim_revision):
+        receipt = LocalRejectionReceipt(
+            claim_revision, proposed.revision, proposed.failed_repairs,
+            proposed.phase, proposed.last_quality_failure_code,
+            policy.max_failed_repairs)
+        receipt_key = _receipt_key(key, current.active_attempt_id,
+                                   claim_revision, self.secret)
+        payload = _encode_receipt(receipt)
+        con.execute(
+            "INSERT INTO quality_rejection_receipts(receipt_key,payload,mac)"
+            " VALUES(?,?,?)",
+            (receipt_key, payload, _receipt_mac(receipt_key, payload, self.secret)))
+
+    def _write_accepted_receipt(self, con, key, current, accepted_receipt):
+        receipt_key = _accepted_key(key, current.active_attempt_id,
+                                    current.revision, self.secret)
+        payload = _encode_accepted(accepted_receipt)
+        con.execute(
+            "INSERT INTO quality_accepted_receipts(receipt_key,payload,mac)"
+            " VALUES(?,?,?)",
+            (receipt_key, payload, _accepted_mac(receipt_key, payload, self.secret)))
 
     def transition(self, identity: RetryIdentity, *, expected_revision: int,
                    operation: str, policy: RetryPolicy | None = None, **kwargs) -> RetryState:
@@ -1001,43 +1047,14 @@ class DisposableQualityLedger:
                 proposed = actions[operation](current, policy, **opts)
             else:
                 proposed = actions[operation](current, **opts)
-            if proposed.identity != identity or proposed.revision != current.revision + 1:
-                raise LedgerUnavailable("ledger transition invalid")
-            raw = _encode(proposed)
-            if len(raw.encode("utf-8")) > _MAX_PAYLOAD:
-                raise LedgerUnavailable("ledger snapshot invalid")
-            mac = _snapshot_mac(key, raw, self.secret)
-            if current.revision == 0:
-                con.execute(
-                    "INSERT INTO quality_states(identity_key,revision,snapshot,mac)"
-                    " VALUES(?,?,?,?)",
-                    (key, proposed.revision, raw, mac),
-                )
-            else:
-                changed = con.execute(
-                    "UPDATE quality_states SET revision=?,snapshot=?,mac=?"
-                    " WHERE identity_key=? AND revision=?",
-                    (proposed.revision, raw, mac, key, current.revision),
-                ).rowcount
-                if changed != 1:
-                    raise StaleRevision("stale offline ledger revision")
+            self._write_state(con, key, current, proposed)
             if (self.receipt_history_enabled
                     and operation in ("finalize", "reconcile")
                     and kwargs.get("result") is QualityResult.REJECTED):
                 # UNCERTAIN can only be entered by finalizing the original
                 # IN_FLIGHT claim; reconciliation must match that same attempt.
                 claim_revision = current.revision - (operation == "reconcile")
-                receipt = LocalRejectionReceipt(
-                    claim_revision, proposed.revision, proposed.failed_repairs,
-                    proposed.phase, proposed.last_quality_failure_code,
-                    policy.max_failed_repairs)
-                receipt_key = _receipt_key(key, current.active_attempt_id,
-                                           claim_revision, self.secret)
-                payload = _encode_receipt(receipt)
-                con.execute(
-                    "INSERT INTO quality_rejection_receipts(receipt_key,payload,mac)"
-                    " VALUES(?,?,?)",
-                    (receipt_key, payload, _receipt_mac(receipt_key, payload, self.secret)))
+                self._write_rejection_receipt(con, key, current, proposed, policy, claim_revision)
             if operation == "manual_reset" and self.manual_reset_audit_enabled:
                 self._insert_reset_audit(con, key, action_key, approval, current, proposed)
             if accepted_receipt is not None:
@@ -1046,13 +1063,7 @@ class DisposableQualityLedger:
                         or proposed.active_attempt_id is not None
                         or proposed.revision != accepted_receipt.settled_revision):
                     raise LedgerUnavailable("local accepted receipt invalid")
-                receipt_key = _accepted_key(key, current.active_attempt_id,
-                                            current.revision, self.secret)
-                payload = _encode_accepted(accepted_receipt)
-                con.execute(
-                    "INSERT INTO quality_accepted_receipts(receipt_key,payload,mac)"
-                    " VALUES(?,?,?)",
-                    (receipt_key, payload, _accepted_mac(receipt_key, payload, self.secret)))
+                self._write_accepted_receipt(con, key, current, accepted_receipt)
             con.execute("COMMIT")
             return proposed
         except (LedgerUnavailable, StaleRevision, StateTransitionError):

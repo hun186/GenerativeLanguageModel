@@ -34,6 +34,7 @@ class CandidateOutcome(str, Enum):
 class CandidateObservation:
     quality_rule_version: str
     outcome: CandidateOutcome
+    detail_code: str | None = None
 
 
 def _require(ok):
@@ -101,6 +102,7 @@ def observe_candidate(sink, adapter, payload, output_col):
         profile_version, required_version, checks = snapshot
         profile, normalized = _observe_normalized_profile(sink, payload, output_col)
         _require(profile.profile_version == profile_version)
+        detail_code = profile.detail_code
         if profile.outcome is ProfileOutcome.STRUCTURALLY_REJECTED:
             outcome = CandidateOutcome.PROFILE_REJECTED
         else:
@@ -111,7 +113,7 @@ def observe_candidate(sink, adapter, payload, output_col):
         # A changed effective rule or profile during validation is unavailable.
         _require(_capture_rule(sink, adapter, output_col) == snapshot)
         return CandidateObservation(
-            _combined_rule_version(profile_version, required_version), outcome)
+            _combined_rule_version(profile_version, required_version), outcome, detail_code)
     except CandidateObservationUnavailable:
         raise
     except Exception:

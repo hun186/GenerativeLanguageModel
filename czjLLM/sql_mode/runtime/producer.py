@@ -329,8 +329,10 @@ def produce_rows(
                 try: gui.inc_sched(1)
                 except Exception: pass
 
+    managed = getattr(ctx, "_managed_quality", None)
+
     def _schedule_row(pk, text, source_inputs, row_idx_for_schedule, cursor_seen):
-        if not still_pending_before_dispatch(ctx, pk):
+        if managed is None and not still_pending_before_dispatch(ctx, pk):
             tlog_warn(
                 f"[producer] pending recheck 命中：pk={pk} 已由其他程序完成，"
                 "略過本次切片/派工以節省算力。"
@@ -356,6 +358,18 @@ def produce_rows(
                 pass
             return pk, False
 
+        row = None
+        if managed is not None:
+            try:
+                row, reason = managed.prepare(str(pk), text, source_inputs)
+            except Exception:
+                managed.unsettled = True
+                tlog_warn("managed ES quality preparation unavailable")
+                return pk, False
+            if row is None:
+                tlog_warn(f"managed ES quality skipped: {reason}")
+                return pk, False
+
         try:
             mark_running(ctx, pk)
             record_adjustment(ctx, "mark_running_before_dispatch", pk=pk)
@@ -363,6 +377,7 @@ def produce_rows(
                 scheduled_chunks = schedule_one_row(
                     ctx, registry, meter_fn, row_idx_for_schedule, pk, text,
                     source_inputs=source_inputs,
+                    **({"repair_capture": row.capture} if row is not None else {}),
                 )
             except ExecutionCancelled:
                 raise
@@ -379,6 +394,8 @@ def produce_rows(
             except (TypeError, ValueError):
                 scheduled_chunk_count = 0
             if scheduled_chunk_count <= 0:
+                if row is not None:
+                    managed.no_result(str(pk), row)
                 mark_not_running(ctx, pk, state="schedule_noop")
                 record_adjustment(ctx, "schedule_noop_release", pk=pk)
                 tlog_warn(
@@ -605,11 +622,12 @@ def produce_rows(
             f"already_completed={stats['already_completed']}, errors={stats['errors']}"
         )
 
-    finalize_scheduled(ctx, scheduled_pks, pending_check=still_pending_for_running_finalize)
-    try:
-        ctx._pending_recheck_scheduled_pks = tuple(scheduled_pks)
-    except Exception:
-        pass
+    if managed is None:
+        finalize_scheduled(ctx, scheduled_pks, pending_check=still_pending_for_running_finalize)
+        try:
+            ctx._pending_recheck_scheduled_pks = tuple(scheduled_pks)
+        except Exception:
+            pass
 
     if recheck_enabled:
         finalize_stats = pending_recheck_stats(ctx, scope="finalize")

@@ -9,6 +9,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
 
+from czjLLM.utilities.processing_quality import classify_schema_error
+
 from .output_profiles import get_default_registry
 from .output_profiles.multidim_event import normalize_multidim_event_payload
 
@@ -31,6 +33,7 @@ class ProfileOutcome(str, Enum):
 class OutputProfileObservation:
     profile_version: str
     outcome: ProfileOutcome
+    detail_code: str | None = None
 
 
 def _require(ok):
@@ -67,17 +70,19 @@ def _observe_normalized_profile(sink, payload, output_col):
         raw = sink._unwrap_output_col_envelope(
             sink._maybe_parse_json(deepcopy(payload)), output_col)
         _require(sink._normalize_payload_for_es(raw) is not None)
+        detail_code = None
         try:
             normalized = normalize_multidim_event_payload(
                 raw, ctx=sink.ctx, output_col=output_col, sink=sink)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as exc:
             outcome = ProfileOutcome.STRUCTURALLY_REJECTED
+            detail_code = classify_schema_error(str(exc))
             normalized = None
         else:
             _require(sink._normalize_payload_for_es(normalized) is not None)
             outcome = ProfileOutcome.STRUCTURALLY_ACCEPTED
         _supported(sink, output_col)
-        return OutputProfileObservation(_VERSION, outcome), normalized
+        return OutputProfileObservation(_VERSION, outcome, detail_code), normalized
     except OutputProfileObservationUnavailable:
         raise
     except Exception:

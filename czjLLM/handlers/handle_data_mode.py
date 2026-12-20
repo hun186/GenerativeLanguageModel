@@ -298,30 +298,34 @@ def handle_data_mode(ctx, get_param, args):
         adapter = env.get("adapter")
         if adapter is not None:
             bind_persisted_execution_fingerprint(ctx, adapter)
-        backend.ensure_schemas(ctx, env, cols)
-        backend.maybe_reset_output(ctx, env, cols, args)
-        #print("ctx in handle_data_mode",ctx)
-        if not args.config:
-            print_cli_usage_hint(ctx)
-        ctx.error_log_path = backend.error_log_name(ctx, env)
-        '''
-        # ✅ 啟動 watchdog（ES 傳 adapter；其他 backend 傳 None）
-        if backend.name == "es":
-            start_watchdogs(
-                ctx,
-                env.get("adapter"),  # 這裡是 ElasticsearchAdapter
-                ping_interval_sec=60,
-                stall_idle_threshold_sec=600,
-                stall_interval_sec=60,
-                stacks_path=None,  # 走預設：work_dir/stacks.log
-            )
-        else:
-            start_watchdogs(ctx, None)  # 只有進度停滯偵測
-        '''  
-        pending_iter = backend.build_pending_iter(ctx, env)
-        sink = backend.make_sink(ctx, env)
-        #print("sink in handle_data_mode",sink)
-        run_pipeline(ctx, pending_iter, is_sqlite=env.get("is_sqlite", False), sink=sink)
+        managed = None
+        sink = None
+        ctx._managed_quality = None
+        if backend.name == "es" and adapter.cfg.get("quality_retry") is not None:
+            from ..es_mode.quality_runtime import ManagedQualityUnavailable, open_managed_quality
+
+            settings = adapter.cfg["quality_retry"]
+            if not (type(settings) is dict and set(settings) == {"enabled"} and settings["enabled"] is False):
+                if getattr(args, "reset_output", False):
+                    raise ManagedQualityUnavailable("managed ES quality cannot reset configured output")
+                sink = backend.make_sink(ctx, env)
+                managed = open_managed_quality(ctx, adapter, sink, settings)
+        ctx._managed_quality = managed
+        try:
+            if managed is None:
+                backend.ensure_schemas(ctx, env, cols)
+                backend.maybe_reset_output(ctx, env, cols, args)
+            if not args.config:
+                print_cli_usage_hint(ctx)
+            ctx.error_log_path = backend.error_log_name(ctx, env)
+            pending_iter = backend.build_pending_iter(ctx, env)
+            if sink is None:
+                sink = backend.make_sink(ctx, env)
+            run_pipeline(ctx, pending_iter, is_sqlite=env.get("is_sqlite", False), sink=sink)
+        finally:
+            ctx._managed_quality = None
+            if managed is not None:
+                managed.transport.close()
 
     if enter_cm:
         with cm:

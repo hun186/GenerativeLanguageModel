@@ -29,6 +29,13 @@ def start_workers(ctx, registry, meter_fn, is_sqlite, done_q, sink=None):
     restart_event = threading.Event()
     ctx._consumer_restart_ev = restart_event  # 提供給 watchdog 的 restart_cb 使用
     
+    managed = getattr(ctx, "_managed_quality", None)
+    capture_options = {}
+    if managed is not None:
+        from czjLLM.es_mode.quality_runtime import ManagedConsumerCapture
+
+        managed.consumer = ManagedConsumerCapture(registry)
+        capture_options["repair_capture"] = managed.consumer
     consumer = threading.Thread(
         target=llm_stream_consumer,
 
@@ -43,6 +50,7 @@ def start_workers(ctx, registry, meter_fn, is_sqlite, done_q, sink=None):
             restart_event=restart_event,
             is_sqlite=is_sqlite,
             per_round_limit=getattr(ctx, "per_round_limit", 128),
+            **capture_options,
         ),
         daemon=True,
         name="consumer-thread",
