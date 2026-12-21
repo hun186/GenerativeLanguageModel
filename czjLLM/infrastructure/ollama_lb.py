@@ -1,6 +1,7 @@
 import os, time, json, random, tempfile, math
 import threading
 from datetime import datetime, timezone
+from czjLLM.model_configs.model_probe_utils import endpoint_origin
 from czjLLM.utilities.atomic_io import atomic_write_json
 
 # ==== 參數可按需調整 ====
@@ -202,12 +203,12 @@ def _select_idle_ollama_url_once(base_urls, PGMSubDir: str = "", *,
     lock_fp = None
     try:
         lock_fp = _acquire_file_lock(_lock_path(load_file))
-    except TimeoutError as ex:
+    except TimeoutError:
         if cap is not None:
             raise  # Capped calls must not bypass the tracked lease lock.
         # 降級策略：避免因負載統計鎖競爭導致整個 LLM 呼叫失敗
         chosen = random.choice(base_urls)
-        print(f"⚠️ base_url 負載鎖逾時，改用降級隨機選擇: {chosen} ({ex})")
+        print(f"⚠️ base_url 負載鎖逾時，改用降級隨機選擇: {endpoint_origin(chosen)}")
         # Lock-timeout fallback had no on-disk lease; later release must not
         # remove another Worker's lease.
         return (chosen, None) if return_lease_token else chosen
@@ -252,14 +253,14 @@ def _select_idle_ollama_url_once(base_urls, PGMSubDir: str = "", *,
         # 寫回
         atomic_write_json(load_file, state)
         
-        print(f"選擇負載最輕的 base_url: {chosen}，當前負載: {loads.get(chosen, 0)}")
+        print(f"選擇負載最輕的 base_url: {endpoint_origin(chosen)}，當前負載: {loads.get(chosen, 0)}")
         
         #time.sleep(10)
         # 追加：輸出人性化快照（JSON 或 TXT 版擇一或都要）
         try:
             write_human_load_snapshot(load_file, tz='local')  # base_url_load.human.json
         except Exception as ex:
-            print(f"In select_idle_ollama_url, the following error occurs: {ex}")
+            print(f"Endpoint load snapshot failed: {type(ex).__name__}")
             # 不影響主流程
             pass
         return (chosen, lease_exp) if return_lease_token else chosen
@@ -283,9 +284,9 @@ def release_url_load(base_url: str, PGMSubDir: str = "", *, lease_token=_LEGACY_
     lock_fp = None
     try:
         lock_fp = _acquire_file_lock(_lock_path(load_file))
-    except TimeoutError as ex:
+    except TimeoutError:
         # 釋放鎖失敗不阻斷主流程；租約也會靠 TTL 自動過期。
-        print(f"⚠️ release_url_load 略過（鎖逾時）: {ex}")
+        print("⚠️ release_url_load 略過（鎖逾時）")
         return
     try:
         if not os.path.exists(load_file):
@@ -322,11 +323,11 @@ def release_url_load(base_url: str, PGMSubDir: str = "", *, lease_token=_LEGACY_
         state[base_url] = rec
 
         atomic_write_json(load_file, state)
-        print(f"釋放 base_url: {base_url} 的負載，當前負載: {len(leases)}")
+        print(f"釋放 base_url: {endpoint_origin(base_url)} 的負載，當前負載: {len(leases)}")
         try:
             write_human_load_snapshot(load_file, tz='local')            
         except Exception as ex:
-            print(f"In release_url_load, the following error occurs: {ex}")
+            print(f"Endpoint load snapshot failed: {type(ex).__name__}")
             pass
     finally:
         _release_file_lock(lock_fp, _lock_path(load_file))

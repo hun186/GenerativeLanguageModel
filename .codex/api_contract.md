@@ -195,3 +195,5 @@ Accepted through #239; historical chronology is archived.
 - LAN candidate GLM_WEB_BIND (private IPv4 or explicit 0.0.0.0) only for LAN, --lan-bind daemon flag; GLM_WEB_HOST remains exact advertised IPv4/SAN/Host/Origin. Legacy digest unchanged for same bind; independent bind uses lan-v2.
 
 - #313 disposable v5 `manual_reset_target` returns the current review target. `transition(operation="manual_reset")` requires a target-bound `ManualResetApproval` and the pinned authority key. `read_manual_reset_audit` resolves an exact private scope and action. The read-only status tool accepts scoped input over stdin. Schema and workflow are in `docs/usage/quality_retry_offline_operator.md`.
+
+- #558: catalog hit admits an exact model/URL with inference unverified; fallback chat requires valid 2xx completion. ModelEndpoint logs separate probe phases from inference and show origin, HTTP status and fixed reason.

@@ -24,6 +24,7 @@ from utils.utilities_path import getSubdirectory
 
 # Share the exact registry used by PromptGenerator and Queue dispatch.
 from czjLLM.taskConfig import taskSetting
+from czjLLM.model_configs.model_probe_utils import model_admission_label
 from GenerativeLanguageModel.czjLLM.modelConfig import modelSetting
 from czjLLM.prompt_pipeline.dispatch_parallelism import (
     configured_model_process_parallelism, configured_endpoint_concurrency_limit,
@@ -359,10 +360,15 @@ def set_model_spec():
     sorted_keys = sorted(modelSetting.keys(), key=extract_ctx_key)
 
     # 建立選項清單
-    options = {
-        key: f'建議任務：{modelSetting[key]["recommend_task"]}' if "recommend_task" in modelSetting[key] else ""
-        for key in sorted_keys
-    }
+    options = {}
+    for key in sorted_keys:
+        config = modelSetting[key]
+        label = model_admission_label(config)
+        if config.get("recommend_task"):
+            label += f'｜建議任務：{config["recommend_task"]}'
+        options[key] = label
+    if not options:
+        raise ValueError("沒有可派工的模型設定。請檢查端點探測紀錄。")
 
     print("=" * 50)
     model_spec = OptionSelector(
