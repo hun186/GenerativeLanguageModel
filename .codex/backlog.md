@@ -165,3 +165,5 @@
 - #313 #550–555 merged, main fadaaa4d; v4 send hold, no runtime caller. Process-exit and read-only recovery candidates; authority, audited reset, retention/recovery, news_test read-only impact, H100/Windows and #293 owner/config gates open. #536 frozen. Archives: backlog.md-20261216-merge-ci-precompact.md (7a955c3dec39a73e5568f3f93a4ef98a86220b94); backlog.md-20261216-merged-settlement-precompact.md (961a8c23d61863f268a316a140c74903b38c780c); backlog.md-20261216-settlement-ci-reconcile.md (ed2e7e13938cd5d42c567611010a7c0648f91bdd). backlog.md-20261216-ack-precompact.md (fbf891782b7af4dd4b6380fc2316d9d5e6f52ace); backlog.md-20261216-quality-evidence-reconcile.md (f9cf7e36a3abf027e955713fdc67a4a125492c44).
 
 - [ ] #313 v5 remaining rollout gates and H100 checklist in `docs/usage/quality_retry_offline_operator.md`. Require operator identity/ACL, authenticated production source and sink receipts, read-only impact, storage recovery, native GUI acceptance, #293 and explicit activation. Keep #536 frozen.
+
+- [ ] #558: verify same-run intranet A/B routing, proxy 404 attribution and Worker dispatch evidence with docs/usage/model_endpoint_diagnostic.md.

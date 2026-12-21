@@ -15,6 +15,7 @@ llm_caller.py
 from __future__ import annotations
 
 import time
+from contextvars import ContextVar
 from typing import Any, Dict, Optional, Tuple
 
 import httpx
@@ -25,6 +26,32 @@ from openai import (
     APIConnectionError, APITimeoutError, RateLimitError, APIError,
     APIStatusError, APIResponseValidationError,
 )
+from czjLLM.model_configs.model_probe_utils import EndpointCheck, endpoint_event, http_failure
+
+_inference_http_status = ContextVar("inference_http_status", default=None)
+
+
+def _observe_inference_http(response):
+    _inference_http_status.set(response.status_code)
+
+
+def inference_failure(error: BaseException, model_name: str) -> EndpointCheck | None:
+    """Get a safe failure reason at the inference boundary or from its wrapper."""
+    if isinstance(error, RuntimeError) and isinstance(error.__cause__, APIConnectionError):
+        error = error.__cause__
+    if isinstance(error, APITimeoutError):
+        return EndpointCheck("timeout")
+    if isinstance(error, APIConnectionError):
+        return EndpointCheck("connection_error")
+    if isinstance(error, APIStatusError):
+        return EndpointCheck(
+            http_failure(error.status_code, error.body, model_name, chat=True), error.status_code,
+        )
+    if isinstance(error, APIResponseValidationError):
+        return EndpointCheck("invalid_response", error.status_code)
+    if isinstance(error, APIError):
+        return EndpointCheck("invalid_response")
+    return None
 
 try:
     # 專案既有的輕量日誌工具
@@ -32,6 +59,13 @@ try:
 except Exception:
     def tlog(msg: str) -> None:  # 極簡 fallback
         print(msg)
+
+
+def inference_error_text(error: BaseException, model_name: str) -> str:
+    failure = inference_failure(error, model_name)
+    if failure is None:
+        return str(error)
+    return f"LLM_INFERENCE {failure.reason.replace('_', ' ')} (HTTP {failure.http_status or 'unknown'})"
 
 
 def classify_llm_call_exception(error: BaseException) -> str:
@@ -97,6 +131,7 @@ def _create_http_client() -> httpx.Client:
         timeout=timeout,
         limits=limits,
         trust_env=False,  # 不讀取 HTTP(S)_PROXY / NO_PROXY 等環境變數
+        event_hooks={"response": [_observe_inference_http]},
     )
 
     # 0.27 及更早：支援 proxies 參數 → 明確給空 dict 代表不使用代理
@@ -263,6 +298,7 @@ def CallLLMAPI(
                 if stream_enabled else None)
     assembled = False
 
+    status_context = _inference_http_status.set(None)
     try:
         response = client.chat.completions.create(
             model=model,
@@ -287,12 +323,15 @@ def CallLLMAPI(
             except httpx.TransportError as exc:
                 raise APIConnectionError(request=stream_request) from exc
     except (APITimeoutError, APIConnectionError) as e:
-        # 讓上游重試機制處理；保留明確錯誤訊息
-        raise RuntimeError(f"LLM_CALL_TIMEOUT_OR_CONN: {e}") from e
-    except (RateLimitError, APIError):
-        # 速率或服務端錯誤交給外層策略重試
+        failure = inference_failure(e, model)
+        tlog(endpoint_event("inference", base_url, model, failure))
+        raise RuntimeError("LLM_CALL_TIMEOUT_OR_CONN") from e
+    except APIError as e:
+        tlog(endpoint_event("inference", base_url, model, inference_failure(e, model)))
         raise
     finally:
+        http_status = _inference_http_status.get()
+        _inference_http_status.reset(status_context)
         if activity is not None:
             activity.close(completed=assembled)
 
@@ -333,7 +372,7 @@ def CallLLMAPI(
         "\n".join(
             [
                 "~" * 50,
-                f"模型：{model}  |  端點：{base_url}",
+                endpoint_event("inference", base_url, model, EndpointCheck("sdk_returned", http_status)),
                 token_line,
                 f"耗時：{elapsed:.2f}s  |  處理速率：{tps:.2f} tok/s",
                 f"新臺幣成本（估）：{cost_twd:.3f} 元",

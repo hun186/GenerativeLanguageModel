@@ -154,3 +154,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 - CENTRAL LAN candidate separates explicit listener address from advertised TLS/HTTP identity; detached launcher passes it, config digest binds both when different; default/mTLS/local unchanged. NAT proof pending.
 
 - #313 v5 extends the disposable SQLite CAS with a pinned local approval authority, exact-revision reset, and a retained audit receipt in the same transaction. The status CLI and standalone Tk view query one private scope. Normal Producer, Consumer and central Web have no v5 caller.
+
+- #558 registry probe → model-local endpoint pool → Worker lease → SDK. See docs/usage/model_endpoint_diagnostic.md.
