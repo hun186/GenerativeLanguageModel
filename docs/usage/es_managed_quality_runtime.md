@@ -4,7 +4,7 @@
 
 GLM 預設維持原 ES 選取、派工和批次寫回方式。品質管理候選使用正常 ES 入口、Producer、Queue、Worker、Consumer 和 Row Merger。受管列使用單次樂觀寫回及獨立即時讀回。在現行發布限制下，只在隔離驗收環境使用下列設定。
 
-首階段支援同一個具體索引、`_id`、單一輸出、內建 `multidim_event`、既有 mapping 及直接合併結果。需要 ES 7 SDK、驗證憑證與主機名的單一 HTTPS 端點、非路由索引與 `rerun.execution_fingerprint: auto`。多階段、語意切片合併、flatten、多欄寫回及重置輸出與此模式互斥。啟動檢查失敗時會停止受管作業。
+首階段支援同一個具體索引、`_id`、單一輸出、內建 `multidim_event`、既有 mapping 及直接合併結果。需要 ES 7 SDK、驗證憑證與主機名的單一 HTTPS 端點、非路由索引與 `rerun.execution_fingerprint: auto`。受管模式在來源連線與獨立寫回連線都驗證 hostname，來源設定若要求例外，會在連線前拒絕。多階段、語意切片合併、flatten、多欄寫回及重置輸出與此模式互斥。
 
 同一 Elasticsearch 目的地只使用一個經核准、同機私有本地 SQLite 帳本。請先在已建立的私有目錄準備 32-byte 金鑰的十六進位檔，再明確新建帳本。v5 fixture 可保留原狀，受管帳本在 v5 資料結構上附加目的地寫回保留及稽核表。現有檔案不會隱式轉換。
 

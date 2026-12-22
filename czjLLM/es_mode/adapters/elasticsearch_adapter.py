@@ -94,7 +94,15 @@ class ElasticsearchAdapter(ElasticsearchPendingPolicyMixin):
         # ✅ 只要 hosts 裡是 https:// 就會走 TLS；但自簽憑證需要 ca_certs 或關閉驗證
         ca_certs = self.cfg.get("es_ca_certs") or self.cfg.get("ca_certs")
         verify_certs = self.cfg.get("es_verify_certs", True)
-        ssl_assert_hostname = self.cfg.get("es_ssl_assert_hostname", False)
+        quality = self.cfg.get("quality_retry")
+        managed = isinstance(quality, dict) and quality.get("enabled") is True
+        ssl_assert_hostname = self.cfg.get("es_ssl_assert_hostname", None if managed else False)
+        if managed and not (
+            isinstance(hosts, (list, tuple)) and len(hosts) == 1
+            and isinstance(hosts[0], str) and hosts[0].startswith("https://")
+            and verify_certs is True and ssl_assert_hostname is None and ca_certs
+        ):
+            raise ValueError("managed ES quality requires strict TLS on the source connection")
     
         # elasticsearch 7.x client 參數名：verify_certs / ca_certs / ssl_assert_hostname
         # 但不同小版本可能略有差異，所以做保守處理：只有在需要時才傳

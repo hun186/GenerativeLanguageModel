@@ -1,6 +1,8 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from czjLLM.es_mode.adapters import elasticsearch_adapter as adapter_module
 from czjLLM.es_mode.adapters.elasticsearch_adapter import ElasticsearchAdapter
 from czjLLM.es_mode.entry import steps_es
@@ -55,6 +57,45 @@ def test_resolve_es_connection_uses_adapter_connect_and_propagates_transport(mon
         "verify_certs": True,
         "ssl_assert_hostname": True,
     }
+
+
+@pytest.mark.parametrize(("overrides", "allowed"), [
+    ({}, True),
+    ({"es_ssl_assert_hostname": None}, True),
+    ({"es_ssl_assert_hostname": False}, False),
+    ({"es_ssl_assert_hostname": "overridden.invalid"}, False),
+    ({"es_verify_certs": False}, False),
+    ({"es_ca_certs": ""}, False),
+    ({"hosts": ["http://es.test.invalid:9200"]}, False),
+])
+def test_managed_es_source_and_writeback_keep_hostname_verification(monkeypatch, overrides, allowed):
+    created = []
+
+    def client(**kwargs):
+        created.append(kwargs)
+        return SimpleNamespace(info=lambda: {"version": {"number": "7-test"}})
+
+    cfg = {
+        "hosts": ["https://es.test.invalid:9200"],
+        "es_user": None, "es_pass": None, "es_index": "fixture",
+        "es_ca_certs": "/test/ca.pem", "quality_retry": {"enabled": True},
+        **overrides,
+    }
+    monkeypatch.setattr(steps_es, "load_es_cfg", lambda *args, **kwargs: cfg)
+    monkeypatch.setattr(adapter_module, "Elasticsearch", client)
+    args = (SimpleNamespace(primary_key="_id"), lambda _name, default=None: default,
+            SimpleNamespace(config="test"))
+    if not allowed:
+        with pytest.raises(ValueError, match="managed ES quality requires strict TLS"):
+            steps_es.resolve_es_connection(*args)
+        assert not created
+        return
+    adapter, _ = steps_es.resolve_es_connection(*args)
+    adapter.open_quality_transport()
+    assert len(created) == 2
+    assert all(item["verify_certs"] is True and item["ssl_assert_hostname"] is None
+               for item in created)
+    assert created[1]["max_retries"] == 0 and created[1]["retry_on_timeout"] is False
 
 
 class FakeIndices:
