@@ -68,7 +68,7 @@ stage_cfg:
       persist_output: always
       write_output: false
       max_attempts: 3
-      debug_print_llm_io: true
+      debug_print_llm_io: false
       debug_print_max_chars: -1
       es:
         # 多階段 executor 可用這些欄位為 route stage 選擇不同 index/mapping。
@@ -118,7 +118,7 @@ stage_cfg:
       persist_output: final
       write_output: true
       max_attempts: 2
-      debug_print_llm_io: true
+      debug_print_llm_io: false
       debug_print_max_chars: -1
 
     - name: audit_json
@@ -151,7 +151,7 @@ stage_cfg:
       persist_output: always
       write_output: true
       max_attempts: 2
-      debug_print_llm_io: true
+      debug_print_llm_io: false
       debug_print_max_chars: -1
       output_col: route_audit_json
       output_profile: json
