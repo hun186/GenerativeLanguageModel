@@ -27,7 +27,9 @@ import faulthandler
 #from czjLLM.prompt_pipeline.result_handler import PromptResultHandler
 from czjLLM.prompt_pipeline.prompt_generator import generate_prompt, _render_raw_task_prompt, write_prompt_component_metrics
 from czjLLM.taskConfig import taskSetting
-from czjLLM.prompt_pipeline.llm_caller import CallLLMAPI, classify_llm_call_exception
+from czjLLM.prompt_pipeline.llm_caller import (
+    CallLLMAPI, classify_llm_call_exception, inference_error_text,
+)
 from czjLLM.prompt_pipeline.debug_snapshot import build_debug_snapshot
 from czjLLM.prompt_pipeline.stage_runtime import (
     ChunkStageRuntime,
@@ -3505,7 +3507,7 @@ class PromptAPIPipeline:
         spec = deepcopy(model_spec) if model_spec else {}
 
         # 2) 不足就補（確保回傳的是新 dict；保守點再 deepcopy 一次）
-        if not all(k in spec for k in ("base_url", "model_name")):
+        if not spec.get("base_url") or not spec.get("model_name"):
             spec = deepcopy(select_model(spec) or {})
 
         # 3) 正規化 base_url → list，但只動「自己的」 spec
@@ -3606,12 +3608,7 @@ class PromptAPIPipeline:
         # Fixed payload-free audit code, reset for each invocation.
         self._llm_json_failure_code = ""
     
-        if self.promptFile == "":
-            print(f"No promptFile is input, run for content: {self.content[:200]}...")
-            if len(self.content) > 300:
-                print(f"{self.content[-100:]}")
-        else:
-            print(f"Calling LLM API for promptFile: {self.promptFile}")
+        print("Preparing LLM inference")
         if self.debug_print_llm_io:
             print(
                 "[llm-io] 送往LLM(Prompt)\n"
@@ -3661,9 +3658,6 @@ class PromptAPIPipeline:
                 # ownership receipt; never release a lease on their behalf.
                 base_url = picked
             self.model_spec["base_url"] = base_url
-    
-            if "api_key" not in self.model_spec:
-                self.model_spec["api_key"] = "ThisIsFakeKey"
     
             # 2) 呼叫 LLM
             worker_failure_code = "WORKER_LLM_CALL_EXCEPTION"
@@ -3725,7 +3719,7 @@ class PromptAPIPipeline:
                 log_file = os.path.join(log_dir, "Completion_tokens.txt")
                 MES = (
                     f"⚠️ Warning! Completion tokens reached {response.usage.completion_tokens} "
-                    f"(max {self.max_tokens}) for content: {self.content[:200]}..."
+                    f"(max {self.max_tokens})."
                 )
                 print(MES)
                 with open(log_file, "a", encoding="utf-8") as fp:
@@ -3825,12 +3819,11 @@ class PromptAPIPipeline:
                 )
             retMES = ""
             ok = False
-            err = str(ex)
+            err = inference_error_text(ex, self.model_spec.get("model_name") or "")
             if not cost:
                 cost = 0
     
-            print(f"When run PromptAPIPipeline, the following error occurs for promptFile {self.promptFile}:\n {ex}")
-            print(f"self.model_spec:{self.model_spec}")
+            print(f"PromptAPIPipeline failed: {worker_failure_code or type(ex).__name__}")
         finally:
             try:
                 if base_url:
@@ -3922,14 +3915,7 @@ class PromptAPIPipeline:
         lease_token = None
         lease_keeper = None
         print("="*50)
-        if self.promptFile == "":
-            #print(f"Calling LLM API for promptFile: {self.promptFile}")
-            print(f"No promptFile is input, run for content: {self.content[:200]}...")
-            if len(self.content)>300:
-                 print(f"{self.content[-100:]}")
-            #print(f"No promptFile is input, run for content: {self.content}")
-        else:
-            print(f"Calling LLM API for promptFile: {self.promptFile}")
+        print("Preparing LLM inference")
         print("allow_to_retry is ",self.allow_to_retry)
         DTBJobs_Retry = []
         try:
@@ -3950,8 +3936,6 @@ class PromptAPIPipeline:
             #print(f"已分配 base_url: {base_url} 進行處理")  # 顯示選擇的 base_url
             #print("Start to run CallLLMAPI in PromptAPIPipeline")
             #print("self.model_spec in PromptAPIPipeline",self.model_spec)
-            if "api_key" not in self.model_spec:
-                self.model_spec["api_key"]=("ThisIsFakeKey")
             with maintain_url_load_lease(
                 base_url, PGMSubDir=self.PGMSubDir, lease_token=lease_token,
                 **({"max_elapsed_seconds": None} if endpoint_cap is not None else {}),
@@ -3978,7 +3962,7 @@ class PromptAPIPipeline:
                 log_file = os.path.join(log_dir, "Completion_tokens.txt")
                 MES = (
                     f"⚠️ Warning! Completion tokens reached {response.usage.completion_tokens} "
-                    f"(max {self.max_tokens}) for content: {self.content[:200]}..."
+                    f"(max {self.max_tokens})."
                 )
                 print(MES)
                 with open(log_file, "a", encoding="utf-8") as fp:
@@ -4049,8 +4033,7 @@ class PromptAPIPipeline:
             if not "response" in locals():
                 response = None
                 cost = 0
-            print(f"When run PromptAPIPipeline, the following error occurs for promptFile {self.promptFile}:\n {ex}")
-            print(f"self.model_spec:{self.model_spec}")
+            print(f"PromptAPIPipeline failed: {type(ex).__name__}")
             log_llm_call(
                 audit_path=self.audit_path,
                 run_id=self.audit_run_id,
@@ -4061,7 +4044,7 @@ class PromptAPIPipeline:
                 max_tokens=self.max_tokens,
                 cost_twd=cost,
                 ok=False,
-                error=str(ex),
+                error=inference_error_text(ex, self.model_spec.get("model_name") or ""),
             )
             #countdown_pause(30)
             

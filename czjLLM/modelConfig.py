@@ -1,5 +1,8 @@
 # GenerativeLanguageModel/czjLLM/modelConfig.py
+import os
 from importlib import import_module, util
+
+from .model_configs.model_probe_utils import filter_available_models
 
 # 聚合所有任務設定的總表
 modelSetting = {}
@@ -49,10 +52,6 @@ for module_name, setting_name in CONFIG_TARGETS.items():
             modelSetting[key] = new_cfg
 
 
-# 如果沒設環境變數，就做連線檢測
-#if os.environ.get("CZJLLM_SKIP_MODEL_PROBE", "").lower() not in ("1", "true", "yes"):
-if True:
-    #print("start to filter_available_models")
-    from .model_configs.model_probe_utils import filter_available_models
-    modelSetting = filter_available_models(modelSetting)
-#print("modelSetting",modelSetting)
+modelSetting = filter_available_models(
+    modelSetting, verbose=os.getenv("CZJLLM_MODEL_ENDPOINT_DIAGNOSTICS") == "1",
+)

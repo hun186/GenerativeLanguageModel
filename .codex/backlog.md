@@ -166,4 +166,5 @@
 
 - [ ] #313 v5 remaining rollout gates and H100 checklist in `docs/usage/quality_retry_offline_operator.md`. Require operator identity/ACL, authenticated production source and sink receipts, read-only impact, storage recovery, native GUI acceptance, #293 and explicit activation. Keep #536 frozen.
 
-- [ ] #313 managed runtime H100, TLS, impact, storage, identity and native desktop acceptance in docs/usage/es_managed_quality_runtime.md. #536 fixed.
+- [ ] #313 H100/ACK, strict TLS, impact, storage, identity and desktop gates remain. #536 fixed.
+- [ ] #558 same-run intranet A/B, 404 routing and dispatch attribution.

@@ -175,3 +175,4 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - #313 v5 uses a fresh disposable schema with a separately pinned fixture authority. A reset approval binds the ledger, hashed scope, current revision, action, actor and coded reason. CAS and a ledger-wide unique action insert share one transaction. Historical replay is denied with the retained local database. A lost response is inspected by original action ID.
 
 - #313 separates the input and execution-scoped budget from the destination-scoped send hold. Only one optimistic update plus exact GET readback settles the managed row. The runtime has no fixture signing authority for operator resets.
+- #558: keep the catalog-hit cold-start fast path. Catalog membership and inference evidence remain separate. Unlisted models require a valid completion to enter the startup pool; explicitly named jobs cannot switch models.

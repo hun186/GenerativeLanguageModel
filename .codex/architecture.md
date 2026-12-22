@@ -155,4 +155,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 
 - #313 v5 extends the disposable SQLite CAS with a pinned local approval authority, exact-revision reset, and a retained audit receipt in the same transaction. The status CLI and standalone Tk view query one private scope. Normal Producer, Consumer and central Web have no v5 caller.
 
-- #313 managed ES uses v5 with destination holds at Producer, Consumer and Row Merger, plus native review.
+- #313 v5 adds destination holds and native review.
+- #558 model-local catalog/inference gates precede Worker lease and SDK.

@@ -50,9 +50,9 @@
 ## Recent Changes
 - 2026-11-17 PR #330 in review: correct multi-block Evidence counts so snippet rows in Event-free blocks do not mask missing Evidence in Event-bearing blocks. Synthetic privacy regressions; read-only audit only, no Output Profile/ES/Rerun changes. Exact HEAD CI/Review pending.
 - 2026-11-17 PR #327 resynced onto #326: task-scoped, no-network GLM MultiDim search-field inventory for SRAF, distinguishing keyword-only vs text-template fields. Does not prove Chinese tokenization, actual news_test Mapping or reindex coverage; fresh HEAD Hosted CI and Codex Review required.
-- 2026-11-17 CI fast feedback PR (pending review): moved 5 existing synthetic MultiDim/quality checks to just after E2E dependency collection and before full production E2E; added ordering/coverage regression. All original full E2E and Windows Hosted gates retained, no live ES/LLM or production runtime change. Exact-head CI and Codex status NOT VERIFIED at PR creation.
+- Early CI runs five synthetic MultiDim/quality checks before full E2E; full Hosted Linux/Windows gates retained. Archived acceptance history.
 - 2026-11-17 PR #324 source under review: MultiDim **read-only** profile/sample audit identifies Event vs Timeline dates split across distinct article blocks; one-block co-occurrence never proves `event_ids` correspondence. Synthetic tests added; no Output Profile, rerun, Mapping, SQL/ES, LLM or launch change. Hosted CI and exact-HEAD Codex review remain pending; no live acceptance.
-- 2026-11-16 PR #322 in review: new opt-in GET-only nested-candidate ES sampling, exact all-document vs nested-eligible denominators, Output Profile vs date-category aggregates, strict no-event guard comparison. Synthetic offline test suite and Hosted CI job added but final *current-head* CI outcome not yet verified; live `news_test` run **NOT PERFORMED**. Initial Codex P2 detected HTTP 200 partial-shard/timeout acceptance; amended to fail closed with regression tests. Initial Codex P1 requested this memory entry. Never estimate full-index pending counts from sample or assume source fidelity. This PR does not deploy, access ES or restart jobs.
+- #322 GET-only nested sample applies strict shard/timeout validation; preserve full vs nested denominators and no-event comparisons. Never extrapolate to production news_test. Review history in exact pre-edit archive.
 ## Reviewed Work Awaiting CI
 - 2026-11-17 PR #328 resynced after #327 merge: counts-only per-block Event to Evidence reference coverage, source-fidelity explicitly NOT proven, zero-evidence accepted; prior exact HEAD Hosted gates passed, **new HEAD CI and Codex pending**. No live ES or LLM.
 ## Search capability audit follow-up
@@ -162,3 +162,7 @@
 - Managed ES validation: 357 affected regressions, both normal/managed ES entry E2E cases, native Tk smoke, and independently spawned SQLite competitors passed locally. H100 and formal release remain gated.
 - Managed readback follows ES partial object merge semantics. The ES-entry E2E retains a legacy metadata field and proves the write reaches local settlement.
 - Legacy ACK metric assertions are scoped to their branch; managed E2E verifies event absence after lost ACK.
+- #558 separates catalog, model existence and inference. 234 local regressions covered loopback Ollama/OpenAI, exact-model dispatch, GUI projection, lease/Worker compatibility and archives. Runbook: docs/usage/model_endpoint_diagnostic.md. Intranet causality pending.
+- Exact pre-edit archives: memory.md-20261221-020607.md (48eb4125021336225432465867d6fb8e1470f51f); known_issues.md-20261221-020607.md (2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb).
+
+- #560 reconciled with main 62a9303 and #561. Focused integration: 209 passed. Issue #313 actual read-only evidence 7932148662 reused. H100 preflight and isolated write/ACK steps are in the managed runbook.

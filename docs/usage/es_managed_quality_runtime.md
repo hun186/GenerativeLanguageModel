@@ -39,14 +39,48 @@ python -m czjLLM.cli_tools.quality_runtime_ledger private/managed.db --key-file 
 python -m czjLLM.cli_tools.quality_runtime_ledger private/managed.db --key-file private/ledger.key --history DESTINATION
 ```
 
-## H100 與正式驗收待辦
+## H100 隔離驗收
 
-| 項目 | 驗收證據 |
+### 沿用已完成的實機唯讀證據
+
+2026-12-21～22 操作員檢查了 5 種 Mapping 日期格式、42 種葉欄位型別與 7 個 nested path，回報零問題。 `news_test` 總數 44,796，nested MultiDim 候選 33,457。抽樣 150/150 通過，含 7 筆合法 Unknown。149 筆有事件文件共 305 個 block-local ID，均有非空 evidence 引用。該次用指定 CA 確認 IP SAN 不符，使用的 hostname 例外僅限診斷，因此嚴格 TLS 仍待驗收。樣本也無法確認全索引品質、來源忠實度或實際 rerun 範圍。私有 YAML 與連線設定的靜態檢查確認有 Event-first validator 和舊式 rerun 設定，有效執行政策待查。[#313 實機紀錄](https://github.com/hun186/GenerativeLanguageModel/issues/313#issuecomment-7932148662)
+
+### 操作員入口
+
+管理員先準備獨立 ES 7 叢集、自己的 `czjllm-e2e-*` 具體索引與合成資料、既有映射、經核准的自有 H100 模型 HTTPS 端點、兩張 CA 憑證，以及受限目錄內的帳本金鑰。將實際可驗證的主機名、叢集 UUID、索引 UUID 與本次候選完整 SHA 寫入一份外部 JSON。帳密由既有私有環境注入 `GLM_H100_ES_READ_USER`／`GLM_H100_ES_READ_PASSWORD`，需要模型認證時使用 `GLM_H100_MODEL_BEARER`。唯讀帳號需能讀取 ES 版本、叢集 UUID 和該隔離索引的設定。
+
+```json
+{
+  "revision": "<候選完整 SHA>",
+  "es_url": "https://<隔離 ES 憑證主機名>:9200",
+  "es_index": "czjllm-e2e-quality",
+  "es_cluster_uuid": "<已核對的隔離叢集 UUID>",
+  "es_index_uuid": "<已核對的隔離索引 UUID>",
+  "es_ca_file": "es-ca.pem",
+  "model_url": "https://<H100 憑證主機名>/v1",
+  "model_name": "<供應商模型 ID>",
+  "model_ca_file": "h100-ca.pem",
+  "ledger_file": "private/managed.db",
+  "key_file": "private/ledger.key"
+}
+```
+
+在 H100 主機的乾淨候選 checkout，首次只需執行以下一條。路徑以 JSON 所在目錄為基準。只有空閒且核准做合成推論的 H100 端點才使用 `--chat`，會送一個固定 ping，最多要求一個輸出 token。移除 `--chat` 即只查模型清單。重新檢查帳本時省略 `--prepare-ledger`。既存帳本拒絕重新建立。
+
+```sh
+python -m czjLLM.cli_tools.quality_h100_acceptance "<隔離設定.json>" --prepare-ledger --chat
+```
+
+保留輸出的 JSON。 `preflight_pass` 表示候選版本、H100 本機 inventory、嚴格 HTTPS、隔離 ES 身分、模型觀測與本地帳本符合本次檢查。工具只向 ES 發送 GET，並帶著明確 CA 驗證鏈與 hostname。JSON 會持續標示 ES 寫回 ACK、實際 GPU 與模型端點的對應未驗證，正式人工解除阻擋。
+
+### 另行核准的隔離寫回
+
+實際寫回驗收另用一個只能寫到該測試索引的帳號，核對來源／目的地均為上述具體索引、同一 H100 模型、CA、`es_verify_certs: true` 與 `es_ssl_assert_hostname: null`。檢查有效 `quality_retry`、`execution_fingerprint` 和 #293 規則後，用原有 GLM ES 入口載入一份已準備的隔離 YAML。僅在這個驗收程序設定 `GLM_ES_MANAGED_QUALITY=1`。可從桌面品質面板查看次數及稽核，或重跑同一操作員入口取得帳本摘要。
+
+| 觀測 | 保留的實機證據 |
 | --- | --- |
-| 前置與唯讀影響 | 鎖定候選 SHA、#293、有效私有設定、TLS hostname、端點所屬叢集、索引 UUID、映射、ES SDK、驅動與模型版本。唯讀估算 `news_test` 的合格、Unknown、明確失敗與無法判定分母。 |
-| H100 隔離測試 | 在另行核准的隔離索引執行首次抽取、重跑額度 0→1→2、合法 Unknown、低階 429／逾時、強制條件及 Pipeline 版本變更。保存佇列、ACK、即時讀回及負載數據。 |
-| 中斷、併發與儲存 | H100 上兩個同機 Producer 競爭、程序終止前後的持久化保留、重啟後拒絕重送、SQLite 備份還原演練、實體檔案 ACL 及防回滾流程。多主機儲存單獨驗收。 |
-| 正式身份與桌面 | 決定可信身分提供者、角色及解除核准流程。確認操作員拒絕、過期修訂、真實身份稽核與 Windows 桌面可用性，再評估解除接線。 |
-| 發布 | 明確核准啟用與切回。中央 Web #536 適用既有固定候選與其發布閘門。 |
+| 首次抽取、修復、合法 Unknown | 首次拒絕用 0 次、後續兩次有效品質拒絕才進入待審查，合法 Unknown 仍完成。429／逾時另行歸類。 |
+| 受管寫回、失聯重啟 | 同次工作的保留、ES ACK、同版本即時讀回；丟失 ACK 後重啟及切換 Pipeline 仍阻擋重送。要求兩個 Producer 的競爭紀錄及本地磁碟／ACL 查證。 |
+| 現場與發布 | 確認模型實際在 H100 執行、Windows 桌面操作、儲存復原、正式身分及解除授權。正式環境啟用、正式寫入與發布各自仍需核准。中央 Web #536 維持固定候選。 |
 
 [既有 v5 離線操作與驗收證據](quality_retry_offline_operator.md)

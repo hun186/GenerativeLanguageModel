@@ -11,6 +11,7 @@ FAST = {
     "Verify disposable quality retry SQLite CAS proof (Issue 313)": (
         "tests/es_mode/test_quality_retry_sqlite_proof.py",
         "tests/es_mode/test_quality_runtime_store.py",
+        "tests/es_mode/test_quality_h100_acceptance.py",
     ),
     "Audit MultiDim search-field capabilities without ES (offline)": (
         "tests/es_mode/test_multidim_search_field_capabilities.py",),

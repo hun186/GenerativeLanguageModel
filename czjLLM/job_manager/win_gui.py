@@ -1940,7 +1940,8 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
                     document_detail.configure(
                         text=(result.get("notice") or "")
                         + f"；顯示 {len(result['shown'])}/{result['matching']} 筆。"
-                        + "切片100%≠寫回完成；模型／IP 為 Audit 或 Worker 最後觀測，"
+                        + "切片100%≠寫回完成；模型／IP 只顯示 Worker 派工或實際呼叫紀錄，"
+                        + "探測與清單命中不列入，"
                         + "計時為本機估計，不代表 GPU 活動；merged 非獨立 sink readback。"
                     )
                 _document_header()

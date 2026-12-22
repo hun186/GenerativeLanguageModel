@@ -55,7 +55,7 @@ jobs:
       # Fail fast on synthetic ES/MultiDim contract checks; retain the full
       # offline production E2E and all later regressions as mandatory gates.
       - name: Verify disposable quality retry SQLite CAS proof (Issue 313)
-        run: python -m pytest -q tests/es_mode/test_quality_retry_sqlite_proof.py tests/es_mode/test_quality_runtime_store.py --maxfail=1 --disable-warnings
+        run: python -m pytest -q tests/es_mode/test_quality_retry_sqlite_proof.py tests/es_mode/test_quality_runtime_store.py tests/es_mode/test_quality_h100_acceptance.py --maxfail=1 --disable-warnings
       - name: Verify offline Quality retry budget contract (Issue 313)
         run: python -m pytest -q tests/es_mode/test_quality_retry_contract.py tests/es_mode/test_quality_retry_source_observation.py tests/es_mode/test_quality_retry_slice_evidence.py tests/prompt_pipeline/test_repair_registry_generation.py tests/prompt_pipeline/test_repair_producer_generation.py --maxfail=1 --disable-warnings
       - name: Verify offline multidim Event and Timeline time rerun audit
@@ -263,7 +263,7 @@ jobs:
         shell: pwsh
         env:
           PYTHONNOUSERSITE: "1"
-        run: python -m pytest -q tests/es_mode/test_quality_retry_sqlite_proof.py tests/es_mode/test_quality_runtime_store.py --maxfail=1 --disable-warnings
+        run: python -m pytest -q tests/es_mode/test_quality_retry_sqlite_proof.py tests/es_mode/test_quality_runtime_store.py tests/es_mode/test_quality_h100_acceptance.py --maxfail=1 --disable-warnings
       - name: Verify offline Event Timeline time audit on native Windows
         shell: pwsh
         env:
