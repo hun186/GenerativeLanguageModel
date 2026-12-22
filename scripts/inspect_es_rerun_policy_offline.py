@@ -10,9 +10,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import os
 from pathlib import Path
-import stat
 import sys
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -20,8 +18,10 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from czjLLM.es_mode.config.rerun_logging import resolve_rerun_config
+from czjLLM.utilities.static_es_config import (
+    load_yaml_mapping, read_stable_config, validate_static_module,
+)
 
-MAX_CONFIG_BYTES = 256 * 1024
 _KNOWN_KEYS = frozenset({
     "enable", "pipeline_hash", "force_since", "force_if_missing_meta",
     "required_output_checks", "stale_after_days", "model_tag",
@@ -29,132 +29,18 @@ _KNOWN_KEYS = frozenset({
 })
 
 
-def _file_identity(info):
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
-
-
-def _read_stable(path: Path) -> str:
-    """Best-effort stable local file snapshot; no filenames in exceptions."""
-    if not path.is_absolute() or any(p.is_symlink() for p in (path, *path.parents)):
-        raise ValueError("UNVERIFIED_PATH")
-    before = path.lstat()
-    if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= MAX_CONFIG_BYTES:
-        raise ValueError("UNVERIFIED_FILE")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(path, flags)
-    with os.fdopen(fd, "rb") as handle:
-        first = os.fstat(handle.fileno())
-        if not stat.S_ISREG(first.st_mode) or _file_identity(first) != _file_identity(before):
-            raise ValueError("CHANGED")
-        raw = handle.read(MAX_CONFIG_BYTES + 1)
-        last = os.fstat(handle.fileno())
-    after = path.lstat()
-    if (len(raw) != before.st_size or len(raw) > MAX_CONFIG_BYTES
-            or _file_identity(before) != _file_identity(last)
-            or _file_identity(before) != _file_identity(after)):
-        raise ValueError("CHANGED")
-    return raw.decode("utf-8-sig")
-
-
 def _load_yaml(text: str):
-    import yaml
-
-    class RejectDuplicateLoader(yaml.SafeLoader):
-        pass
-
-    def mapping(loader, node):
-        pairs = {}
-        for knode, vnode in node.value:
-            key = loader.construct_object(knode, deep=True)
-            if not isinstance(key, str) or key in pairs:
-                raise ValueError("NON_UNIQUE_YAML_KEY")
-            pairs[key] = loader.construct_object(vnode, deep=True)
-        return pairs
-
-    RejectDuplicateLoader.add_constructor(
-        yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping
-    )
-    data = yaml.load(text, Loader=RejectDuplicateLoader)
-    if not isinstance(data, dict) or data.get("mode") != "es":
+    data = load_yaml_mapping(text)
+    if data.get("mode") != "es":
         raise ValueError("NOT_ES_TASK")
     if "rerun" in data and not isinstance(data["rerun"], dict):
         raise ValueError("UNVERIFIED_RERUN")
     return data
 
 
-def _nonpolicy_value_is_static(value: ast.AST, *, os_imported: bool) -> bool:
-    # The non-rerun connection fields may be literals or simple stdlib
-    # environment reads, never arbitrary Python expressions or calls.
-    try:
-        ast.literal_eval(value)
-        return True
-    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
-        pass
-    if not os_imported:
-        return False
-    if (isinstance(value, ast.Subscript)
-            and isinstance(value.value, ast.Attribute)
-            and isinstance(value.value.value, ast.Name)
-            and value.value.value.id == "os" and value.value.attr == "environ"
-            and isinstance(value.slice, ast.Constant)
-            and isinstance(value.slice.value, str)):
-        return True
-    if not isinstance(value, ast.Call) or value.keywords:
-        return False
-    f = value.func
-    simple_getenv = (isinstance(f, ast.Attribute)
-                     and f.attr == "getenv"
-                     and isinstance(f.value, ast.Name) and f.value.id == "os")
-    simple_env_get = (isinstance(f, ast.Attribute) and f.attr == "get"
-                      and isinstance(f.value, ast.Attribute)
-                      and f.value.attr == "environ"
-                      and isinstance(f.value.value, ast.Name)
-                      and f.value.value.id == "os")
-    return (simple_getenv or simple_env_get) and 1 <= len(value.args) <= 2 and all(
-        isinstance(a, ast.Constant) and isinstance(a.value, str)
-        for a in value.args
-    )
-
-
-def _validate_static_module(tree: ast.Module) -> None:
-    """Only allow isolated config declarations; never infer runtime effects.
-
-    A strict allowlist avoids aliases of exec/eval or helper imports that can
-    change rerun after a literal assignment. Complex private profiles must
-    return UNAVAILABLE, not optimistic "no old force policy" evidence.
-    """
-    os_imported = False
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Import):
-            if not (len(stmt.names) == 1 and stmt.names[0].name == "os"
-                    and stmt.names[0].asname is None):
-                raise ValueError("UNVERIFIABLE_MODULE")
-            os_imported = True
-        elif isinstance(stmt, ast.Expr):
-            if not (isinstance(stmt.value, ast.Constant)
-                    and isinstance(stmt.value.value, str)):
-                raise ValueError("UNVERIFIABLE_MODULE")
-        elif isinstance(stmt, ast.Assign):
-            # An AnnAssign annotation itself may execute dynamic Python
-            # (and mutate rerun) even when its value is a harmless literal.
-            # Reject annotations in the fallback below rather than trying
-            # to predict interpreter/version-specific evaluation rules.
-            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
-                raise ValueError("UNVERIFIABLE_MODULE")
-            name, value = stmt.targets[0].id, stmt.value
-            if name == "os" or (name != "rerun" and not _nonpolicy_value_is_static(
-                value, os_imported=os_imported
-            )):
-                raise ValueError("UNVERIFIABLE_MODULE")
-        else:
-            # Disallow all from-imports, control flow, functions, runtime
-            # expression statements, with/try and reflective rebinding.
-            raise ValueError("UNVERIFIABLE_MODULE")
-
-
 def _literal_python_rerun(text: str) -> dict:
     tree = ast.parse(text)
-    _validate_static_module(tree)
+    validate_static_module(tree)
     # Reject all non-top-level or multiple assignments, and imports of rerun.
     stores = [
         node for node in ast.walk(tree)
@@ -212,12 +98,12 @@ def _literal_python_rerun(text: str) -> dict:
 def inspect(task_yaml: Path, connection_py: Path) -> dict:
     """Static snapshot only; never a production permission or factual rerun count."""
     try:
-        yaml_cfg = _load_yaml(_read_stable(task_yaml))
+        yaml_cfg = _load_yaml(read_stable_config(task_yaml))
         ref = yaml_cfg.get("es_config_file")
         if (not isinstance(ref, str) or not ref.strip()
                 or ref.replace("\\", "/").rsplit("/", 1)[-1] != connection_py.name):
             raise ValueError("CONNECTION_NOT_MATCHED")
-        py_rerun = _literal_python_rerun(_read_stable(connection_py))
+        py_rerun = _literal_python_rerun(read_stable_config(connection_py))
         effective, diag = resolve_rerun_config(
             {"rerun": py_rerun},
             lambda key, default=None: yaml_cfg.get(key, default),

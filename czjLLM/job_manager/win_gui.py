@@ -19,6 +19,7 @@ from czjLLM.utilities.json_repair_memory import (
 IS_WIN = (sys.platform == "win32")
 
 from czjLLM.job_manager.monitoring_core import MonitorEvents as _GuiEvents
+from czjLLM.job_manager.quality_review_gui import ManagedQualityReview, quality_review_summary
 
 
 
@@ -1125,6 +1126,17 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
     recovery_button.pack(side="right", padx=(4, 0))
     quality_toggle = ttk.Button(quality_header)
     quality_toggle.pack(side="left", fill="x", expand=True)
+    _managed_quality_view = None
+    _managed_review = None
+
+    def _show_managed_quality():
+        nonlocal _managed_review
+        if _managed_review is None or not _managed_review.window.winfo_exists():
+            _managed_review = ManagedQualityReview(root, _managed_quality_view)
+        else:
+            _managed_review.window.lift()
+
+    managed_quality_button = ttk.Button(quality_header, command=_show_managed_quality)
     # JSON-only diagnostic details live in an on-demand Toplevel, not an
     # always-present table that consumes height for non-JSON tasks.
     quality_summary_row = ttk.Frame(quality_section)
@@ -2023,7 +2035,7 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
     # 事件輪詢：全部在 Tk 主緒
     def poll():
         nonlocal _tot, _done_cnt, _sched_cnt, _recheck_stats, _recheck_error_visible, _reduction_stats
-        nonlocal _audit_stats, _audit_path, _quality_stats, _recovery_meter_path
+        nonlocal _audit_stats, _audit_path, _quality_stats, _recovery_meter_path, _managed_quality_view
         if private_repair_q is not None:
             drain_private_repair_queue(private_repair_q, _repair_memory)
         try:
@@ -2080,6 +2092,13 @@ def _gui_proc_main(q: "mp.Queue", cancel_event, total: int, title: str,
                         _quality_path_queue.put_nowait(str(payload or ""))
                     except pyqueue.Full:
                         pass
+                elif evt == "managed_es_quality":
+                    _managed_quality_view = payload
+                    managed_quality_button.configure(text=quality_review_summary(payload))
+                    if not managed_quality_button.winfo_manager():
+                        managed_quality_button.pack(side="right", padx=(6, 0))
+                    if _managed_review is not None and _managed_review.window.winfo_exists():
+                        _managed_review.update(payload)
                 elif evt == _GuiEvents.RECOVERY_METER:
                     _recovery_meter_path = str(payload or "")
                 elif evt == _GuiEvents.AUDIT_PATH:
@@ -2167,6 +2186,13 @@ class _GUIClient:
         self._q.put((_GuiEvents.AUDIT_PATH, str(audit_path or "")))
     def set_quality_event_path(self, path: str):
         self._q.put((_GuiEvents.QUALITY_PATH, str(path or "")))
+    def update_managed_quality(self, snapshot: dict):
+        try:
+            if self._proc.is_alive():
+                self._q.put_nowait(("managed_es_quality", snapshot))
+        except (OSError, ValueError, pyqueue.Full):
+            pass
+
     def set_recovery_meter_path(self, path: str):
         self._q.put((_GuiEvents.RECOVERY_METER, str(path or "")))
     def cancellation_requested(self) -> bool:

@@ -186,6 +186,7 @@ def test_produce_rows_uses_block_shuffle_before_dispatch(monkeypatch):
 
     def _record_schedule(_ctx, _registry, _meter_fn, _idx, pk, _text, source_inputs=None):
         dispatched.append(pk)
+        return 1
 
     monkeypatch.setattr(producer, "schedule_one_row", _record_schedule)
 

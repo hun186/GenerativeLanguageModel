@@ -121,11 +121,7 @@
 - 04D1 candidate adds numeric per-run diagnostic IPC, independent sequence, identity checks and 8s expiry; real transport/freshness tests. No production producer/UI yet; CI pending.
 - #408/409 merged through 3518f18; 04D2 candidate reuses exact run meter/audit sources in separate background reader, numeric IPC and selected Run HTTP/UI. Real meter/worker fixtures and actual transport tests; hosted/browser UAT pending.
 - #408–410 accepted through a06cf6c. 04D3 candidate reuses IncrementalAuditReader via per-run background DocumentMonitor, strict nullable complete counts vs byte catch-up, legacy explicit rejection fallback, real file/HTTP tests. CI/browser UAT pending.
-- #411 merged 208bc67; 04D4A candidate adds bounded aggregate Audit distributions, weighted provider cache, effective source and SSE coverage; real CSV/HTTP and packet tests; CI/browser UAT pending. 04D4B grouped comparison separate.
-- #413 P2 equal samples can produce tiny percentile inversion; bounded relative tolerance 1e-15 and producer normalization, real CSV regression; fresh CI/review pending.
-- #413 P2 fixed f15cd52. 04D4B1 candidate adds strict 32KiB group projection/codec and real AuditComparison tests; service/runtime/HTTP wiring remains 04D4B2. Hosted CI pending.
-- #412 merged b43282f. 04D4B2 candidate wires comparison to exact accepted diagnostic sample, private IPC, producer and selected Run HTTP/UI; real CSV/transport and controlled-clock tests. Fresh CI and physical UAT pending.
-- #413/414 merged through 9a56d96. 04D5A candidate archive-aware strict quality reader, opt-in queue event counters, bounded byte/identity/line budgets, numeric-only complete projection; real events, replay, partial/corrupt and IO tests. CI pending; no central transport yet.
+- CENTRAL #411–414 accepted through 9a56d96. P2 scope and exact candidate details are recorded in the managed-quality precompact archive. Physical central UAT remains open.
 - #417 merged eba66d9. #418 worker codec P2 capacity/clock/fixture fixes d7b3eb4; #419 worker transport/UI fb235c2; fresh Linux gates pending.
 - #418/419/420 merged af7160c/1de183f/bae3963; CI+Review passed. #399 conflict reconciliation preserves main and exact archives; operator UAT in docs/usage/web_worker_coverage_uat_20261130.md. Physical central UAT pending.
 - #399/421 merged 7b9f021/9dd1872. CI 256 slots 7.01MiB serialized sample; four fixtures 4.061s, service CPU .03s/RSS +132KiB, test process .09s/+612KiB. 04E1 read-only evidence CLI; physical UAT pending.
@@ -161,5 +157,14 @@
 
 - #557 merged at 80b9708; postmerge CI 50449793755 passed. #313 v5 audited reset, read-only CLI/Tk and H100 checklist candidate: 332 local tests passed, including real pipeline and process exits.
 
+- Exact managed-quality precompact snapshots: memory.md-20261220-es-quality-managed.md (48eb4125021336225432465867d6fb8e1470f51f); known_issues.md-20261220-es-quality-managed.md (2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb). Only historical detail condensed.
+- #559 accepted at 0d652af, postmerge CI 50464988301. #313 managed ES routes, native review and H100 gates are described in docs/usage/es_managed_quality_runtime.md.
+- Managed ES validation: 357 affected regressions, both normal/managed ES entry E2E cases, native Tk smoke, and independently spawned SQLite competitors passed locally. H100 and formal release remain gated.
+- Managed readback follows ES partial object merge semantics. The ES-entry E2E retains a legacy metadata field and proves the write reaches local settlement.
+- Legacy ACK metric assertions are scoped to their branch; managed E2E verifies event absence after lost ACK.
 - #558 separates catalog, model existence and inference. 234 local regressions covered loopback Ollama/OpenAI, exact-model dispatch, GUI projection, lease/Worker compatibility and archives. Runbook: docs/usage/model_endpoint_diagnostic.md. Intranet causality pending.
 - Exact pre-edit archives: memory.md-20261221-020607.md (48eb4125021336225432465867d6fb8e1470f51f); known_issues.md-20261221-020607.md (2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb).
+
+- #560 reconciled with main 62a9303 and #561. Focused integration 209 passed; strict source TLS follow-up 81 passed. #313 evidence 7932148662 reused. See managed runbook for H100 preflight and isolated ACK.
+
+- #313 H100 YAML reuse; static profiles, pinned IDs, 144 focused tests passed. See runbook.

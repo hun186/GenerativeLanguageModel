@@ -513,7 +513,9 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
     ok_prompt_files = set()
     if repair_capture is not None:
         from .repair_worker_evidence import ConsumerRepairCapture
-        if type(repair_capture) is not ConsumerRepairCapture:
+        from czjLLM.es_mode.quality_runtime import ManagedConsumerCapture
+
+        if type(repair_capture) not in (ConsumerRepairCapture, ManagedConsumerCapture):
             raise ValueError("invalid Consumer evidence capture")
 
     try:

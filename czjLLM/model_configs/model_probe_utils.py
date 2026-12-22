@@ -5,6 +5,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from ssl import CERT_REQUIRED, SSLContext
 from urllib.parse import urlsplit
 
 import httpx
@@ -184,9 +185,13 @@ def probe_model_endpoint(
     base_url: str, api_key: str | None, model_name: str, *,
     force_chat: bool = False, fallback_chat: bool = True,
     catalog_timeout: float = 2.0, chat_timeout: float = 3.0,
+    ssl_context: SSLContext | None = None,
 ) -> ModelEndpointProbe:
     """Catalog hit is admission evidence, and leaves inference unverified by default."""
-    if not endpoint_origin(base_url) or not isinstance(model_name, str) or not model_name:
+    if (not endpoint_origin(base_url) or not isinstance(model_name, str) or not model_name
+            or (ssl_context is not None and (
+                not ssl_context.check_hostname or ssl_context.verify_mode != CERT_REQUIRED
+            ))):
         return ModelEndpointProbe(EndpointCheck("invalid_configuration"), None, "unknown", None)
     parts = urlsplit(base_url)
     if (parts.username is not None or parts.password is not None or "?" in base_url or "#" in base_url
@@ -195,7 +200,8 @@ def probe_model_endpoint(
     base = base_url.rstrip("/")
     # Match the actual inference transport on proxies and reject redirects.
     headers = {"Authorization": f"Bearer {api_key or 'EMPTY'}"}
-    with httpx.Client(trust_env=False, follow_redirects=False) as client:
+    with httpx.Client(trust_env=False, follow_redirects=False,
+                      verify=ssl_context if ssl_context is not None else True) as client:
         catalog, listed = _catalog(client, base, model_name, headers, catalog_timeout)
         inference = None
         # Catalog permissions can differ from inference permissions. Preserve

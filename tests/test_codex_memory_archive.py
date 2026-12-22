@@ -600,3 +600,20 @@ def test_ack_precompact_exact_archive(name, expected):
     assert stem in active and expected in active
     assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
     assert ".codex/archive/*-20261216-ack-precompact.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize(("stamp", "name", "expected"), [
+    ("20261220-es-quality-managed", "memory", "48eb4125021336225432465867d6fb8e1470f51f"),
+    ("20261220-es-quality-managed", "known_issues", "2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb"),
+    ("20261221-020607", "memory", "48eb4125021336225432465867d6fb8e1470f51f"),
+    ("20261221-020607", "known_issues", "2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb"),
+])
+def test_managed_quality_compaction_retains_exact_previous_bytes(stamp, name, expected):
+    stem = f"{name}.md-{stamp}.md"
+    directory = _ROOT / ".codex"
+    archive = (directory / "archive" / stem).read_bytes()
+    active = (directory / f"{name}.md").read_text(encoding="utf-8")
+    assert _git_blob_sha(archive) == expected
+    assert stem in active and expected in active
+    assert len(active.encode("utf-8")) < 40000
+    assert f".codex/archive/*-{stamp}.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()

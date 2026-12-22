@@ -134,16 +134,7 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - 04B2 live daemon retains initial port; bind conflict/invalid host disables HTTP, no retry/restart. Remote TLS and browser/physical UAT pending.
 - 04C1 clears absent/unknown selection; browser UAT pending.
 - 04D2 numeric visible-page coverage, not individual calls or whole-run activity; unavailable -> null; live UAT pending.
-- 04D3 CSV observations not provider attempts/sink proof; incomplete/unsafe hides counts.
-- 04D4A invalid metrics/unsafe totals unknown; no GPU phase inference.
-- 04D4B aliases scoped to scan generation; unsafe context or malformed coverage hides groups.
-- 04D4B transient unreported; stale/terminal/lost hidden.
-- 04D5A incomplete/unsealed/corrupt/IO/capacity unknown; archive checks not live tamper proof.
-- 04D5B independent Quality; no sink/provider proof.
-- 04D6B visible-page only, transient unknown, no GPU/process identity.
-- 04D6C local fixtures only; no production performance threshold.
-- 11/30 web UAT nonstream only, not central/browser/sink proof.
-- 04E1 samples not atomic; no physical certification.
+- CENTRAL 04D3–04E1 data and UAT boundaries remain in force. The full preceding descriptions are retained in the managed-quality precompact archive.
 - 05A manual mTLS; existing daemon unchanged; no RBAC/revocation/hot reload. #395/#396 unmerged.
 - 05B1/2 Linux/OpenSSL; reject missing key/CA or invalid root, no hot reload; post-rename fsync failure ambiguous. Backup/rotation pending.
 - 05C1 client-only CA; reject invalid roots; backup/physical UAT.
@@ -169,4 +160,9 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 
 - #313 v5 GUI and reset are fixture-scoped. Actual actor authorization, physical storage durability and H100 remain unverified.
 
+- Exact precompact known_issues.md-20261220-es-quality-managed.md (2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb).
+- #313 managed ES limits and remaining H100, storage and operator gates are tracked in docs/usage/es_managed_quality_runtime.md.
 - #558: old intranet catalog 200/chat 404 and dispatch stall are uncorrelated. Gateway route, model, permissions and same-run Worker evidence remain to verify. Loopback tests are not intranet acceptance.
+- #558 exact pre-edit archive known_issues.md-20261221-020607.md (2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb).
+
+- #313 operator sample 150/150 accepted (7 legal Unknown); 33,457 nested candidates of 44,796. CA-chain diagnostic with IP SAN mismatch is not strict TLS. Effective rerun policy and full-index coverage are unverified. Issue #313 comment 7932148662.

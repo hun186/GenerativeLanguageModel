@@ -107,7 +107,6 @@ def resolve_es_connection(ctx, get_param, args):
         # ✅ TLS 相關：把 es_cfg 的值「帶進 adapter」
         "es_ca_certs": ca,  # ★關鍵：不帶這個就會噴你看到的錯
         "es_verify_certs": es_cfg.get("es_verify_certs", True),
-        "es_ssl_assert_hostname": es_cfg.get("es_ssl_assert_hostname", False),
         
         "timeout": es_cfg.get("timeout", 60),
         "src_index": src_index,
@@ -141,6 +140,7 @@ def resolve_es_connection(ctx, get_param, args):
         "es_flatten_writeback_rules": es_cfg.get("es_flatten_writeback_rules", None),
         "flatten_json_output": es_cfg.get("flatten_json_output", None),
         # －－－－ 新增這三項：讓 Adapter 知道怎麼判斷需重跑 －－－－
+        "quality_retry": get_param("quality_retry", es_cfg.get("quality_retry")),
         "rerun": rerun_cfg,                                      # ★ 必傳
         "fallback_date_field": es_cfg.get("fallback_date_field", "update_time_ai"),  # ★ 必傳
         "pk_keyword_suffix": es_cfg.get("pk_keyword_suffix", ".keyword"),            # 建議傳
@@ -148,6 +148,9 @@ def resolve_es_connection(ctx, get_param, args):
     
     # 直接用 dict comprehension 過濾掉 None，保持乾淨
     adapter_cfg = {k: v for k, v in adapter_cfg.items() if v is not None}
+    if "es_ssl_assert_hostname" in es_cfg:
+        # Explicit None requests default certificate hostname verification.
+        adapter_cfg["es_ssl_assert_hostname"] = es_cfg["es_ssl_assert_hostname"]
     #print("adapter_cfg in resolve_es_connection",adapter_cfg)
     # 預設只挑 selectedMessage==true；可改用 config/CLI 覆寫
     #adapter_cfg["only_selected"] = True

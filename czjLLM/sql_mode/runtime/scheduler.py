@@ -69,7 +69,7 @@ def _prompt_wait_seconds(ctx) -> float:
 def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, source_inputs: dict[str, str] | None = None, *, repair_capture=None):
     """切片 -> 建 TODO -> 登錄 registry 與 meter（使用 per-row ctx overlay，避免 deepcopy/Queue 錯誤）"""
 
-    # Explicit development entry only; no existing Producer caller supplies it.
+    # Explicit ES capture, supplied only by managed runtime or fixtures.
     if repair_capture is not None:
         if (type(repair_capture) is not RepairGenerationCapture
                 or str(getattr(ctx, "mode", "")).lower() != "es"

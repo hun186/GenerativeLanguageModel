@@ -15,6 +15,7 @@ class FakeOpenAIServer:
         self.active_requests = 0
         self.peak_active_requests = 0
         self.delay = 0.0
+        self.response_override = None
         self.request_started = None
         self.release_response = None
         self._failure_rules: dict[str, dict[str, int]] = {}
@@ -70,7 +71,9 @@ class FakeOpenAIServer:
                         self.wfile.write(encoded)
                         return
                     match = re.search(r"ROW_ID=([A-Za-z0-9_-]+)", prompt)
-                    if "E2E_JSON_PART_A" in prompt and "E2E_JSON_PART_B" not in prompt:
+                    if owner.response_override is not None:
+                        content = owner.response_override(prompt)
+                    elif "E2E_JSON_PART_A" in prompt and "E2E_JSON_PART_B" not in prompt:
                         content = json.dumps({"keyFunctions": ["first"]})
                     elif "E2E_JSON_PART_B" in prompt and "E2E_JSON_PART_A" not in prompt:
                         content = json.dumps({"keyFunctions": ["second"]})
