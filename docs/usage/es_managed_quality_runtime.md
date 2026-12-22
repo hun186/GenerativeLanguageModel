@@ -47,31 +47,32 @@ python -m czjLLM.cli_tools.quality_runtime_ledger private/managed.db --key-file 
 
 ### 操作員入口
 
-管理員先準備獨立 ES 7 叢集、自己的 `czjllm-e2e-*` 具體索引與合成資料、既有映射、經核准的自有 H100 模型 HTTPS 端點、兩張 CA 憑證，以及受限目錄內的帳本金鑰。將實際可驗證的主機名、叢集 UUID、索引 UUID 與本次候選完整 SHA 寫入一份外部 JSON。帳密由既有私有環境注入 `GLM_H100_ES_READ_USER`／`GLM_H100_ES_READ_PASSWORD`，需要模型認證時使用 `GLM_H100_MODEL_BEARER`。唯讀帳號需能讀取 ES 版本、叢集 UUID 和該隔離索引的設定。
-
-```json
-{
-  "revision": "<候選完整 SHA>",
-  "es_url": "https://<隔離 ES 憑證主機名>:9200",
-  "es_index": "czjllm-e2e-quality",
-  "es_cluster_uuid": "<已核對的隔離叢集 UUID>",
-  "es_index_uuid": "<已核對的隔離索引 UUID>",
-  "es_ca_file": "es-ca.pem",
-  "model_url": "https://<H100 憑證主機名>/v1",
-  "model_name": "<供應商模型 ID>",
-  "model_ca_file": "h100-ca.pem",
-  "ledger_file": "private/managed.db",
-  "key_file": "private/ledger.key"
-}
-```
-
-在 H100 主機的乾淨候選 checkout，首次只需執行以下一條。路徑以 JSON 所在目錄為基準。只有空閒且核准做合成推論的 H100 端點才使用 `--chat`，會送一個固定 ping，最多要求一個輸出 token。移除 `--chat` 即只查模型清單。重新檢查帳本時省略 `--prepare-ledger`。既存帳本拒絕重新建立。
+操作員直接使用既有的隔離 GLM 任務 YAML。在平常啟動 GLM 的工作目錄執行這一條，工具會沿用 `es_config_file` 的主機、索引與 CA，以及 `quality_retry` 的帳本與金鑰路徑。
 
 ```sh
-python -m czjLLM.cli_tools.quality_h100_acceptance "<隔離設定.json>" --prepare-ledger --chat
+python -m czjLLM.cli_tools.quality_h100_acceptance --config "h100-isolated.yaml"
 ```
 
-保留輸出的 JSON。 `preflight_pass` 表示候選版本、H100 本機 inventory、嚴格 HTTPS、隔離 ES 身分、模型觀測與本地帳本符合本次檢查。工具只向 ES 發送 GET，並帶著明確 CA 驗證鏈與 hostname。JSON 會持續標示 ES 寫回 ACK、實際 GPU 與模型端點的對應未驗證，正式人工解除阻擋。
+首次建立本地帳本時加 `--prepare-ledger`。只有在端點空閒且已核准使用自有 H100 做合成推論時加 `--chat`，工具會送一個固定 ping，最多要求一個輸出 token。預設只查已核准模型的清單。原有獨立 JSON 仍可用原命令讀取。
+
+#### 由管理員準備一次
+
+在**現有隔離任務 YAML** 加入這個區塊。三個識別碼由管理員從核准紀錄帶入。 `model` 可省略，此時報告會保留模型待驗證，避免用 GLM 的 preset 名稱猜測端點。已安裝到系統信任庫的模型 CA 可省略 `ca_file`。
+
+```yaml
+h100_acceptance:
+  revision: "<核准候選完整 SHA>"
+  es_cluster_uuid: "<核准的隔離叢集 UUID>"
+  es_index_uuid: "<核准的隔離索引 UUID>"
+  model:
+    base_url: "https://<核准 H100 主機>/v1"
+    model_name: "<供應商模型 ID>"
+    # ca_file: "只有使用獨立 CA 時才設定"
+```
+
+工具可讀 ES 連線 YAML、Python 的直接宣告及簡單環境變數讀取。Python 連線檔只作靜態讀取；複雜配置需改用已核准的宣告式隔離 profile。帳密沿用私有環境的 `GLM_H100_ES_READ_USER`／`GLM_H100_ES_READ_PASSWORD`，以及選用的 `GLM_H100_MODEL_BEARER`。ES 仍要求預先核准的獨立 ES 7 叢集、`czjllm-e2e-*` 具體索引、相同來源與目的地及嚴格 hostname 驗證。
+
+保存 JSON 證據。 `preflight_pass` 表示此次版本、H100 本機 inventory、HTTPS、隔離 ES 身分、模型觀測與本地帳本通過。工具只向 ES 發送 GET；實際寫回 ACK、GPU 與模型端點對應仍需另驗，正式人工解除維持阻擋。
 
 ### 另行核准的隔離寫回
 

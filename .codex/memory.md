@@ -166,3 +166,5 @@
 - Exact pre-edit archives: memory.md-20261221-020607.md (48eb4125021336225432465867d6fb8e1470f51f); known_issues.md-20261221-020607.md (2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb).
 
 - #560 reconciled with main 62a9303 and #561. Focused integration 209 passed; strict source TLS follow-up 81 passed. #313 evidence 7932148662 reused. See managed runbook for H100 preflight and isolated ACK.
+
+- #313 H100 YAML reuse; static profiles, pinned IDs, 144 focused tests passed. See runbook.

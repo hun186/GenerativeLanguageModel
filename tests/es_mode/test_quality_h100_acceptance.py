@@ -5,6 +5,7 @@ import ssl
 
 import httpx
 import pytest
+import yaml
 
 from czjLLM.cli_tools import quality_h100_acceptance as acceptance
 from czjLLM.model_configs import model_probe_utils as probes
@@ -159,3 +160,105 @@ def test_dirty_checkout_stops_before_contacting_either_endpoint(
     assert acceptance.main([str(profile), "--prepare-ledger", "--chat"]) == 2
     assert json.loads(capsys.readouterr().out)["reason"] == "wrong_or_dirty_checkout"
     assert not calls and not ledger.exists()
+
+
+@pytest.fixture
+def isolated_task(tmp_path, isolated_profile, monkeypatch):
+    _, cfg, ledger = isolated_profile
+    monkeypatch.chdir(tmp_path)
+    connection = tmp_path / "connection.yaml"
+    connection.write_text(yaml.safe_dump({
+        "hosts": [cfg["es_url"]], "es_index": cfg["es_index"],
+        "es_verify_certs": True, "es_ssl_assert_hostname": None, "es_ca_certs": cfg["es_ca_file"],
+    }), encoding="utf-8")
+    task = tmp_path / "task.yaml"
+    settings = {
+        "mode": "es", "es_config_file": connection.name,
+        "model_spec": "runtime-preset-label",
+        "quality_retry": {"enabled": False, "ledger_file": cfg["ledger_file"], "key_file": cfg["key_file"]},
+        "h100_acceptance": {
+            "revision": cfg["revision"], "es_cluster_uuid": cfg["es_cluster_uuid"],
+            "es_index_uuid": cfg["es_index_uuid"],
+            "model": {"base_url": cfg["model_url"], "model_name": cfg["model_name"]},
+        },
+    }
+    task.write_text(yaml.safe_dump(settings), encoding="utf-8")
+    return task, settings, connection, ledger
+
+
+def test_reuses_task_and_connection_without_duplicate_json(isolated_task, endpoints, capsys):
+    task, _, _, ledger = isolated_task
+    calls, _ = endpoints
+    assert acceptance.main(["--config", str(task), "--prepare-ledger"]) == 0
+    assert ledger.is_file()
+    assert json.loads(capsys.readouterr().out)["completion"]["reason"] == "not_run"
+    assert [method for method, _, _ in calls] == ["GET", "GET", "GET"]
+    calls.clear()
+    assert acceptance.main(["--config", str(task)]) == 0
+    assert [method for method, _, _ in calls] == ["GET", "GET", "GET"]
+
+
+def test_reuses_declarative_python_private_profile(isolated_task, endpoints, monkeypatch, capsys):
+    task, settings, connection, ledger = isolated_task
+    cfg = yaml.safe_load(connection.read_text(encoding="utf-8"))
+    private = connection.with_suffix(".py")
+    private.write_text(
+        "import os\nes_host = os.environ['FIXTURE_H100_ES_URL']\n"
+        f"es_index = {cfg['es_index']!r}\nes_ca_certs = {cfg['es_ca_certs']!r}\n"
+        "es_ssl_assert_hostname = None\nes_pass = os.environ['IGNORED_RUNTIME_CREDENTIAL']\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("FIXTURE_H100_ES_URL", cfg["hosts"][0])
+    settings["es_config_file"] = private.name
+    task.write_text(yaml.safe_dump(settings), encoding="utf-8")
+    assert acceptance.main(["--config", str(task), "--prepare-ledger", "--chat"]) == 0
+    assert ledger.is_file()
+    assert json.loads(capsys.readouterr().out)["completion"]["reason"] == "completion_validated"
+
+
+@pytest.mark.parametrize(("failure", "reason"), [
+    ("missing_pins", "isolated_approval_required"),
+    ("different_target", "isolated_index_required"),
+    ("wrong_tls", "strict_https_required"),
+    ("dynamic_python", "static_task_profile_unavailable"),
+])
+def test_task_reuse_refuses_unsafe_or_unverifiable_configuration(
+    isolated_task, endpoints, capsys, failure, reason,
+):
+    task, settings, connection, ledger = isolated_task
+    calls, _ = endpoints
+    if failure == "missing_pins":
+        del settings["h100_acceptance"]["es_index_uuid"]
+    elif failure == "different_target":
+        with connection.open("a", encoding="utf-8") as output:
+            output.write("es_tgt_index: news_test\n")
+    elif failure == "wrong_tls":
+        cfg = yaml.safe_load(connection.read_text(encoding="utf-8"))
+        connection.write_text(yaml.safe_dump(dict(cfg, es_ssl_assert_hostname=False)), encoding="utf-8")
+    else:
+        connection = connection.with_suffix(".py")
+        connection.write_text("raise RuntimeError('fixture profile executed')\n", encoding="utf-8")
+        settings["es_config_file"] = connection.name
+    task.write_text(yaml.safe_dump(settings), encoding="utf-8")
+    assert acceptance.main(["--config", str(task), "--prepare-ledger", "--chat"]) == 2
+    assert json.loads(capsys.readouterr().out)["reason"] == reason
+    assert not calls and not ledger.exists()
+
+
+def test_missing_approved_model_preserves_partial_evidence_no_ledger_provision(
+    isolated_task, endpoints, capsys,
+):
+    task, settings, _, ledger = isolated_task
+    calls, _ = endpoints
+    del settings["h100_acceptance"]["model"]
+    task.write_text(yaml.safe_dump(settings), encoding="utf-8")
+    assert acceptance.main(["--config", str(task), "--prepare-ledger"]) == 2
+    report = json.loads(capsys.readouterr().out)
+    assert report["catalog"]["reason"] == "not_configured"
+    assert report["status"] == "review_required"
+    assert [method for method, _, _ in calls] == ["GET", "GET"]
+    assert not ledger.exists()
+    calls.clear()
+    assert acceptance.main(["--config", str(task), "--chat"]) == 2
+    assert json.loads(capsys.readouterr().out)["reason"] == "approved_model_settings_required"
+    assert not calls

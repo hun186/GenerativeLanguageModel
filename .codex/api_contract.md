@@ -196,5 +196,5 @@ Accepted through #239; historical chronology is archived.
 
 - #313 disposable v5 `manual_reset_target` returns the current review target. `transition(operation="manual_reset")` requires a target-bound `ManualResetApproval` and the pinned authority key. `read_manual_reset_audit` resolves an exact private scope and action. The read-only status tool accepts scoped input over stdin. Schema and workflow are in `docs/usage/quality_retry_offline_operator.md`.
 
-- #313 managed ES: docs/usage/es_managed_quality_runtime.md.
+- #313 managed ES: docs/usage/es_managed_quality_runtime.md. H100 preflight accepts the task YAML via `--config`.
 - #558 catalog admission is unverified; fallback requires a valid 2xx completion. ModelEndpoint logs probe/inference, origin, status and reason.
