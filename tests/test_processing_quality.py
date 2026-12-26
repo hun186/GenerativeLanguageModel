@@ -123,20 +123,66 @@ def test_long_document_keys_remain_distinct(tmp_path):
     assert reader.poll()[1]["documents_decided"] == 2
 
 
+@pytest.mark.parametrize("mode", ["unacknowledged", "disabled", "acknowledged"])
+def test_document_confirmation_event_requires_sink_ack_and_enabled_output(tmp_path, mode):
+    from threading import Event
+    from types import SimpleNamespace
 
-def test_unacknowledged_sinks_do_not_report_durable_success():
-    from pathlib import Path
-    code = Path("czjLLM/sql_mode/runtime/row_merger_generic.py").read_text(
-        encoding="utf-8"
+    from czjLLM.prompt_pipeline.runtime_support.load_meter import ItemsRegistry
+    from czjLLM.sql_mode.runtime.row_merger_generic import row_merger_watchdog_generic
+
+    source = tmp_path / "source.txt"
+    source.write_text("fixture source", encoding="utf-8")
+    combined = tmp_path / "combined.txt"
+    combined.write_text("fixture result", encoding="utf-8")
+    item = str(tmp_path / "item")
+    registry = ItemsRegistry()
+    registry.add(item, "doc-1", str(source), str(combined))
+    stop = Event()
+    stop.set()
+
+    audit = str(tmp_path / "llm_call_audit_sink.csv")
+    event_path = quality_event_path(audit)
+    calls = []
+
+    def write_main(pk, values, _updated):
+        assert pk == "doc-1"
+        assert values == {"analysis": "fixture result"}
+        calls.append("write")
+        assert not event_path.exists()
+
+    def confirm_writeback():
+        assert calls == ["write"]
+        assert not event_path.exists()
+        calls.append("confirm")
+
+    sink = SimpleNamespace(
+        open=lambda: None,
+        close=lambda: None,
+        write_main=write_main,
+        confirm_writeback=None if mode == "unacknowledged" else confirm_writeback,
+        write_output=mode != "disabled",
     )
-    confirmation = code.index('if callable(confirm_writeback):')
-    event = code.index('event="document_writeback_confirmed"')
-    assert confirmation < event
-    # The event must sit under the conditional guard rather than an
-    # unconditional success path shared by Excel/CSV.
-    fragment = code[confirmation:event]
-    assert fragment.count("if callable(confirm_writeback):") == 2
-    assert 'if callable(confirm_writeback):\n                        try:' in fragment
+    ctx = SimpleNamespace(
+        PGMSubDir=str(tmp_path),
+        llm_source_dir=str(tmp_path),
+        llm_source_backup_dir=str(tmp_path / "backup"),
+        output_col="analysis",
+        record_update_time=False,
+        flatten_json_output=False,
+        llm_call_audit_run_id="sink-fixture",
+        llm_call_audit_path=audit,
+    )
+    row_merger_watchdog_generic(ctx, registry, None, stop, sink, scan_interval=0.001)
+
+    assert not registry.list_items()
+    assert calls == (["write"] if mode == "unacknowledged" else ["write", "confirm"])
+    if mode == "acknowledged":
+        events = event_path.read_text(encoding="utf-8").splitlines()
+        assert len(events) == 1
+        assert json.loads(events[0])["event"] == "document_writeback_confirmed"
+    else:
+        assert not event_path.exists()
 
 
 def test_quality_tail_reader_does_not_count_valid_duplicate_as_corruption(tmp_path):

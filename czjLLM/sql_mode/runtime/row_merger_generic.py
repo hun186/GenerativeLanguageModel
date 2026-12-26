@@ -1170,19 +1170,14 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                     for ft in flatten_targets:
                         _process_flatten_target(ctx, sink, pk, ft)
 
-                    # ES write_main may only buffer an update. Do not release
-                    # pending status, move source input or prune Success until
-                    # all actions for this row have received a bulk response.
-                    # Other sinks retain their existing completion contract.
+                    # Confirm the sink's commit, file publication, or bulk
+                    # acknowledgement before releasing row progress.
                     confirm_writeback = getattr(sink, "confirm_writeback", None)
                     if callable(confirm_writeback):
                         confirm_writeback()
 
-                    # Emit a confirmed quality metric ONLY for sinks with
-                    # an explicit acknowledged-writeback contract (e.g. ES).
-                    # Excel/CSV may buffer data, skip missing PKs, or swallow
-                    # I/O failures while returning normally from write_main.
-                    # Their completion cannot be treated as durable success.
+                    # Only an explicit acknowledgement from a sink with
+                    # enabled output can certify a durable write.
                     if callable(confirm_writeback) and getattr(sink, "write_output", True):
                         try:
                             emit_quality_event(
