@@ -2,6 +2,7 @@
 
 from collections import Counter
 import json
+import multiprocessing
 import os
 import threading
 from pathlib import Path
@@ -140,7 +141,8 @@ def _prepare_cli(root, monkeypatch, fake_openai):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setattr(handle_txt_file, "countdown_pause", lambda *_a, **_kw: None)
     base = dict(fake_openai.model_spec, n_process=4, num_ctx=1024,
-                llm_max_retries=0, on_premises=False)
+                llm_max_retries=0, llm_read_timeout_sec=15,
+                llm_round_timeout_sec=25, on_premises=False)
     monkeypatch.setattr(job_config, "modelSetting", {
         "fixture": base, "extract-fixture": dict(base, model_name="extract-model"),
     })
@@ -181,6 +183,8 @@ def _workflow_config(backend, root, source, primary_key):
 def _configure_responses(root, fake_openai, *, route_miss=False):
     observed_running = []
     answered = Counter()
+    starting_children = {child.pid for child in multiprocessing.active_children()}
+    worker_children = set()
 
     def respond(prompt):
         running = [
@@ -188,6 +192,9 @@ def _configure_responses(root, fake_openai, *, route_miss=False):
             if path.is_file()
         ]
         observed_running.append(bool(running))
+        if "PART_TWO" in prompt:
+            worker_children.update(child.pid for child in multiprocessing.active_children()
+                                   if child.pid not in starting_children)
         if "ROUTE_CLASSIFICATION" in prompt:
             if "ROUTE_FIN" in prompt:
                 answered["row-a"] += 1
@@ -204,7 +211,7 @@ def _configure_responses(root, fake_openai, *, route_miss=False):
         return None
 
     fake_openai.response_for_prompt = respond
-    return observed_running
+    return observed_running, worker_children
 
 
 def _verify_released(ctx):
@@ -228,7 +235,9 @@ def test_legacy_routed_stages_reach_persisted_writeback(backend, fake_openai, mo
         return tokenize(self, text, *args, **kwargs)
 
     monkeypatch.setattr(prompt_generator.TokenizerWrapper, "tokenize", cut_one_row)
-    observed_running = _configure_responses(tmp_path, fake_openai, route_miss=True)
+    observed_running, worker_children = _configure_responses(
+        tmp_path, fake_openai, route_miss=True,
+    )
     fake_openai.fail_first("ROW_ID=row-b", status=500)
     first_pair = threading.Event()
     arrivals = []
@@ -254,6 +263,9 @@ def test_legacy_routed_stages_reach_persisted_writeback(backend, fake_openai, mo
     assert Counter(request["status"] for request in fake_openai.requests) == {200: 9, 500: 1}
     assert len(observed_running) == 9 and all(observed_running)
     assert fake_openai.peak_active_requests >= 2
+    # The actual multi-slice responses must run without forking from the
+    # row scheduler's producer threads.
+    assert worker_children == set()
     assert Counter("route" if "ROUTE_CLASSIFICATION" in prompt else "extract"
                    for prompt, _model in successful) == {"route": 5, "extract": 4}
     previous = [(prompt, model) for prompt, model in successful if "E2E_SUMMARY previous route" in prompt]

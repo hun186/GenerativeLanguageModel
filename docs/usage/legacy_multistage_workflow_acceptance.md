@@ -4,7 +4,7 @@ GitHub [#562](https://github.com/hun186/GenerativeLanguageModel/issues/562) 的�
 
 - 從 GitHub `main` 的 `3b4e68ef4268f7fd804c6367c46e19caa41d6f44` 經正式 CLI 重現 SQLite 的錯誤。兩列分類成功，抽取發布失敗，完成條到 2/2，寫回重查判定未完成。
 - 以實際 Worker、localhost SDK 和同一切片目的路徑驗證歷史邊界。 `310975868cd00eb4b735a0d9a53a6f09a82703db` 的兩個階段均回報成功，後一次寫入取代前一個結果。緊接的 `9af997458bb8267735a4cd1fe793263eb0a8d2b0` 保留第一個 Success，第二個 Worker 回報失敗並保留待處理檔。這組驗證定位合成碰撞的變更邊界。現場的版本和原始 traceback 仍待核對。
-- 修正後，每個階段使用自己的 TODO、RUNNING、Success 與切片憑證，只有完整階段輸出才會交付 manifest 和最終結果。路由重跑按可重播的路由不匹配次序切換結果空間。先前的 Worker 重試不改變這個次序。驗證既有輸出時也核對 Worker 實際使用的任務，包含適用的回應處理。相同文件工作區重啟後，可重新驗證先前已成功的階段。在新一輪 ES、SQLite 或 Table 批次中，已確認寫回的列由正常 pending 檢查跳過，失敗列由新一輪排程補處理。
+- 修正後，每個階段使用自己的 TODO、RUNNING、Success 與切片憑證，只有完整階段輸出才會交付 manifest 和最終結果。明確多階段的 SDK 切片批次使用執行緒，避免在已啟動其他執行緒的 Producer 中 fork。路由重跑按可重播的路由不匹配次序切換結果空間。先前的 Worker 重試不改變這個次序。驗證既有輸出時也核對 Worker 實際使用的任務，包含適用的回應處理。相同文件工作區重啟後，可重新驗證先前已成功的階段。在新一輪 ES、SQLite 或 Table 批次中，已確認寫回的列由正常 pending 檢查跳過，失敗列由新一輪排程補處理。
 - SQL 只有在該列必要寫入已 commit 時計入完成。Excel 在替換完整暫存活頁簿後才計入。ES 等待該列全部 action 的 ACK。完成、失敗與略過另列，失敗列的階段證據留在工作區。
 
 ## 離線驗證

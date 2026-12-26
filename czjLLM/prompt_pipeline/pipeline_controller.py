@@ -3560,8 +3560,13 @@ def _call_claimed_stage_prompts(items, ctx, task, allow_to_retry, debug_enabled,
     ]
     try:
         with lease_execution_workers(ctx, resolve_slice_parallelism(ctx, len(jobs))) as workers:
-            results = run_round(jobs, workers, timeout_sec=context_round_timeout(ctx),
-                                debug_enabled=getattr(ctx, "llm_round_debug", None))
+            # The Producer already runs in threads, including one per active
+            # row. Forking HTTP workers here can inherit a held runtime lock.
+            results = run_round(
+                jobs, workers, timeout_sec=context_round_timeout(ctx),
+                debug_enabled=getattr(ctx, "llm_round_debug", None),
+                use_thread_pool=True,
+            )
     except BatchRunTimeout:
         for item in items:
             if _root_txt_files(os.path.join(item, "RUNNING")):
