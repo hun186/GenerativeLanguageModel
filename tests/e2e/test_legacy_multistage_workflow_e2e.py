@@ -180,6 +180,23 @@ def _workflow_config(backend, root, source, primary_key):
     _write_yaml(root / "task.yaml", config)
 
 
+def _has_running_prompt(root, request_prompt):
+    # Another row may be retired while the HTTP handler is walking the
+    # workspace. os.walk tolerates vanished directories; a sibling's
+    # disappearing prompt cannot disrupt the simulated provider response.
+    for directory, _, filenames in os.walk(root / "WorkPool_czjLLM"):
+        if Path(directory).name != "RUNNING":
+            continue
+        for filename in filenames:
+            try:
+                queued = (Path(directory) / filename).read_text(encoding="utf-8").strip()
+            except FileNotFoundError:
+                continue
+            if queued and queued in request_prompt:
+                return True
+    return False
+
+
 def _configure_responses(root, fake_openai, *, route_miss=False):
     observed_running = []
     answered = Counter()
@@ -187,11 +204,7 @@ def _configure_responses(root, fake_openai, *, route_miss=False):
     worker_children = set()
 
     def respond(prompt):
-        running = [
-            path for path in root.glob("WorkPool_czjLLM/**/RUNNING/*.txt")
-            if path.is_file()
-        ]
-        observed_running.append(bool(running))
+        observed_running.append(_has_running_prompt(root, prompt))
         if "PART_TWO" in prompt:
             worker_children.update(child.pid for child in multiprocessing.active_children()
                                    if child.pid not in starting_children)
