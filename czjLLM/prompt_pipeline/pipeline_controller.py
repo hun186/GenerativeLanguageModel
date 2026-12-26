@@ -46,7 +46,7 @@ from czjLLM.prompt_pipeline.stage_orchestrator import (
 from czjLLM.utilities.atomic_io import atomic_write_json, robust_json_read
 from czjLLM.job_manager import job_config as _job_config
 from czjLLM.job_manager.worker_dispatch_observation import write_worker_dispatch_observation
-from czjLLM.job_manager.job_config import LLMJobConfig, task_template_preview
+from czjLLM.job_manager.job_config import CtxOverlay, LLMJobConfig, task_template_preview
 #from czjLLM.job_manager.end_point_manager import get_available_end_points
 from czjLLM.job_manager.end_point_manager import select_model
 #from job_manager.win_gui import try_start_gui  # 為避免循環，可移到檔頭
@@ -1159,6 +1159,33 @@ def _collect_prompt_items(prompt_dir: str, main_name: str, ops: MergeOps) -> lis
     return sorted(set(prompt_items))
 
 
+def _effective_worker_task(ctx, task_override):
+    """Resolve the task name used by Worker response validation and repair."""
+    if not isinstance(task_override, Mapping):
+        return task_override
+
+    configured_pool = getattr(ctx, "taskSetting", None)
+    pools = [pool for pool in (configured_pool, taskSetting) if isinstance(pool, Mapping)]
+    task_key = str(task_override.get("task_key", "")).strip()
+    if task_key and any(task_key in pool for pool in pools):
+        return task_key
+
+    ct_name = str(task_override.get("CT_name", "")).strip()
+    for pool in pools:
+        for key, spec in pool.items():
+            if spec is task_override:
+                return str(key)
+        if ct_name:
+            for key, spec in pool.items():
+                if isinstance(spec, Mapping) and str(spec.get("CT_name", "")).strip() == ct_name:
+                    return str(key)
+
+    mapped_task = task_override.get("task", task_override.get("prompt", ""))
+    if not mapped_task and isinstance(task_override.get("template"), str):
+        mapped_task = task_override["template"]
+    return str(mapped_task).strip() or ct_name or str(task_override)
+
+
 def _call_llm_with_task_override(
     ops: MergeOps,
     items: list[str],
@@ -1168,48 +1195,8 @@ def _call_llm_with_task_override(
     debug_print_llm_io: bool = False,
     debug_print_max_chars: int = 2000,
 ):
-    """
-    相容舊介面：
-    - 新版 call_llm 可吃 task_override 參數
-    - 舊版沒有此參數時，暫時覆寫 ctx.task 後呼叫
-    """
-    effective_task = task_override
-    if isinstance(task_override, Mapping):
-        # worker job 需要可 pickle 的純文字 task；mapping(dict 含 lambda) 會在 MP 序列化時失敗。
-        # 先找 ctx.taskSetting；若 ES/CLI ctx 沒帶 taskSetting，回退到全域 taskSetting。
-        task_pools = []
-        ctx_task_setting = getattr(ctx, "taskSetting", None)
-        if isinstance(ctx_task_setting, Mapping):
-            task_pools.append(ctx_task_setting)
-        if isinstance(taskSetting, Mapping) and taskSetting is not ctx_task_setting:
-            task_pools.append(taskSetting)
-
-        found_key = ""
-        ct_name = str(task_override.get("CT_name", "")).strip()
-        for pool in task_pools:
-            for k, v in pool.items():
-                if v is task_override:
-                    found_key = str(k)
-                    break
-            if found_key:
-                break
-            for k, v in pool.items():
-                if isinstance(v, Mapping) and str(v.get("CT_name", "")).strip() == ct_name and ct_name:
-                    found_key = str(k)
-                    break
-            if found_key:
-                break
-
-        if found_key:
-            effective_task = found_key
-        else:
-            mapped_task = task_override.get("task", task_override.get("prompt", task_override.get("template", "")))
-            effective_task = (
-                str(mapped_task).strip()
-                or ct_name
-                or str(task_override)
-            )
-
+    """Dispatch with the same effective task on current and older call interfaces."""
+    effective_task = _effective_worker_task(ctx, task_override)
     try:
         return ops.call_llm(
             items,
@@ -1231,7 +1218,8 @@ def _call_llm_with_task_override(
         except TypeError:
             old_task = getattr(ctx, "task", "")
             try:
-                ctx.task = effective_task
+                if effective_task is not None:
+                    ctx.task = effective_task
                 return ops.call_llm(items, ctx, allow_to_retry=allow_to_retry)
             finally:
                 ctx.task = old_task
@@ -1245,15 +1233,19 @@ def _ctx_task_pool(ctx):
 def _render_task_mapping_prompt(task_spec: Mapping, content: str, ctx) -> str:
     tpl = task_spec.get("template")
     if callable(tpl):
-        try:
-            return tpl(content=content)
-        except TypeError:
-            kwargs = {"content": content}
-            if "MainFileName" in str(tpl):
-                kwargs["MainFileName"] = getattr(ctx, "main_file_name", "")
-            if "keyConsiderations" in str(tpl):
-                kwargs["keyConsiderations"] = getattr(ctx, "keyConsiderations", "")
-            return tpl(**kwargs)
+        parameters = inspect.signature(tpl).parameters
+        kwargs = {"content": content}
+        if "MainFileName" in parameters:
+            kwargs["MainFileName"] = getattr(ctx, "main_file_name", "")
+        if "keyConsiderations" in parameters:
+            kwargs["keyConsiderations"] = getattr(ctx, "keyConsiderations", "")
+        if "textClass" in parameters:
+            kwargs["textClass"] = getattr(ctx, "textClass", "")
+        if "exclusiveTextClass" in parameters:
+            kwargs["textClass"], kwargs["exclusiveTextClass"] = getattr(
+                ctx, "textclass_tuple", ("", ""),
+            )
+        return tpl(**kwargs)
     mapped_task = task_spec.get("task", task_spec.get("prompt", ""))
     if isinstance(mapped_task, str) and mapped_task.strip():
         mapped_name = mapped_task.strip()
@@ -2082,6 +2074,58 @@ def _rebuild_full_restart_from_verified_source(
     return {item for item, _marker, _saved, _rebuilt in plans}
 
 
+def _stage_queue_namespace(item, stage_index, stage, generation, ctx, prompts, worker_task):
+    """Bind a queue to rendered inputs, model and effective Worker task."""
+
+    model = {key: value for key, value in (getattr(ctx, "model_spec", None) or {}).items()
+             if key != "api_key"}
+    identity = json.dumps(
+        [stage.name, stage.task_key, generation, worker_task, model,
+         getattr(ctx, "max_tokens", None), prompts],
+        sort_keys=True, default=str, ensure_ascii=False,
+    )
+    return Path(item) / "_st" / str(stage_index) / digest_text(identity)[:24]
+
+
+def _prepare_stage_queue(work, prompts):
+    if any(path.is_symlink() for path in (work, *work.parents)):
+        raise RuntimeError("STAGE_QUEUE_UNSAFE_PATH")
+    recover_running_to_todo([str(work)], require_complete=True)
+    reconcile_split_transitions(str(work))
+    split_parents = committed_split_parent_identities(str(work))
+    todo = work / "TODO"
+    todo.mkdir(parents=True, exist_ok=True)
+    expected = {name: digest_text(prompt) for name, prompt in prompts.items()}
+    for name, prompt_hash in expected.items():
+        queued = todo / name
+        success = work / "Success" / name
+        if success.exists():
+            if not valid_success(str(work), name, prompt_hash) or queued.exists():
+                raise RuntimeError("STAGE_QUEUE_SUCCESS_IDENTITY_CONFLICT")
+        elif split_parents.get(name) == prompt_hash:
+            continue
+        elif queued.exists():
+            if digest_text(queued.read_text(encoding="utf-8")) != prompt_hash:
+                raise RuntimeError("STAGE_QUEUE_TODO_IDENTITY_CONFLICT")
+        else:
+            publish_success_text_no_clobber(str(queued), prompts[name])
+    for queued in _root_txt_files(str(todo)):
+        if queued.name not in expected and not is_verified_queued_split_child(
+            str(work), queued.name, queued.read_text(encoding="utf-8"),
+        ):
+            raise RuntimeError("STAGE_QUEUE_UNKNOWN_SLICE")
+    return expected
+
+
+def _stage_queue_outputs(work, expected):
+    leaves = [leaf for name, prompt_hash in expected.items()
+              for leaf in resolve_success_leaves(str(work), name, prompt_hash)]
+    actual = {path.name for path in _root_txt_files(str(work / "Success"))}
+    if len(leaves) != len(actual) or set(leaves) != actual:
+        raise RuntimeError("STAGE_QUEUE_SUCCESS_MEMBERSHIP_MISMATCH")
+    return [work / "Success" / name for name in leaves]
+
+
 def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | None = None, max_rounds: int = 20) -> str:
     from czjLLM.reduction.production_control import raise_if_execution_cancelled
     raise_if_execution_cancelled(ctx)
@@ -2103,6 +2147,16 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
     _print_resume_plan(resume_policy, prompt_items, ops, ctx=ctx)
     stage_defs = resolve_pipeline_stages(ctx)
     single_extract_stage_writeback = _single_extract_stage_writeback_enabled(stage_defs, ctx)
+    isolated_stages = len(stage_defs) > 1
+    if isolated_stages:
+        for stage in stage_defs:
+            if stage.name.lower() == "original" or Path(stage.name).name != stage.name or (
+                stage.name in {".", ".."} or any(char in stage.name for char in '/\\:')
+            ):
+                raise ValueError("Invalid multistage snapshot name")
+        if len({stage.name.casefold() for stage in stage_defs}) != len(stage_defs):
+            raise ValueError("Multistage snapshot names must be distinct")
+
     if single_extract_stage_writeback:
         # No single-extract policy may render prompts or reconcile/move queue
         # files until its effective renderer is proven fingerprintable. Fresh
@@ -2139,10 +2193,17 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
         _expected_single_extract_slice_files(prompt_items)
         if single_extract_stage_writeback else {}
     )
-    _apply_resume_policy_multistage(
-        resume_policy, prompt_items, ops, ctx=ctx,
-        require_prompt_identity=single_extract_stage_writeback,
-    )
+    if not isolated_stages:
+        _apply_resume_policy_multistage(
+            resume_policy, prompt_items, ops, ctx=ctx,
+            require_prompt_identity=single_extract_stage_writeback,
+        )
+
+    if isolated_stages and resume_policy in {"smart_reset", "full_restart"}:
+        for item in prompt_items:
+            snapshots = Path(item) / "_stage_outputs"
+            if snapshots.is_dir():
+                shutil.rmtree(snapshots)
 
     runtime = init_chunk_stage_runtime(ctx, prompt_items)
     stage_map = {s.name: s for s in stage_defs}
@@ -2435,7 +2496,10 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
                     # coverage gate verifies prompt AND output SHA-256.
                     expected_extract_files[item][name] = recorded_hash
 
-    def _refresh_stage_prompt_metrics(root_todo_dir: str, filename: str, task_text: str, prompt_text: str, stage_identity: str):
+    def _refresh_stage_prompt_metrics(
+        root_todo_dir: str, filename: str, task_text: str, prompt_text: str,
+        stage_identity: str, stage_ctx=ctx,
+    ):
         # The worker claims root TODO/<basename> into RUNNING/<basename>.
         # Refresh metadata against that logical prompt basename so every stage
         # gets the metrics for the prompt actually dispatched.
@@ -2444,11 +2508,11 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
             logical_prompt,
             task_text,
             prompt_text,
-            model_name=getattr(ctx, "model_spec_name", "") or "",
-            model_spec=getattr(ctx, "model_spec", None),
-            task=str(getattr(ctx, "task", "") or ""),
+            model_name=getattr(stage_ctx, "model_spec_name", "") or "",
+            model_spec=getattr(stage_ctx, "model_spec", None),
+            task=str(getattr(stage_ctx, "task", "") or ""),
             stage_identity=stage_identity,
-            quiet=bool(getattr(ctx, "suppress_prompt_diagnostics", False)),
+            quiet=bool(getattr(stage_ctx, "suppress_prompt_diagnostics", False)),
         )
 
     def _prepare_todo_for_stage(item: str, stage_name: str, stage_task):
@@ -2654,8 +2718,105 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
                 return str(compact or {"task": "<mapping>"})
         return preview
 
+    final_workspaces = {}
+    retry_generations = {}
+    restart_generations = {}
+    if isolated_stages:
+        for item in prompt_items:
+            marker = Path(item) / "_st" / "generation.json"
+            if resume_policy == "full_restart":
+                generation = uuid.uuid4().hex
+                atomic_write_json(str(marker), {"generation": generation})
+            else:
+                generation = robust_json_read(str(marker)).get("generation", "")
+            restart_generations[item] = generation
+
+    def _run_isolated_stage(job):
+        item, stage_name, task = job.chunk_id, job.stage_name, job.stage_task
+        stage_def = stage_map[stage_name]
+        task_options = task if isinstance(task, Mapping) else {}
+        override = task_options.get("model_spec", stage_def.model_spec)
+        model_kwargs = {}
+        if override is not None:
+            model = _job_config.modelSetting.get(override) if isinstance(override, str) else None
+            if model is None:
+                raise ValueError("STAGE_MODEL_SPEC_UNAVAILABLE")
+            model_kwargs = {"model_spec": model, "model_spec_name": override,
+                            "max_tokens": model.get("num_ctx", 8192) // 2}
+        stage_ctx = CtxOverlay(ctx, _claim_stage_prompts=True, removeFinPromptFile=True,
+                               **model_kwargs)
+        input_from = job.input_from
+        original = Path(_snapshot_dir(item, "original"))
+        input_col = task_options.get("input_col", task_options.get("from_col", stage_def.input_col))
+        sources = getattr(ctx, "stage_source_inputs", {}) or {}
+        if input_from in {"", "none", "null"}:
+            inputs = {path.name: "" for path in _root_txt_files(str(original))}
+        elif input_from == "original":
+            if input_col and input_col != getattr(ctx, "input_col", "") and input_col in sources:
+                inputs = {path.name: str(sources[input_col] or "")
+                          for path in _root_txt_files(str(original))}
+            else:
+                inputs = {path.name: path.read_text(encoding="utf-8")
+                          for path in _root_txt_files(str(original))}
+        else:
+            source_stage = stage_order[stage_order.index(stage_name) - 1] if (
+                input_from == "previous" and stage_name != stage_order[0]
+            ) else ("original" if input_from == "previous" else input_from)
+            input_dir = original if source_stage == "original" else Path(
+                _snapshot_dir(item, source_stage)
+            )
+            if source_stage != "original" and (
+                source_stage not in stage_map or runtime[item].stages[source_stage].state != "success"
+            ):
+                raise ValueError("STAGE_INPUT_UNAVAILABLE")
+            inputs = {path.name: path.read_text(encoding="utf-8")
+                      for path in _root_txt_files(str(input_dir))}
+
+        if not inputs:
+            raise RuntimeError("STAGE_INPUT_EMPTY")
+        prompts = {name: _build_stage_prompt_text(task, text, stage_ctx)
+                   for name, text in inputs.items()}
+        status = runtime[item].stages[stage_name]
+        key = (item, stage_name)
+        if status.last_error.startswith("route_miss:"):
+            # Verified earlier generations replay the same route misses on
+            # resume. Ordinary Worker retries do not change this sequence.
+            retry_generations[key] = retry_generations.get(key, 0) + 1
+        generation = (restart_generations[item], retry_generations.get(key, 0))
+        worker_task = _effective_worker_task(stage_ctx, task)
+        work = _stage_queue_namespace(item, stage_order.index(stage_name), stage_def,
+                                      generation, stage_ctx, prompts, worker_task)
+        expected = _prepare_stage_queue(work, prompts)
+        for queued in _root_txt_files(str(work / "TODO")):
+            if queued.name in inputs:
+                _refresh_stage_prompt_metrics(str(work / "TODO"), queued.name,
+                                              inputs[queued.name], prompts[queued.name], stage_name, stage_ctx)
+        debug_enabled, debug_max_chars = _resolve_llm_debug_flags(
+            stage_def.debug_print_llm_io, stage_def.debug_print_max_chars,
+        )
+        for allow_retry in (True, False):
+            raise_if_execution_cancelled(ctx)
+            _call_llm_with_task_override(
+                ops, [str(work)], stage_ctx, allow_to_retry=allow_retry,
+                task_override=worker_task, debug_print_llm_io=debug_enabled,
+                debug_print_max_chars=debug_max_chars,
+            )
+        raise_if_execution_cancelled(ctx)
+        if _root_txt_files(str(work / "TODO")) or _root_txt_files(str(work / "RUNNING")):
+            return {"ok": False, "error": "STAGE_QUEUE_PENDING"}
+        outputs = _stage_queue_outputs(work, expected)
+        snapshot = _snapshot_dir(item, stage_name)
+        MKDIR(snapshot)
+        _clear_txt_files(snapshot, ops)
+        for output in outputs:
+            shutil.copy2(output, os.path.join(snapshot, output.name))
+        final_workspaces[item] = work
+        return {"ok": True, "output": _read_stage_snapshot_output(item, stage_name)}
+
     def runner(job, _ctx, _input_text=None):
         raise_if_execution_cancelled(ctx)
+        if isolated_stages:
+            return _run_isolated_stage(job)
         if (
             single_extract_stage_writeback
             and resume_policy in {"resume", "smart_reset"}
@@ -2790,6 +2951,11 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
 
     stage_report = run_stage_pipeline(ctx, runtime, runner, max_rounds=max_rounds)
     raise_if_execution_cancelled(ctx)
+    if isolated_stages and stage_report["final"]["finished_chunks"] != len(prompt_items):
+        incomplete = [stage.name for stage in stage_defs if any(
+            chunk.stages[stage.name].state != "success" for chunk in runtime.values()
+        )]
+        raise RuntimeError("MULTISTAGE_INCOMPLETE: " + ", ".join(incomplete))
     if single_extract_stage_writeback:
         _require_complete_single_extract_stage(
             stage_report, runtime, prompt_items, expected_extract_files,
@@ -2854,17 +3020,11 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
         stage_manifest.append(stage_entry)
 
     manifest_path = ops.join(stage_merge_root, "manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "source": getattr(ctx, "main_file_name", main_name),
-                "generated_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
-                "stages": stage_manifest,
-            },
-            f,
-            ensure_ascii=False,
-            indent=2,
-        )
+    atomic_write_json(manifest_path, {
+        "source": getattr(ctx, "main_file_name", main_name),
+        "generated_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "stages": stage_manifest,
+    })
     print(f"[multistage] 🗂️ 已輸出 stage 清單：{manifest_path}")
 
     stage_writeback_rules = [
@@ -2950,6 +3110,14 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
         if stage_defs:
             ctx.task = _infer_multistage_combine_task_name(stage_defs)
         for item in prompt_items:
+            if isolated_stages:
+                combine_out = ops.combine(str(final_workspaces[item]), CtxOverlay(
+                    ctx, _combined_item_name=Path(item).name, _retain_combine_workspace=True,
+                ))
+                if not combine_out:
+                    raise RuntimeError("MULTISTAGE_FINAL_COMBINE_MISSING")
+                comb_back_fn = combine_out
+                continue
             todo_files = [str(x) for x in _root_txt_files(ops.join(item, "TODO"))]
             if not todo_files:
                 combine_out = ops.combine(item, ctx)
@@ -3370,6 +3538,52 @@ def _run_windows_live_slot_refill(
     return stats
 
 
+def _call_claimed_stage_prompts(items, ctx, task, allow_to_retry, debug_enabled, debug_max_chars):
+    claim_ids = {}
+    require_no_pending_success_conflicts(items)
+    limit = sum(len(_root_txt_files(os.path.join(item, "TODO"))) for item in items)
+    if not limit:
+        return []
+    batch = pick_and_claim_next_prompts(items, per_round_limit=limit, claim_ids_out=claim_ids)
+    if len(batch) != limit:
+        raise RuntimeError("STAGE_QUEUE_CLAIM_INCOMPLETE")
+    jobs = [
+        PromptAPIPipeline(
+            task=task, promptFile=prompt, OutputSaveFN=_to_success(prompt),
+            removeFinPromptFile=True, max_tokens=ctx.max_tokens,
+            allow_to_retry=allow_to_retry, model_spec=deepcopy(ctx.model_spec),
+            PGMSubDir=ctx.PGMSubDir, debug_print_llm_io=debug_enabled,
+            debug_print_max_chars=debug_max_chars, queue_claim_event_id=claim_ids.get(prompt, ""),
+            dispatch_item_dir=item, **_llm_call_audit_kwargs(ctx),
+        )
+        for prompt, item in batch
+    ]
+    try:
+        with lease_execution_workers(ctx, resolve_slice_parallelism(ctx, len(jobs))) as workers:
+            # The Producer already runs in threads, including one per active
+            # row. Forking HTTP workers here can inherit a held runtime lock.
+            results = run_round(
+                jobs, workers, timeout_sec=context_round_timeout(ctx),
+                debug_enabled=getattr(ctx, "llm_round_debug", None),
+                use_thread_pool=True,
+            )
+    except BatchRunTimeout:
+        for item in items:
+            if _root_txt_files(os.path.join(item, "RUNNING")):
+                mark_recovery_blocked(item, "WORKER_TRANSPORT_UNCERTAIN", 1)
+        raise
+    for result in results:
+        raw = result.get("raw") or {}
+        if raw.get("transport_uncertain_claim_id"):
+            item = Path(result["prompt_file"]).parent.parent
+            mark_recovery_blocked(str(item), "WORKER_TRANSPORT_UNCERTAIN", 1)
+            raise RuntimeError("STAGE_WORKER_TRANSPORT_UNCERTAIN")
+    for prompt, _item in batch:
+        if os.path.exists(prompt) and not requeue_running_no_clobber(prompt):
+            raise RuntimeError("STAGE_QUEUE_REQUEUE_FAILED")
+    return results
+
+
 def call_llm_api(
     itemList,
     ctx,
@@ -3381,6 +3595,12 @@ def call_llm_api(
 ):
     if bool(getattr(ctx, "mock_llm_mode", False)):
         return _run_mock_llm_api(itemList, ctx, allow_to_retry=allow_to_retry, task_override=task_override)
+
+    if getattr(ctx, "_claim_stage_prompts", False):
+        return _call_claimed_stage_prompts(
+            itemList, ctx, task_override if task_override is not None else ctx.task,
+            allow_to_retry, debug_print_llm_io, debug_print_max_chars,
+        )
 
     ArtCost = dict()
     DTBJobs_Retry = []
@@ -3821,7 +4041,8 @@ class PromptAPIPipeline:
             if not cost:
                 cost = 0
     
-            print(f"PromptAPIPipeline failed: {worker_failure_code or type(ex).__name__}")
+            print(f"PromptAPIPipeline failed: {worker_failure_code or type(ex).__name__} "
+                  f"({type(ex).__name__})")
         finally:
             try:
                 if base_url:

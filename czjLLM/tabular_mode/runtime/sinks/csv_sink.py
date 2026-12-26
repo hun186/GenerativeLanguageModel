@@ -6,6 +6,7 @@ from typing import Optional, List
 from pandas.api.types import is_string_dtype, is_object_dtype
 from czjLLM.job_manager.console_ui import tlog, tlog_warn
 from czjLLM.utilities.excel_utils import read_dataframe, write_dataframe
+from czjLLM.utilities.atomic_io import staged_file_write
 from czjLLM.excel_mode.schema.subtable_ops import ensure_excel_subtable_config
 
 class CSVSink:
@@ -20,6 +21,8 @@ class CSVSink:
         self.sub_df: Optional[pd.DataFrame] = None
         self.flush_main_every = max(int(flush_main_every), 1)
         self.flush_sub_every  = max(int(flush_sub_every), 1)
+        self._row_before = None
+        self._row_sidecars = {}
         self._dirty_main = False; self._dirty_sub = False
         self._main_since = 0; self._sub_since = 0
 
@@ -48,9 +51,40 @@ class CSVSink:
             else:
                 self.sub_df = None
 
+    def begin_writeback(self):
+        self._row_before = {}
+        self._row_sidecars = {}
+
+    def confirm_writeback(self):
+        if self._row_before is None or not self._dirty_main:
+            raise RuntimeError("CSV_WRITEBACK_NOT_STAGED")
+        # Sidecars have independent files. Publish the result column last so
+        # ordinary pending scans can still recover a failed sidecar attempt.
+        for path, data in self._row_sidecars.items():
+            with staged_file_write(path) as staged:
+                write_dataframe(data, staged, index=False)
+        with staged_file_write(self.main_csv) as staged:
+            write_dataframe(self.df, staged, index=False)
+        self._row_before = None
+        self._row_sidecars = {}
+        self._dirty_main = self._dirty_sub = False
+        self._main_since = self._sub_since = 0
+
+    def discard_unacknowledged_writeback(self):
+        if self._row_before is None:
+            return
+        for (row, column), value in self._row_before.items():
+            self.df.at[row, column] = value
+        self._row_before = None
+        self._row_sidecars = {}
+        self._dirty_main = self._dirty_sub = False
+        self._main_since = self._sub_since = 0
+
     def close(self):
-        self._flush_main(force=True)
-        self._flush_sub(force=True)
+        if self._row_before is not None:
+            self.discard_unacknowledged_writeback()
+        self._flush_main()
+        self._flush_sub()
 
     # ---- helpers ----
     def _ensure_text_col(self, df, col: str):
@@ -84,7 +118,9 @@ class CSVSink:
     def write_main(self, pk, result_text: str, update_time: str | None = None):
         try:
             idxs = self._find_row_indices(pk)
-            if not idxs:
+            if not idxs or any(index not in self.df.index for index in idxs):
+                if self._row_before is not None:
+                    raise LookupError("CSV_WRITEBACK_ROW_MISSING")
                 return
 
             value_map = result_text if isinstance(result_text, dict) else {self.ctx.output_col: result_text}
@@ -92,6 +128,14 @@ class CSVSink:
                 self._ensure_text_col(self.df, col)
             if getattr(self.ctx, "record_update_time", False):
                 self._ensure_text_col(self.df, "update_time")
+
+            if self._row_before is not None:
+                columns = list(value_map)
+                if getattr(self.ctx, "record_update_time", False) and update_time:
+                    columns.append("update_time")
+                for row in idxs:
+                    for column in columns:
+                        self._row_before[row, column] = self.df.at[row, column]
 
             # 寫入（扇出到所有同鍵列）
             for i in idxs:
@@ -105,9 +149,11 @@ class CSVSink:
 
             self._dirty_main = True
             self._main_since += len(idxs)
-            if self._main_since >= self.flush_main_every:
+            if self._row_before is None and self._main_since >= self.flush_main_every:
                 self._flush_main()
         except Exception as ex:
+            if self._row_before is not None:
+                raise
             tlog_warn(f"⚠️ CSVSink.write_main 失敗（pk={pk}）：{ex}")
 
     def _flush_main(self, force: bool=False):
@@ -118,6 +164,11 @@ class CSVSink:
 
     # --- flatten ---
     def ensure_flatten_schema(self, allowed_fields: Optional[List[str]] = None):
+        if self._row_before is not None:
+            path = self._sub_csv_path()
+            self.sub_df = self._row_sidecars.get(path)
+            if self.sub_df is None and os.path.isfile(path):
+                self.sub_df = read_dataframe(path)
         pk_col  = getattr(self.ctx, "primary_key", "row_id")
         sub_in  = getattr(self.ctx, "subtable_input_col", None)
         fields  = list(allowed_fields or (self.ctx.allowed_output_fields or []))
@@ -157,7 +208,9 @@ class CSVSink:
 
         self._dirty_sub = True
         self._sub_since += 1
-        if self._sub_since >= self.flush_sub_every:
+        if self._row_before is not None:
+            self._row_sidecars[self._sub_csv_path()] = self.sub_df
+        elif self._sub_since >= self.flush_sub_every:
             self._flush_sub()
 
     def _flush_sub(self, force: bool=False):

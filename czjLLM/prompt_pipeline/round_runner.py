@@ -353,8 +353,10 @@ def run_round(
     n_proc: int,
     timeout_sec: float | None = None,
     debug_enabled=None,
+    *,
+    use_thread_pool=False,
 ):
-    """Run one batch with a deadline; Windows running Threads drain safely."""
+    """Run one batch with a deadline and drain running threads safely."""
 
     use_parallel = (n_proc > 1) and (len(jobs) > 1)
     timeout_sec = _round_timeout_from_jobs(jobs, timeout_sec)
@@ -374,17 +376,18 @@ def run_round(
     # Windows 的工作主要是遠端 LLM HTTP I/O，
     # 固定使用 ThreadPool，完全避免 multiprocessing spawn、
     # DuplicateHandle、active_children 與 child.join 問題。
-    if sys.platform.startswith("win"):
-        tlog_warn(
-            "ℹ️ Windows legacy LLM round uses ThreadPoolExecutor "
-            f"(jobs={len(jobs)}, workers={min(int(n_proc), len(jobs))})"
-        )
+    if use_thread_pool or sys.platform.startswith("win"):
+        if not use_thread_pool:
+            tlog_warn(
+                "ℹ️ Windows legacy LLM round uses ThreadPoolExecutor "
+                f"(jobs={len(jobs)}, workers={min(int(n_proc), len(jobs))})"
+            )
 
         _debug_round(
             jobs,
             n_proc,
             timeout_sec,
-            "windows_thread_pool",
+            "stage_thread_pool" if use_thread_pool else "windows_thread_pool",
             debug_enabled=debug_enabled,
         )
 

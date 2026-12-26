@@ -285,12 +285,11 @@ def schedule_one_row(ctx, registry, meter_fn, idx: int, pk: Any, text: str, sour
             merged_out = process_prompt_and_merge(row_ctx, file_path=temp_txt_path)
             # 多階段的最終檔名可能與 get_combined_result_path() 不同（依 stage 組合命名），
             # 優先用實際回傳的合併路徑，避免 row_merger 找不到成品而停滯。
-            if merged_out and os.path.isfile(str(merged_out)):
-                comb_back_fn = str(merged_out)
-                if hasattr(registry, "update"):
-                    registry.update(item_dir, CombBackFN=comb_back_fn)
+            if not merged_out or not os.path.isfile(str(merged_out)):
+                raise RuntimeError("MULTISTAGE_FINAL_ARTIFACT_MISSING")
+            comb_back_fn = str(merged_out)
             if hasattr(registry, "update"):
-                registry.update(item_dir, status="ready_for_writeback")
+                registry.update(item_dir, CombBackFN=comb_back_fn, status="ready_for_writeback")
             meter_update(
                 meter_fn,
                 lambda d, _pk=str(pk): d["rows"].setdefault(_pk, {}).update({

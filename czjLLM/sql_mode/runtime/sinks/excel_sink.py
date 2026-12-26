@@ -8,6 +8,7 @@ import math
 from pandas.api.types import is_string_dtype, is_object_dtype
 from ....utilities.excel_utils import read_dataframe, write_dataframe
 from ....utilities.excel_utils import write_dataframe_sheet
+from ....utilities.atomic_io import staged_file_write
 from ....job_manager.console_ui import tlog, tlog_warn
 from ....excel_mode.schema.subtable_ops import ensure_excel_subtable_config
 from ....job_manager.console_ui import tlog, tlog_warn
@@ -44,6 +45,8 @@ class ExcelSink:
         self.flush_main_every = max(int(cfg_main or default_main or 1), 1)
         self.flush_sub_every  = max(int(cfg_sub or default_sub or 1), 1)
 
+        self._row_before = None
+        self._row_sheets = {}
         self._dirty_main = False
         self._dirty_sub  = False
         self._main_since = 0
@@ -125,7 +128,12 @@ class ExcelSink:
         # 續跑：有輸出檔就讀輸出，否則讀輸入
         src = self.output_path if os.path.isfile(self.output_path) else self.input_path
         print(f"[ExcelSink] src = {src}")  # 再印一次最終讀誰
-        self.df = read_dataframe(src).reset_index(drop=True)
+        sheet = self.main_sheet if src == self.output_path else getattr(self.ctx, "input_sheet_name", None)
+        if sheet and self._is_xlsx(src):
+            with pd.ExcelFile(src) as workbook:
+                if sheet not in workbook.sheet_names:
+                    sheet = None
+        self.df = read_dataframe(src, sheet_name=sheet).reset_index(drop=True)
 
         # 確保輸出欄位 / update_time 欄位存在
         out_col = self.ctx.output_col
@@ -158,6 +166,33 @@ class ExcelSink:
         self._maybe_load_subtable()
 
 
+    def begin_writeback(self):
+        self._row_before = {}
+        self._row_sheets = {}
+
+    def confirm_writeback(self):
+        if self._row_before is None or not self._dirty_main:
+            raise RuntimeError("EXCEL_WRITEBACK_NOT_STAGED")
+        with staged_file_write(self.output_path, preserve_existing=True) as staged:
+            write_dataframe_sheet(self.df, staged, sheet_name=self.main_sheet or "Sheet1", index=False)
+            for sheet, data in self._row_sheets.items():
+                write_dataframe_sheet(data, staged, sheet_name=sheet, index=False)
+        self._row_before = None
+        self._row_sheets = {}
+        self._dirty_main = self._dirty_sub = False
+        self._main_since = self._sub_since = 0
+
+    def discard_unacknowledged_writeback(self):
+        if self._row_before is None:
+            return
+        for (row, column), value in self._row_before.items():
+            self.df.at[row, column] = value
+        self._row_before = None
+        self._row_sheets = {}
+        self._dirty_main = self._dirty_sub = False
+        self._main_since = self._sub_since = 0
+        self._flatten_ready_sig = None
+
     # --- close：雙方都強制 flush 一次 ---
     def close(self):
         # 結束前，如果還有緩存，顯示提示
@@ -170,8 +205,10 @@ class ExcelSink:
     
         # ⚠️ 只做 sheet-level 的 flush，不要整檔重寫
         # 先 main 後 sub（或反之皆可；兩者都只會 replace 各自的 sheet）
-        self._flush_main(force=True)
-        self._flush_sub(force=True)
+        if self._row_before is not None:
+            self.discard_unacknowledged_writeback()
+        self._flush_main()
+        self._flush_sub()
             
     def fetch_input(self, pk):
         try:
@@ -248,6 +285,8 @@ class ExcelSink:
         try:
             row_idxs = self._find_row_indices(pk)
             if not row_idxs:
+                if self._row_before is not None:
+                    raise LookupError("EXCEL_WRITEBACK_ROW_MISSING")
                 print("在write_main，找不到定位列 → 不寫入")
                 return  # 找不到就略過
 
@@ -256,6 +295,14 @@ class ExcelSink:
                 self._ensure_text_col(self.df, col)
             if getattr(self.ctx, "record_update_time", False):
                 self._ensure_dt_col(self.df, "update_time")
+
+            if self._row_before is not None:
+                columns = list(value_map)
+                if getattr(self.ctx, "record_update_time", False) and update_time:
+                    columns.append("update_time")
+                for row in row_idxs:
+                    for column in columns:
+                        self._row_before[row, column] = self.df.at[row, column]
 
             # 寫所有同鍵列（扇出）
             for row_idx in row_idxs:
@@ -279,9 +326,11 @@ class ExcelSink:
                     f"🗂️ 主表已緩存 {self._main_since}/{self.flush_main_every} 筆（尚未寫入檔案）。"
                 )
                 
-            if self._main_since >= self.flush_main_every:
+            if self._row_before is None and self._main_since >= self.flush_main_every:
                 self._flush_main()
         except Exception as ex:
+            if self._row_before is not None:
+                raise
             tlog_warn(f"⚠️ ExcelSink.write_main 失敗（pk={pk}）：{ex}")
 
     # ---- flatten (subtable) ----
@@ -347,10 +396,14 @@ class ExcelSink:
                 self._log(
                     f"🧩 子表已緩存 {self._sub_since}/{self.flush_sub_every} 筆（尚未寫入子 sheet）。"
                 )
-            if self._sub_since >= self.flush_sub_every:
+            if self._row_before is not None:
+                self._row_sheets[self.ctx.subtable_name] = self.sub_df
+            elif self._sub_since >= self.flush_sub_every:
                 self._flush_sub()
 
         except Exception as ex:
+            if self._row_before is not None:
+                raise
             tlog_warn(f"⚠️ 子表寫回失敗：{ex}")
     
     def _to_excel_scalar(self, v):

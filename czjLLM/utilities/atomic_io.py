@@ -1,6 +1,29 @@
 # utilities/atomic_io.py
-import os, json, tempfile, time
+import os, json, shutil, tempfile, time
 from typing import Any, Callable
+from contextlib import contextmanager
+
+@contextmanager
+def staged_file_write(path, *, preserve_existing=False):
+    """Publish a fully written file using a same-directory atomic replace."""
+    directory = os.path.dirname(path) or "."
+    extension = os.path.splitext(path)[1]
+    fd, staged = tempfile.mkstemp(dir=directory, prefix=".writeback-", suffix=extension)
+    os.close(fd)
+    try:
+        if preserve_existing:
+            if os.path.isfile(path):
+                shutil.copyfile(path, staged)
+            else:
+                os.unlink(staged)
+        yield staged
+        with open(staged, "r+b") as handle:
+            os.fsync(handle.fileno())
+        os.replace(staged, path)
+    finally:
+        if os.path.isfile(staged):
+            os.unlink(staged)
+
 
 def atomic_write_json(path: str, data, *, ensure_ascii=False, retries: int = 5, delay: float = 0.05):
     import json, os, time, tempfile

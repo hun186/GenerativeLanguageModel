@@ -162,7 +162,7 @@ def test_schema_failure_releases_row_for_next_run(
     assert adjustments[0][:2] == ("writeback_failed_schema_release", "doc-1")
     assert adjustments[0][2]["combined_result_path"] == str(combined)
     assert adjustments[0][2]["output_col"] == "multidim_event_json"
-    assert done_q.get_nowait() == 1
+    assert done_q.empty()
     assert source_txt.exists(), "failed rows must remain pending rather than be backed up"
     assert any("ROW_MERGER_SCHEMA_REJECTED_PENDING" in msg for msg in warnings)
     expected_audit = (
@@ -281,7 +281,7 @@ def test_invalid_local_event_link_is_terminal_without_recombining(
         ("writeback_failed_schema_release", "invalid-local-fk")
     ]
     assert audits[0][2]["combined_result_path"] == str(dest)
-    assert done_q.get_nowait() == 1
+    assert done_q.empty()
     assert source_txt.read_text(encoding="utf-8") == "original document"
     assert len(list(success.glob("*.txt"))) == 2
     assert not dest.exists()
@@ -350,7 +350,7 @@ def test_row_merger_direct_json_merge_retains_terminal_claim_until_removal(
     assert registry.removed
     assert claims_at_removal == [False]
     assert sink_writes == []
-    assert done_q.get_nowait() == 1 and done_q.empty()
+    assert done_q.empty()
     assert source.exists() and combined.exists()
     assert not try_begin_legacy_merge_item(ctx, str(item_dir))
 
@@ -417,7 +417,7 @@ def test_postdrain_fallback_releases_bad_local_event_link_once(tmp_path: Path, m
     assert quality[0]["event"] == "document_schema_rejected"
     assert quality[0]["document_id"] == "fallback-missing-E3"
     assert quality[0]["code"] == "SCHEMA_EVENT_REFERENCE"
-    assert done_q.get_nowait() == 1
+    assert done_q.empty()
     assert len(meter_events) == 2
     assert len(warnings) == 1 and "pending" in warnings[0]
     assert source.read_text(encoding="utf-8") == "untouched"
@@ -725,7 +725,7 @@ def test_deferred_es_ack_must_precede_row_release_and_source_cleanup(
     )
     assert len(acknowledgements) == sink.write_count == 2
     assert releases == [("doc-ack", "writeback_completed")]
-    assert done_q.get_nowait() == 1 and done_q.empty()
+    assert done_q.get_nowait() == "doc-ack" and done_q.empty()
     assert registry.removed
     assert (success / "0.txt").exists()
     assert (tmp_path / "backup" / "original.txt").read_text(encoding="utf-8") == "original source"
@@ -801,7 +801,7 @@ def test_es_ack_schema_failure_preserves_pending_source_and_success(
     assert sink.calls == 1
     assert releases == [("doc-rejected", "writeback_failed_schema")]
     assert events == [("writeback_failed_schema_release", "doc-rejected")]
-    assert done_q.get_nowait() == 1 and done_q.empty()
+    assert done_q.empty()
     assert source.read_text(encoding="utf-8") == "original source"
     assert (success / "0.txt").exists()
     assert combined.exists()
@@ -900,7 +900,7 @@ def test_failed_es_row_buffer_never_contaminates_later_row(
     assert calls == ["A", "B", "A"]
     assert discarded == ["A", "A"]
     assert released == [("B", "writeback_completed"), ("A", "writeback_failed_schema")]
-    assert done_q.qsize() == 2
+    assert done_q.get_nowait() == "B" and done_q.empty()
     assert (tmp_path / "raw" / "A.txt").exists()
     assert (tmp_path / "A" / "Success" / "0.txt").exists()
     assert not (tmp_path / "raw" / "B.txt").exists()

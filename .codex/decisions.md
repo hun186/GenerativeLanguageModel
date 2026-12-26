@@ -175,3 +175,7 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 - #313 v5 uses a fresh disposable schema with a separately pinned fixture authority. A reset approval binds the ledger, hashed scope, current revision, action, actor and coded reason. CAS and a ledger-wide unique action insert share one transaction. Historical replay is denied with the retained local database. A lost response is inspected by original action ID.
 
 - #558: keep the catalog-hit cold-start fast path. Catalog membership and inference evidence remain separate. Unlisted models require a valid completion to enter the startup pool; explicitly named jobs cannot switch models.
+
+## #562 stage and row completion decisions
+
+Keep exclusive Worker Success publication and use stage-specific queues. Release writeback progress after all sink acknowledgements and count a PK only once. A stage-managed writeback with three failed attempts leaves its evidence with a terminal status for this run. This ordinary batch policy confers no managed ES activation or operator authority.

@@ -226,6 +226,13 @@ jobs:
         run: |
           python -m pytest -q tests/prompt_pipeline/test_queue_win32_handle_identity.py tests/prompt_pipeline/test_queue_win32_native_enumeration.py tests/prompt_pipeline/test_queue_win32_ntfs_acceptance.py tests/prompt_pipeline/test_queue_win32_operator_acceptance.py --maxfail=1 --disable-warnings
 
+      - name: Verify legacy routed Workflow through real Worker and sink readback
+        shell: pwsh
+        env:
+          PYTHONNOUSERSITE: "1"
+        timeout-minutes: 8
+        run: python -m pytest -q tests/e2e/test_legacy_multistage_workflow_e2e.py --basetemp "$env:RUNNER_TEMP\glm562" --maxfail=1
+
       - name: Verify Windows ThreadPool round completion order and timeout safety
         shell: pwsh
         env:

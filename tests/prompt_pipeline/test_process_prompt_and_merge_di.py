@@ -15,6 +15,12 @@ class DummyCtx:
     task: str = "demo-task"
     stages: list[dict[str, str]] | None = None
 
+def _publish_fixture_success(prompt, destination, text):
+    pc.publish_success_text_no_clobber(str(destination), text)
+    pc.record_success_identity(str(prompt), str(destination), prompt.read_text(encoding="utf-8"), text)
+    prompt.unlink()
+
+
 class FakeOps(pc.MergeOps):
     def __init__(self, mapping: dict[str, list[str]]):
         """
@@ -43,8 +49,15 @@ class FakeOps(pc.MergeOps):
     def _fake_call_llm(self, items, ctx, allow_to_retry: bool):
         # 記錄呼叫行為，避免真的連網
         self.calls["call_llm"].append((tuple(items), allow_to_retry, getattr(ctx, "task", None)))
+        if getattr(ctx, "_claim_stage_prompts", False):
+            for item in map(Path, items):
+                for prompt in (item / "TODO").glob("*.txt"):
+                    _publish_fixture_success(prompt, item / "Success" / prompt.name,
+                                             prompt.read_text(encoding="utf-8"))
 
     def _fake_combine(self, item_dir: str, ctx) -> str:
+        if getattr(ctx, "_retain_combine_workspace", False):
+            item_dir = str(Path(item_dir).parents[2])
         self.calls["combine"].append(item_dir)
         self.calls["combine_task"].append(getattr(ctx, "task", None))
         # 直接回傳一個假路徑；也可以寫檔到 tmp_path
@@ -310,6 +323,10 @@ def test_multistage_process_runs_stage_tasks_and_combines(tmp_path):
         str(item_a / "TODO"): [],
         str(item_b / "TODO"): [],
     }
+    for filename in mapping[str(root)]:
+        prompt = Path(filename)
+        prompt.parent.mkdir(parents=True, exist_ok=True)
+        prompt.write_text("fixture source", encoding="utf-8")
     ops = FakeOps(mapping)
     ctx = DummyCtx(
         prompt_dir=str(root),
@@ -345,6 +362,10 @@ def test_multistage_final_combine_uses_safe_task_name_when_stage_task_is_mapping
         str(root): [str(item / "TODO" / "1.txt")],
         str(item / "TODO"): [],
     }
+    for filename in mapping[str(root)]:
+        prompt = Path(filename)
+        prompt.parent.mkdir(parents=True, exist_ok=True)
+        prompt.write_text("fixture source", encoding="utf-8")
     ops = FakeOps(mapping)
     ctx = DummyCtx(
         prompt_dir=str(root),
@@ -380,6 +401,10 @@ def test_multistage_final_combine_uses_stage_name_for_freeform_prompt(tmp_path):
         str(root): [str(item / "TODO" / "1.txt")],
         str(item / "TODO"): [],
     }
+    for filename in mapping[str(root)]:
+        prompt = Path(filename)
+        prompt.parent.mkdir(parents=True, exist_ok=True)
+        prompt.write_text("fixture source", encoding="utf-8")
     ops = FakeOps(mapping)
     ctx = DummyCtx(
         prompt_dir=str(root),
@@ -425,8 +450,7 @@ def test_multistage_nonfirst_stage_todo_is_rendered_with_stage_template(tmp_path
             for pf in sorted(todo.glob("*.txt")):
                 text = pf.read_text(encoding="utf-8")
                 records.append((str(task_override), text))
-                (succ / pf.name).write_text(text, encoding="utf-8")
-                pf.unlink()
+                _publish_fixture_success(pf, succ / pf.name, text)
 
     ops = pc.MergeOps(
         list_paths=list_paths,
@@ -475,8 +499,8 @@ def test_multistage_forced_stage_merge_when_sql_writeback_rule_requests_stage(tm
             succ.mkdir(parents=True, exist_ok=True)
             for pf in sorted(todo.glob("*.txt")):
                 # 模擬 stage 有輸出且寫回 Success
-                (succ / pf.name).write_text(f"{task_override}::{pf.read_text(encoding='utf-8')}", encoding="utf-8")
-                pf.unlink()
+                _publish_fixture_success(pf, succ / pf.name,
+                                         f"{task_override}::{pf.read_text(encoding='utf-8')}")
 
     ops = pc.MergeOps(
         list_paths=list_paths,
@@ -533,8 +557,8 @@ def test_multistage_warns_when_nonlast_stage_uses_final_persist_without_writebac
             succ = Path(item_dir) / "Success"
             succ.mkdir(parents=True, exist_ok=True)
             for pf in sorted(todo.glob("*.txt")):
-                (succ / pf.name).write_text(f"{task_override}::{pf.read_text(encoding='utf-8')}", encoding="utf-8")
-                pf.unlink()
+                _publish_fixture_success(pf, succ / pf.name,
+                                         f"{task_override}::{pf.read_text(encoding='utf-8')}")
 
     ops = pc.MergeOps(
         list_paths=list_paths,
@@ -562,7 +586,7 @@ def test_multistage_warns_when_nonlast_stage_uses_final_persist_without_writebac
 
 
 @pytest.mark.unit
-def test_multistage_full_restart_clears_existing_success_files(tmp_path):
+def test_multistage_full_restart_keeps_prior_success_outside_fresh_queues(tmp_path):
     root = tmp_path / "root"
     main = "restart_mode"
     item = root / f"{main}_a"
@@ -586,8 +610,7 @@ def test_multistage_full_restart_clears_existing_success_files(tmp_path):
             succ = Path(item_dir) / "Success"
             succ.mkdir(parents=True, exist_ok=True)
             for pf in sorted(todo.glob("*.txt")):
-                (succ / pf.name).write_text(pf.read_text(encoding="utf-8"), encoding="utf-8")
-                pf.unlink()
+                _publish_fixture_success(pf, succ / pf.name, pf.read_text(encoding="utf-8"))
 
     ops = pc.MergeOps(
         list_paths=list_paths,
@@ -609,7 +632,8 @@ def test_multistage_full_restart_clears_existing_success_files(tmp_path):
 
     pc.process_prompt_and_merge(ctx, file_path=str(tmp_path / "src" / f"{main}.txt"), ops=ops)
 
-    assert not stale_success.exists()
+    assert stale_success.read_text(encoding="utf-8") == "OLD"
+    assert len(list((item / "_st").rglob("Success/1.txt"))) == 2
 
 
 @pytest.mark.unit
@@ -639,8 +663,7 @@ def test_multistage_smart_reset_clears_stage_output_snapshots(tmp_path):
             succ = Path(item_dir) / "Success"
             succ.mkdir(parents=True, exist_ok=True)
             for pf in sorted(todo.glob("*.txt")):
-                (succ / pf.name).write_text(pf.read_text(encoding="utf-8"), encoding="utf-8")
-                pf.unlink()
+                _publish_fixture_success(pf, succ / pf.name, pf.read_text(encoding="utf-8"))
 
     ops = pc.MergeOps(
         list_paths=list_paths,
@@ -690,8 +713,7 @@ def test_single_stage_full_restart_clears_existing_success_files(tmp_path):
             succ = Path(item_dir) / "Success"
             succ.mkdir(parents=True, exist_ok=True)
             for pf in sorted(todo.glob("*.txt")):
-                (succ / pf.name).write_text(pf.read_text(encoding="utf-8"), encoding="utf-8")
-                pf.unlink()
+                _publish_fixture_success(pf, succ / pf.name, pf.read_text(encoding="utf-8"))
 
     ops = pc.MergeOps(
         list_paths=list_paths,
@@ -745,8 +767,7 @@ def test_multistage_stage1_bootstrap_ignores_nested_stage_todo(tmp_path):
             for pf in sorted(todo.glob("*.txt")):
                 text = pf.read_text(encoding="utf-8")
                 records.append((str(task_override), text))
-                (succ / pf.name).write_text(text, encoding="utf-8")
-                pf.unlink()
+                _publish_fixture_success(pf, succ / pf.name, text)
 
     ops = pc.MergeOps(
         list_paths=list_paths,

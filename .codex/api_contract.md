@@ -81,7 +81,6 @@ Accepted through #239; historical chronology is archived.
 ### Producer operational quality extension (P2 PR proposal)
 - Existing per-run `processing_quality_events_<run_id>.jsonl` schema v1 admits one new `event=producer_operational_failure`, `scope=run`, `outcome=observed` with fixed codes: `PRODUCER_SCHEDULE_EXCEPTION`, `PRODUCER_BACKPRESSURE_EXCEPTION`, `PRODUCER_FUTURE_EXCEPTION`. The write and read boundaries reject nonempty/null `document_id` or `slice_id`; events do not include exception text, input/prompt text, URLs, secrets, paths or PKs.
 - `QualityAccumulator.snapshot()` adds `producer_operational_failure_events` and `error_codes`: observed caught exceptions only, not slice/repair/doc/LLM failure denominator. Schema/API unchanged; legacy GUI missing count zero. Other failures and rate denominator outside contract.
-- Added Producer production catch-site regression gate to Hosted Linux offline E2E; exact-head Codex and CI acceptance pending.
 ### Stage orchestration quality events
 - Quality v1 `event=stage_orchestration_failure`, `scope=run`, `outcome=observed`: STAGE_PREPARE_EXCEPTION (task/input prep), STAGE_RUNNER_EXCEPTION (escaped actual Runner exception after legacy fallback). Reject nonempty/null/nonstring document/slice IDs; no raw exception, identities, endpoint, prompt/output, paths or secrets.
 - Add `stage_orchestration_failure_events` to `QualityAccumulator.snapshot`, with codes in existing `error_codes`. Not a distinct failed document count, provider request failure, full worker exception taxonomy or a rate denominator. An `ExecutionCancelled`, normal `{ok:false}` or successful 2-arg Runner fallback does not emit an incident. The original Runner/Stage exception remains authoritative and propagates.
@@ -146,6 +145,8 @@ Accepted through #239; historical chronology is archived.
 - GUI `effective_tok_per_s_est` = `(input_tokens - cached_input_tokens + output_tokens) / elapsed_seconds` for valid `provider_usage` (including 0). Otherwise labeled heuristic only with at least two prior near-stable same model/endpoint/task/stage/source template sizes, maximum 50% discount of stable floor. Missing identity/components/history => no sample, not zero or provider hit. Separate provider/heuristic counts.
 - Both throughput metrics include network/queue/TTFT, not GPU speed or billing savings; heuristic labeled.
 ## Archived History
+
+- Exact pre-#562 snapshot api_contract.md-20261226-050900.md (Git blob 23ab4c406c53671e04c356f8df3e06416499b333).
 - Exact #359: `api_contract.md-20261126-135900.md` (`040c2439a36503adc82119026b954f816e653fba`).
 - Exact pre-policy: `api_contract.md-20261126-100300.md` (`cb07616d8500d44c10c6386ce69d36ec6ee86657`).
 - Exact original: `api_contract.md-20261027-213700.md` (`b1ef36b488496a83059bf82123c391b719cd3aab`).
@@ -157,7 +158,6 @@ Accepted through #239; historical chronology is archived.
 ## Local Web monitor WEB-04A
 - GET /api/v1/status.documents: observed/waiting_for_meter/unavailable/stale/delivery_incomplete; rows(alias,stage,done,total,pending,running), all/active/errors/matching/omitted, sink_readback_verified=false; first12/2s/8s expiry; unsafe/missing/stale hides; loopback, no raw IDs/path/filter.
 - WEB-04B documents.workers: <=24 visible calls, counts, aliases, stream flags/chunks/clock_text; no GPU inference.
-- WEB-05A /api/v1/status.audit: strict YES/NO, counts/P50/P95/max, failures/provider/heuristic coverage; unknown null; stale/unsafe/dropped hides; 05C1 supersedes bounds.
 - WEB-05B2 audit.stream_timing: all-Audit coverage; client_monotonic_completed_sse, TTFT/thinking/content/chunks distributions; native phases null.
 - WEB-05C1: 4MiB/read,512MiB/200k rows,4096 groups; catching_up bytes only; complete exact; unchanged cached; append-only trust, not historical integrity.
 - WEB-05D1 audit.comparison <=32 anonymous model/endpoint/context/source groups, unidentified/omitted, distributions/cache; no raw labels/GPU inference; heuristics nonadditive.
@@ -175,7 +175,6 @@ Accepted through #239; historical chronology is archived.
 - 04D5B quality-update-v1:/quality-v1 2048B, generation/seq/8s expiry; bearer GET /api/runs/{32hex}/quality,404/503.
 - 04D6B worker-activity-v1/update 16KiB/24 calls/12 rows, generation/diag seq/coverage; bearer GET /api/runs/{32hex}/worker-activity,404/503.
 - WEB-04C1 workers.coverage partitions visible_running_rows: rows_with_active_observations, rows_without_item_dir, rows_without_records, rows_with_terminal_records_only.
-- #399 exact archives: api_contract.md-20261130-web04c1.md and api_contract.md-20261202-pr399-pre-index-fix.md.
 - 04E1 read-only JSON schema1 <=8 IDs/120 samples; exit0 observed each,3 missing,2 invalid; no certification.
 - 05A --mtls private IPv4/absolute cert/key/client CA, TLS>=1.2+bearer, exact Host/Origin, no fallback.
 - 05B1/2 private dir/IP, identity-v1 CA/leaf; strict verify, pinned leaf-only --renew --expected-ca-sha256, keys preserved.
@@ -187,13 +186,12 @@ Accepted through #239; historical chronology is archived.
 - 05E1/E2 --maintain-days/--maintenance-days 1–90, --maintenance-interval 1–86400s; default off; GLM_CENTRAL_MAINTENANCE_DAYS/INTERVAL; one-shot unchanged/renewed, leaf pin/expiry, listener_reloaded=false.
 - 05E3 CENTRAL_REGISTRY_AUTHORIZATION_SAMPLE / CENTRAL_REGISTRY_SHUTDOWN_SAMPLE; read-only cancel_event.
 - Registry corrupt JSON -> unavailable/403; revoke retry requires fsync; docs/usage/web_monitor_central_registry_record_hardening.md.
-- 05E4A/B central_pki_backup preflight/private export: archive_sha256 + operator_state_sha256, no restore.
 - 05E4C/F central_pki_recovery_state capture/verify; archive, CA, state pins; exit0 match/3 unavailable; no live restore.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot api_contract.md-20261203-recovery-index.md (21f00694155407cd6036e28239d82b6341b41cb3).
 - 05E4G central_pki_offline_recovery --destination --confirm-offline-recovery + four pins; exit0 recovered/3 unavailable; no service start/live restore.
-
 - LAN candidate GLM_WEB_BIND (private IPv4 or explicit 0.0.0.0) only for LAN, --lan-bind daemon flag; GLM_WEB_HOST remains exact advertised IPv4/SAN/Host/Origin. Legacy digest unchanged for same bind; independent bind uses lan-v2.
-
 - #313 disposable v5 `manual_reset_target` returns the current review target. `transition(operation="manual_reset")` requires a target-bound `ManualResetApproval` and the pinned authority key. `read_manual_reset_audit` resolves an exact private scope and action. The read-only status tool accepts scoped input over stdin. Schema and workflow are in `docs/usage/quality_retry_offline_operator.md`.
-
 - #558: catalog hit admits an exact model/URL with inference unverified; fallback chat requires valid 2xx completion. ModelEndpoint logs separate probe phases from inference and show origin, HTTP status and fixed reason.
+
+## #562 legacy explicit stage compatibility
+Existing stages, stage_cfg and stage_config_file forms use the same resolver. A stage or route entry may select a named model_spec. Route overrides survive task-key resolution. A row completes only after every stage succeeds and the sink commits or acknowledges all required writes.

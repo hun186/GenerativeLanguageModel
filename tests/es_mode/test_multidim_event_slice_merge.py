@@ -744,7 +744,7 @@ def test_deferred_invalid_stage_reference_blocks_fallback_reclaim(tmp_path, monk
     assert releases == [("bad-stage-fk", "writeback_failed_schema")]
     assert len(audits) == 1
     assert "E3" in audits[0][2]["error"]
-    assert done_q.get_nowait() == 1 and done_q.empty()
+    assert done_q.empty()
     finish_legacy_merge_item(ctx, str(item), success=False)
     finish_legacy_merge_item(ctx, str(item), success=True)
     assert not try_begin_legacy_merge_item(ctx, str(item))

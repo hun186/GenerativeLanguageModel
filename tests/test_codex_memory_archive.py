@@ -600,3 +600,15 @@ def test_ack_precompact_exact_archive(name, expected):
     assert stem in active and expected in active
     assert len(active.encode("utf-8")) < 40000 and len(active.splitlines()) <= 200
     assert ".codex/archive/*-20261216-ack-precompact.md -text" in (_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize(("name", "blob"), [
+    ("api_contract", "23ab4c406c53671e04c356f8df3e06416499b333"),
+    ("architecture", "595a879e1d3351ee4df07615c1c0effb151146cf"),
+    ("backlog", "8fa417f60208d4aaaa2d9645a214cbb4c4a5e308"),
+    ("memory", "2e78c4a9568acf22bf19692bc9f4e60c7cc2e343"),
+])
+def test_issue_562_archive_first_compaction_keeps_original_blobs(name, blob):
+    archive = f"{name}.md-20261226-050900.md"
+    assert _git_blob_sha((_ROOT / ".codex" / "archive" / archive).read_bytes()) == blob
+    assert archive in (_ROOT / ".codex" / f"{name}.md").read_text(encoding="utf-8")

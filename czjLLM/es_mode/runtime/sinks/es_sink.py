@@ -69,6 +69,7 @@ class ESSink:
         self.flush_bytes = int(getattr(ctx, "es_flush_bytes", 8_000_000))  # ≈ 8MB
         self.flush_secs  = float(getattr(ctx, "es_flush_secs",  2.0))      # 至多等 2 秒
 
+        self._row_acknowledged = None
         self._buffer: List[Dict[str, Any]] = []
         self._buffer_bytes = 0                    # ✅ 累積近似大小
         self._last_flush_ts = datetime.datetime.now().timestamp()
@@ -504,7 +505,11 @@ class ESSink:
             if not isinstance(rule, dict):
                 continue
             output_col = str(rule.get("output_col", "") or "").strip()
-            if not output_col or output_col not in result_map:
+            if not output_col:
+                continue
+            if output_col not in result_map:
+                if self._row_acknowledged is not None:
+                    raise ValueError("ES_WRITEBACK_REQUIRED_FIELD_MISSING")
                 continue
             raw_payload = self._maybe_parse_json(result_map.get(output_col))
             raw_payload = self._unwrap_output_col_envelope(raw_payload, output_col)
@@ -512,6 +517,8 @@ class ESSink:
             payload = self._normalize_payload_with_profile(raw_payload, profile, output_col)
             payload = self._normalize_payload_for_es(payload)
             if payload is None:
+                if self._row_acknowledged is not None:
+                    raise ValueError("ES_WRITEBACK_REQUIRED_FIELD_EMPTY")
                 if self._debug:
                     tlog(f"ℹ️ ESSink.write_main: 欄位 {output_col} 規範化後為空，略過寫入。")
                 continue
@@ -687,6 +694,10 @@ class ESSink:
                     )
                 raise RuntimeError(f"ESSink bulk update failed ({len(errors)} action(s)): {summaries}")
 
+            if success != len(actions):
+                raise RuntimeError("ES_BULK_ACK_COUNT_MISMATCH")
+            if self._row_acknowledged is not None:
+                self._row_acknowledged += success
             print(f"💾 bulk 成功筆數：{success}")
             self._buffer.clear()
             self._buffer_bytes = 0
@@ -702,6 +713,9 @@ class ESSink:
     def flush_all(self):
         self._flush()
 
+    def begin_writeback(self):
+        self._row_acknowledged = 0
+
     def confirm_writeback(self):
         """Wait for ES bulk acknowledgement before releasing a completed row.
 
@@ -711,7 +725,9 @@ class ESSink:
         This does not force search visibility; refresh is a separate policy.
         """
         self.flush_all()
-
+        if self.write_output and self._row_acknowledged == 0:
+            raise RuntimeError("ES_WRITEBACK_NO_ACK")
+        self._row_acknowledged = None
 
     def discard_unacknowledged_writeback(self):
         """Discard failed queued actions; Row Merger replays the retained source.
@@ -721,5 +737,6 @@ class ESSink:
         failed bulk may have applied some idempotent updates already; the
         preserved source/result artifacts are the replay authority.
         """
+        self._row_acknowledged = None
         self._buffer.clear()
         self._buffer_bytes = 0

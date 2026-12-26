@@ -1,12 +1,11 @@
 # GenerativeLanguageModel — Active Backlog
 ## Current Summary
-- #276 accepted 0e4d719577060414f2a938c12aa19dfe6d777dc8 (exact hosted/review): per-slice pre-call model/IP sidecar + GUI status; self-hosted queued, physical #266 deferred. Calling may be stale, not provider/sink ACK; old jobs not retroactive; update after active batches.
+- #276 merged at 0e4d719577060414f2a938c12aa19dfe6d777dc8. Physical #266 acceptance remains deferred.
 - **2026-11-02 latest verified main:** #271 GUI layout `e303a203657933847be4576b97fb9253fb990d7a`, #272 offline audit lineage `4befa0e1c29e46f614adeec8d3444df67ea4b7d1`, #273 observed per-document model/IP `a6720a7e636e40d1c814bdf52fc529217c829de2`, and #274 incremental 4 MiB bounded GUI Audit `7a7a9ba259e77b90f51737771bcc30058f231eae` all merged after exact-head Hosted Linux/Windows/secret-scan SUCCESS and clean formal Codex Review. These do not close physical operator Windows/Tk/SMB acceptance (#266) or source-authoritative HTTP retry/sink ACK work.
 - **Accepted baseline:** main `e010a5e07c45016f8f0ab4094c30bcd33825d3b5`, Linux offline-e2e #40623677955 **SUCCESS**; PR #239 commit `46b7c7290417421a6dc09e114f82c1066ce0179d`, #40513712390 **SUCCESS**; #231 is closed/merged (confirmed merge `21f8ea5fc985171d5ae2287416f0ff5a8b012d63`). PR #240, #241, #242 already accepted/merged, never reopen. Windows selfhosted / operator real NTFS/SMB remains **operator-deferred**.
 - **Latest accepted queue main:** #269 owner-authorized Squash Merge `d22585b92be9b61d437cfba209902dade91c20d7` on 2026-11-01, exact reviewed HEAD `c5668c123e76ab5b85bd6506a3a505663cbbf641`; #267/#268 accepted earlier. Older dates and historical findings remain in archives.
 - **#269 merged, operational acceptance pending:** Safe strict enumeration, bounded retry, quarantine, finite recheck, healthy-row continuation and queue-integrity meter are in merged code. Verified pending markers must not be treated as sink Success. Operator Windows/SMB/live production acceptance is NOT VERIFIED (#266).
 - **#269 merged GUI feature:** shared Windows `win_gui.py` incident review and collapsible per-document progress, with bounded strict Meter readers, detailed clipboard diagnostics, and review-only append ledger. Headless GUI/API tests passed Hosted CI; physical interactive Tk acceptance remains Issue #266. Actions never delete source, authoritative hold evidence or SQL/ES sinks.
-- **#269 completed owner merge gate:** latest-head Linux E2E, Windows Hosted 3.10/3.11, changed-line scan SUCCESS, formal Codex receipt no major issues, 22/22 threads resolved, explicit 2026-11-01 owner instruction to merge, GitHub confirmed Squash Merge. Two self-hosted jobs were queued and not treated as verified; physical operator tests remain separate.
 ## True Open Engineering Work
 - [x] #313 aggregate #541 and #542/#543 sequential merge accepted, main 7338c4bcc0e0f1ae48b468d903bc08a2b0408537; post-merge CI PASS. Original six PRs preserved as superseded.
 - [x] **Conservative JSON repair source integration:** #373 method counts, #371 dispatched receipt, #372 explicit opt-in source quote repair merged; strict one-shot provenance and stop/schema gates. No default activation.
@@ -62,6 +61,8 @@
 ## Recent Changes (historical progress notes; older Pending labels are superseded)
 - Historical #243–276/#269 and #266 handoffs archived verbatim; #266 physical acceptance remains open.
 ## Archived History
+
+- Exact pre-#562 snapshot backlog.md-20261226-050900.md (Git blob 8fa417f60208d4aaaa2d9645a214cbb4c4a5e308).
 - `.codex/archive/backlog.md-20261103-134000.md` — exact pre-#276 acceptance active handoff Git blob `2fd9b9e92b384ed73faf3503f1babec6f266c454`, including original pending stage evidence.
 - `.codex/archive/backlog.md-20261102-152500.md` — exact pre-reconciliation `backlog.md` Git blob `0c6122251db1110a205f38618d5809b14441fe95`, preserved before marking #271–#274 merged; older dated Pending handoffs remain recoverable.
 - `.codex/archive/backlog.md-20261101-234800.md` — exact pre-PR #270 active backlog Git blob `869d39e0b2ba37a1e2691c5a3a1cc051be41e6bf`, preserved without changes; #269 merge reconciliation replaces dated Current Focus/Handoff text only.
@@ -167,3 +168,7 @@
 - [ ] #313 v5 remaining rollout gates and H100 checklist in `docs/usage/quality_retry_offline_operator.md`. Require operator identity/ACL, authenticated production source and sink receipts, read-only impact, storage recovery, native GUI acceptance, #293 and explicit activation. Keep #536 frozen.
 
 - [ ] #558: verify same-run intranet A/B routing, proxy 404 attribution and Worker dispatch evidence with docs/usage/model_endpoint_diagnostic.md.
+
+## #562 acceptance follow-through
+
+- [ ] Capture a sanitized old-PoC execution receipt using the isolated checklist in docs/usage/legacy_multistage_workflow_acceptance.md. Require exact-head Linux and Windows Hosted CI, CENTRAL-05 receipt, Secret Scan and formal Codex review before merge authorization. Keep #560 HOLD and #536 frozen.

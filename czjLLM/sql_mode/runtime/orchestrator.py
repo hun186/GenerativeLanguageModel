@@ -345,11 +345,6 @@ def _release_terminal_fallback_merge_error(
     # Never delete or rewrite the original input, cached Success slices, or
     # the ES document; only release this in-process scheduling reference.
     registry.remove(job_dir)
-    if done_q is not None:
-        try:
-            done_q.put_nowait(1)
-        except Exception:
-            pass
     if meter_fn is not None:
         try:
             meter_update(
@@ -638,7 +633,6 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
             break
         B = (out_now <= 0)                      # 無未完成（pending+running）
         C = False                               # 先別急著用舊的 registry 清空判斷，下面會放寬
-        D = (getattr(p_done, "n", 0) >= int(total_rows or 0))  # 完成條達到總列數（含空字串補點）
 
         # 以「寬鬆」規則判斷 registry 狀態（drained = 無 pending & 無 running）
         reg_drained = _is_reg_drained(registry)
@@ -818,13 +812,8 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
                     tlog("  ↳ RUNNING top: " + ", ".join(brief))
         
             last_report = now
-        # 放寬退出條件：
-        # - 一般情境：仍優先依 p_done（D）判斷完成列數
-        # - 多階段/特殊寫回：有時 done_q 不會回補 p_done，會導致 D 卡住在 0
-        #   此時若 producer 已完成、queue 已清空、registry 已 drained（或 finished>=dispatched 且 running=0）
-        #   即可視為已完成，避免主流程無限等待。
-        progress_done_or_drained = D or (C and B)
-        exit_ok = A and B and progress_done_or_drained and (C or (finished >= dispatched and running == 0))
+        # Queue drainage and successful sink acknowledgements are independent.
+        exit_ok = A and B and _registry_empty()
 
         if exit_ok:
             break
@@ -847,6 +836,22 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
         close_gui=False,
     )
 
+    final_meter = meter_read(meter_fn)
+    rows = final_meter.get("rows", {})
+    terminal_failures = sum(
+        row.get("status") in {"failed", "writeback_failed_schema", "writeback_failed"}
+        for row in rows.values()
+    )
+    ctx.writeback_progress = {
+        "candidate": total_rows,
+        "completed": int(getattr(p_done, "n", 0)),
+        "failed": terminal_failures,
+        "skipped": int(final_meter.get("progress", {}).get("writeback_skipped", 0)),
+    }
+    tlog(
+        f"Writeback progress completed={ctx.writeback_progress['completed']}/{total_rows}, "
+        f"failed={terminal_failures}, skipped={ctx.writeback_progress['skipped']}"
+    )
     completion = recheck_scheduled_after_writeback(ctx)
     emit_pending_recheck_completion_summary(
         ctx,
@@ -868,7 +873,7 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
         ctx.run_status = "failed"
         observer.emit("run_failed", {"reason": "unclaimable_queue_sources"})
         tlog_warn("Queue blocked: unclaimable TODO sources retained; inspect pending files.")
-    elif completion["pending"] or completion["errors"]:
+    elif terminal_failures or completion["pending"] or completion["errors"]:
         ctx.run_status = "failed"
         observer.emit("run_failed", {"reason": "incomplete_writeback"})
         tlog_warn(

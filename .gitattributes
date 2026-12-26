@@ -236,3 +236,5 @@
 .codex/archive/*-20261216-ack-precompact.md -text
 
 .codex/archive/*-20261221-020607.md -text
+
+.codex/archive/*.md-20261226-050900.md -text

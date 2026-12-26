@@ -23,6 +23,8 @@ class StageDefinition:
     retry_source_on_route_miss: bool = False
     debug_print_llm_io: bool = False      # 是否印出送 LLM 與回傳內容
     debug_print_max_chars: int = 2000     # debug 輸出最大字元（<=0 代表完整輸出）
+    input_col: str = ""
+    model_spec: str | None = None
 
 
 @dataclass
@@ -117,6 +119,8 @@ def _as_stage_definition(item: Any, index: int) -> StageDefinition:
             retry_source_on_route_miss=retry_source_on_route_miss,
             debug_print_llm_io=debug_print_llm_io,
             debug_print_max_chars=debug_print_max_chars,
+            input_col=item.get("input_col", ""),
+            model_spec=item.get("model_spec"),
         )
     raise TypeError(f"不支援的 stage 型別: {type(item)!r}")
 
@@ -348,22 +352,33 @@ def resolve_stage_task(
     if route_key:
         mapped_raw = stage.route_map[route_key]
         if isinstance(mapped_raw, Mapping):
-            mapped_task = mapped_raw.get("task", mapped_raw.get("prompt", mapped_raw.get("template", "")))
+            mapped_task = mapped_raw.get(
+                "task_key", mapped_raw.get("task", mapped_raw.get("prompt", mapped_raw.get("template", "")))
+            )
             if mapped_task == "":
                 return mapped_raw, None
             mapped = str(mapped_task).strip()
         else:
             mapped = str(mapped_raw).strip()
 
-        if mapped.startswith("@taskSetting:"):
-            key = mapped.split(":", 1)[1].strip()
-            if task_setting and key in task_setting:
-                return _resolve_task_setting_entry(task_setting[key]), None
-            return "", f"task_key_missing:{key}"
-        if stage.route_value_mode == "task_key":
-            if task_setting and mapped in task_setting:
-                return _resolve_task_setting_entry(task_setting[mapped]), None
-            return "", f"task_key_missing:{mapped}"
+        key = (
+            mapped.split(":", 1)[1].strip() if mapped.startswith("@taskSetting:")
+            else mapped if stage.route_value_mode == "task_key"
+            or isinstance(mapped_raw, Mapping) and "task_key" in mapped_raw else None
+        )
+        if key is not None:
+            if not task_setting or key not in task_setting:
+                return "", f"task_key_missing:{key}"
+            resolved = _resolve_task_setting_entry(task_setting[key])
+            if not isinstance(mapped_raw, Mapping):
+                return resolved, None
+            # Keep the selected task renderer together with the route's input
+            # and model overrides. Resolving the key must not discard them.
+            if isinstance(resolved, Mapping):
+                overrides = {name: value for name, value in mapped_raw.items()
+                             if name not in {"task", "task_key", "prompt", "template"}}
+                return {**resolved, **overrides, "task_key": key}, None
+            return {**mapped_raw, "task": resolved, "task_key": key}, None
         if isinstance(mapped_raw, Mapping):
             out = dict(mapped_raw)
             out["task"] = mapped
