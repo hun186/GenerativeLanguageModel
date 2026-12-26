@@ -244,6 +244,11 @@ def _multistage_row_parallelism(ctx) -> int:
     return _endpoint_pool_parallelism(ctx)
 
 
+def _increment_writeback_skipped(meter):
+    progress = meter.setdefault("progress", {})
+    progress["writeback_skipped"] = progress.get("writeback_skipped", 0) + 1
+
+
 def produce_rows(
     ctx,
     rows_for_count: Iterable[Tuple[Any, str]],
@@ -335,12 +340,7 @@ def produce_rows(
                 f"[producer] pending recheck 命中：pk={pk} 已由其他程序完成，"
                 "略過本次切片/派工以節省算力。"
             )
-            if p_done is not None:
-                try: p_done.update(1)
-                except Exception: pass
-                if gui:
-                    try: gui.inc_done(1)
-                    except Exception: pass
+            meter_update(meter_fn, _increment_writeback_skipped)
             try:
                 record_pending_skip(ctx, pk)
                 mark_not_running(ctx, pk, state="completed")
@@ -479,12 +479,7 @@ def produce_rows(
                 if gui:
                     try: gui.inc_sched(1)
                     except Exception: pass
-                if p_done is not None:
-                    try: p_done.update(1)
-                    except Exception: pass
-                    if gui:
-                        try: gui.inc_done(1)
-                        except Exception: pass
+                meter_update(meter_fn, _increment_writeback_skipped)
                 # ★新增：空列也更新游標，避免 watchdog 判定「長時間無進度」
                 try:
                     meter_update(meter_fn, lambda d: d.setdefault("progress", {}).update({

@@ -134,7 +134,7 @@ def _table_sink(ctx, env):
                          input_path=env["input_path"], output_path=env["output_path"],
                         #input_path=getattr(ctx, "current_input_path", None) or getattr(ctx, "input_excel_file", ""),
                         #output_path=getattr(ctx, "current_output_path", None) or getattr(ctx, "output_excel_file", ""),
-                        main_sheet = "LLM_result",
+                        main_sheet=getattr(ctx, "target_sheet_name", None) or "LLM_result",
                          flush_main_every=10, flush_sub_every=10)
     else:
         return CSVSink(ctx, main_csv=env["output_path"])

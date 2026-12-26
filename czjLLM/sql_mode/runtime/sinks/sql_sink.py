@@ -17,6 +17,7 @@ class SqlSink:
         self.is_sqlite = is_sqlite
         self.conn = None
         self.cursor = None
+        self._row_writeback = False
         self._flatten_ready_sig = None   # ✨ 用來記錄已完成的 schema 簽章
 
     def open(self):
@@ -31,6 +32,24 @@ class SqlSink:
         else:
             self.conn = pyodbc.connect(self.ctx.sql_connection_string)
         self.cursor = self.conn.cursor()
+
+    def begin_writeback(self):
+        if self.is_sqlite:
+            self.conn.execute("BEGIN")
+        self._row_writeback = True
+
+    def confirm_writeback(self):
+        self.conn.commit()
+        self._row_writeback = False
+
+    def discard_unacknowledged_writeback(self):
+        self.conn.rollback()
+        self._row_writeback = False
+        self._flatten_ready_sig = None
+
+    def _commit_unless_row_writeback(self):
+        if not self._row_writeback:
+            self.conn.commit()
 
     def write_main(self, pk, result_text, update_time=None):
         # 支援單欄位字串（舊行為）與多欄位 dict（multi-stage writeback rules）
@@ -57,7 +76,7 @@ class SqlSink:
                 }, is_sqlite=self.is_sqlite, update_time=update_time)
             else:
                 upsert_single_value(self.ctx, self.cursor, pk, result_text, is_sqlite=self.is_sqlite, update_time=update_time)
-        self.conn.commit()
+        self._commit_unless_row_writeback()
 
     # ★ 這裡接上你原本的自動建/補子表 schema
     def ensure_flatten_schema(self, allowed_fields=None):
@@ -69,7 +88,7 @@ class SqlSink:
         if self._flatten_ready_sig == sig:
             return
         ensure_flatten_schema_op(self.ctx, self.cursor, self.is_sqlite)
-        self.conn.commit()
+        self._commit_unless_row_writeback()
         self._flatten_ready_sig = sig
             
     def fetch_input(self, pk):
@@ -98,17 +117,19 @@ class SqlSink:
             is_sqlite=self.is_sqlite,
         )
         # 同樣每批後 commit
-        self.conn.commit()
+        self._commit_unless_row_writeback()
     # ▶ 新增：顯式 flush，close() 前一定再保險一次
     def flush(self):
         try:
-            if self.conn:
+            if self.conn and not self._row_writeback:
                 self.conn.commit()
         except Exception:
             pass
 
     def close(self):
         try:
+            if self._row_writeback:
+                self.discard_unacknowledged_writeback()
             self.flush()
         except Exception:
             pass

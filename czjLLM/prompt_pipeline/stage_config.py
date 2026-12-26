@@ -77,6 +77,7 @@ def _normalize_stage_item(item: Any, index: int, defaults: dict[str, Any]) -> di
         "debug_print_llm_io": debug_print_llm_io,
         "debug_print_max_chars": debug_print_max_chars,
         "input_col": input_col,
+        "model_spec": item.get("model_spec", defaults.get("model_spec")),
     }
 
 

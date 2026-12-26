@@ -567,6 +567,7 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
     # repair the file), but do not print the identical error several times per
     # second.  A periodic reminder preserves observability for long runs.
     failure_log_state = {}
+    writeback_attempts = {}
     # Slice conflicts describe the completed artifact, not a writeback attempt.
     # If a retryable sink error keeps this item in the registry, recompute the
     # merge as needed but do not print the same audit block on every scan.
@@ -694,11 +695,6 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
         tlog_warn(f"⚠️ {terminal_code}; audit={audit_code}; operator review required")
         registry.remove(item_dir)
         merge_log_emitted_items.discard(item_dir)
-        if done_q is not None:
-            try:
-                done_q.put_nowait(1)
-            except Exception:
-                pass
         try:
             meter_update(
                 meter_fn,
@@ -714,6 +710,21 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
             )
         except Exception:
             pass
+
+    def _hold_writeback(item_dir, pk, status):
+        meter_update(
+            meter_fn,
+            lambda d: d["rows"].setdefault(str(pk), {}).update(
+                status=status, last_state_at=time.time(),
+            ),
+        )
+        try:
+            mark_not_running(ctx, pk, state=status)
+        except Exception:
+            tlog_warn("ROW_MERGER_WRITEBACK_STATUS_RELEASE_FAILED")
+        registry.remove(item_dir)
+        writeback_attempts.pop(item_dir, None)
+        merge_log_emitted_items.discard(item_dir)
 
     def _log_state_once(item_dir):
         todo_dir = os.path.join(item_dir, "TODO")
@@ -1149,6 +1160,9 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                     update_time = (datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                                    if ctx.record_update_time else None)
                     writeback_started = True
+                    begin_writeback = getattr(sink, "begin_writeback", None)
+                    if callable(begin_writeback):
+                        begin_writeback()
                     sink.write_main(pk, write_map, update_time)
                     tlog(f"📝 writeback source for pk={pk}: {'; '.join(source_logs)}")
 
@@ -1169,7 +1183,7 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                     # Excel/CSV may buffer data, skip missing PKs, or swallow
                     # I/O failures while returning normally from write_main.
                     # Their completion cannot be treated as durable success.
-                    if callable(confirm_writeback):
+                    if callable(confirm_writeback) and getattr(sink, "write_output", True):
                         try:
                             emit_quality_event(
                                 getattr(ctx, "llm_call_audit_path", ""),
@@ -1191,9 +1205,10 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                     except Exception as ex:
                         tlog_warn(f"⚠️ pending running console 釋放失敗（pk={pk}）：{ex}")
                     registry.remove(item_dir)
+                    writeback_attempts.pop(item_dir, None)
                     merge_log_emitted_items.discard(item_dir)
                     if done_q is not None:
-                        try: done_q.put_nowait(1)
+                        try: done_q.put_nowait(str(pk))
                         except Exception: pass
                     try:
                         meter_update(meter_fn, lambda d, _pk=pk: d["rows"].setdefault(str(_pk), {}).update({"status":"merged", "last_state_at": time.time()}))
@@ -1236,7 +1251,7 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                                 # buffer. Surface failure instead of misattributing.
                                 raise
                     msg = str(e)
-                    if "stage 寫回模式找不到可用 stage 輸出" in msg:
+                    if meta.get("status") != "ready_for_writeback" and "stage 寫回模式找不到可用 stage 輸出" in msg:
                         wait_key = (item_dir, pk)
                         if wait_key not in row_merger_watchdog_generic._stage_wait_logged:
                             tlog(
@@ -1269,6 +1284,19 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                             f"（相同錯誤最多每 {failure_log_interval:g} 秒提示一次）"
                         )
                         failure_log_state[failure_key] = now
+                    if meta.get("status") == "ready_for_writeback":
+                        attempts = writeback_attempts.get(item_dir, 0) + 1
+                        writeback_attempts[item_dir] = attempts
+                        if attempts >= 3:
+                            _hold_writeback(item_dir, pk, "writeback_failed")
+                            tlog_warn("ROW_MERGER_WRITEBACK_RETRIES_EXHAUSTED; stage artifacts retained")
+                        else:
+                            meter_update(
+                                meter_fn,
+                                lambda d: d["rows"].setdefault(str(pk), {}).update(
+                                    status="writeback_retry", last_state_at=time.time(),
+                                ),
+                            )
                     # 不要 raise；下一輪會再試
                     continue
 
