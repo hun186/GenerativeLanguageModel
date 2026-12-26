@@ -1,10 +1,22 @@
 from __future__ import annotations
 
+from importlib import import_module
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
+from GenerativeLanguageModel.czjLLM.model_configs import model_probe_utils
+
 from .fake_openai_server import FakeOpenAIServer
+
+
+# Load the startup catalog before test modules import job_config. Its default
+# discovery can send synthetic inference to configured private endpoints
+# before fixtures run. Offline cases provide their own explicit model specs.
+# Explicit probe tests still call the real discovery implementation.
+with patch.object(model_probe_utils, "filter_available_models", return_value={}):
+    import_module("GenerativeLanguageModel.czjLLM.modelConfig")
 
 
 @pytest.fixture

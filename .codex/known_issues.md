@@ -170,3 +170,7 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 - #313 v5 GUI and reset are fixture-scoped. Actual actor authorization, physical storage durability and H100 remain unverified.
 
 - #558: old intranet catalog 200/chat 404 and dispatch stall are uncorrelated. Gateway route, model, permissions and same-run Worker evidence remain to verify. Loopback tests are not intranet acceptance.
+
+## #562 physical evidence and replay scope
+
+The isolated filename collision is reproduced. The operator trace, deployed revision, effective YAML and filesystem are still unknown. Same-workspace resume verifies existing stage receipts. A new data-mode batch skips persisted results and schedules unconfirmed rows anew. For partial ES or CSV sidecar failures, inspect independent storage and retained stage artifacts. Keep #560 HOLD and #536 fixed at eda3d730.

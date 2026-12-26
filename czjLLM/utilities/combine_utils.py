@@ -712,7 +712,7 @@ def combine_api_finished_item(item: str, ctx, *, repair_merge_capture=None) -> s
         # -------------------------------------------------
         stage = "resolve-output-file"
 
-        main_name = item_p.name
+        main_name = getattr(ctx, "_combined_item_name", item_p.name)
         task_name = _resolve_task_suffix_for_filename(
             ctx
         )
@@ -867,6 +867,7 @@ def combine_api_finished_item(item: str, ctx, *, repair_merge_capture=None) -> s
             not debug_enabled
             and item_p.is_dir()
             and not hierarchical_resume_workspace
+            and not getattr(ctx, "_retain_combine_workspace", False)
         ):
             checkpoint(
                 "before-safe-rmtree",

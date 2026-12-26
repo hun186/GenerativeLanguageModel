@@ -119,23 +119,25 @@ def progress_drain(stop_event, done_q, p_done, gui=None, close_event=None):
     try: tlog("[drain] loop started")
     except Exception: pass
 
+    completed = set()
     try:
         while True:
             try:
-                _ = done_q.get(timeout=0.2)
-                try:
-                    with TQDM_LOCK:
-                        p_done.update(1)
-                except Exception:
-                    pass
-                if gui:
-                    try: gui.inc_done(1)
-                    except Exception: pass
+                pk = done_q.get(timeout=0.2)
+                if pk not in completed:
+                    completed.add(pk)
+                    try:
+                        with TQDM_LOCK:
+                            p_done.update(1)
+                    except Exception:
+                        pass
+                    if gui:
+                        try: gui.inc_done(1)
+                        except Exception: pass
                 done_q.task_done()
             except pyqueue.Empty:
                 if (close_event is not None and close_event.is_set()) and done_q.empty():
                     break
-            time.sleep(0.01)
     except Exception as ex:
         try: tlog_warn(f"[drain] 例外：{ex}")
         except Exception: pass
