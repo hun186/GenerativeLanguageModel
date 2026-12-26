@@ -195,4 +195,4 @@ def test_resolve_stage_task_tasksetting_marker_falls_back_to_global_tasksetting(
     task, err = resolve_stage_task(stage, {"route": "zh"}, task_setting=None)
 
     assert err is None
-    assert task == {**spec, "input_from": "original"}
+    assert task == {**spec, "input_from": "original", "task_key": key}

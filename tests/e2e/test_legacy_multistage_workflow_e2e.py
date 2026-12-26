@@ -340,7 +340,7 @@ def test_checked_in_poc_stage_definitions_resolve(filename, field):
     assert any(stage.route_by and stage.route_map for stage in definitions)
 
 
-def test_txt_resume_reuses_verified_stage_without_sending_it_again(fake_openai, monkeypatch, tmp_path):
+def _prepare_txt_workflow(tmp_path, monkeypatch, fake_openai):
     from czjLLM.utilities.path_utils import llm_channel_dir
 
     _prepare_cli(tmp_path, monkeypatch, fake_openai)
@@ -350,13 +350,19 @@ def test_txt_resume_reuses_verified_stage_without_sending_it_again(fake_openai, 
     source_dir.mkdir(parents=True)
     source = source_dir / "fixture.txt"
     source.write_text(ROWS["row-a"], encoding="utf-8")
-    _configure_responses(tmp_path, fake_openai)
-    fake_openai.fail_first("E2E_SUMMARY previous route", count=6, status=500)
+    return source
+
+
+def test_txt_resume_reuses_route_retry_after_ordinary_failure(fake_openai, monkeypatch, tmp_path):
+    source = _prepare_txt_workflow(tmp_path, monkeypatch, fake_openai)
+    _configure_responses(tmp_path, fake_openai, route_miss=True)
+    fake_openai.fail_first("ROUTE_CLASSIFICATION", count=2, status=500)
+    fake_openai.fail_first("E2E_SUMMARY previous route", count=4, status=500)
 
     with pytest.raises(RuntimeError, match="MULTISTAGE_INCOMPLETE: extract"):
         runpy.run_module(MODULE, run_name="__main__")
     assert source.is_file()
-    assert Counter(request["status"] for request in fake_openai.requests) == {200: 1, 500: 6}
+    assert Counter(request["status"] for request in fake_openai.requests) == {200: 2, 500: 6}
     assert not list(tmp_path.rglob("manifest.json"))
 
     resumed = runpy.run_module(MODULE, run_name="__main__")["ctx"]
@@ -366,7 +372,41 @@ def test_txt_resume_reuses_verified_stage_without_sending_it_again(fake_openai, 
     outputs = list(Path(resumed.llm_source_finished_dir).rglob("fixture_route_fixture.txt"))
     assert len(outputs) == 1
     assert outputs[0].read_text(encoding="utf-8").strip() == "SUMMARY::previous-fin"
-    assert len(fake_openai.requests) == 8
+    assert len(fake_openai.requests) == 9
     assert fake_openai.requests[-1]["status"] == 200
+    assert "E2E_SUMMARY previous route" in str(fake_openai.requests[-1]["body"])
+    assert not source.exists()
+    assert resumed._execution_budget.snapshot().in_use == 0
+
+
+def test_txt_resume_revalidates_a_new_worker_task_with_identical_prompts(
+    fake_openai, monkeypatch, tmp_path,
+):
+    source = _prepare_txt_workflow(tmp_path, monkeypatch, fake_openai)
+    _configure_responses(tmp_path, fake_openai)
+    fake_openai.fail_first("E2E_SUMMARY previous route", count=6, status=500)
+
+    for name in ("fixture-classify-a", "fixture-classify-b"):
+        monkeypatch.setitem(job_config.taskSetting, name, {
+            "CT_name": "Fixture classifier",
+            "template": lambda content: f"Choose ROUTE_CLASSIFICATION\n\n{content}",
+            "InputCutLen": 512,
+        })
+    path = tmp_path / "task.yaml"
+    config = job_config.load_config_from_file(config_path=str(path))
+    config["stages"][0]["task_key"] = "fixture-classify-a"
+    _write_yaml(path, config)
+    with pytest.raises(RuntimeError, match="MULTISTAGE_INCOMPLETE: extract"):
+        runpy.run_module(MODULE, run_name="__main__")
+    assert source.is_file()
+
+    config["stages"][0]["task_key"] = "fixture-classify-b"
+    _write_yaml(path, config)
+    resumed = runpy.run_module(MODULE, run_name="__main__")["ctx"]
+
+    classified = [request["body"]["messages"] for request in fake_openai.requests
+                  if "ROUTE_CLASSIFICATION" in str(request["body"])]
+    assert len(classified) == 2 and classified[0] == classified[1]
+    assert len(fake_openai.requests) == 9
     assert not source.exists()
     assert resumed._execution_budget.snapshot().in_use == 0

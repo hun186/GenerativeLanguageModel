@@ -1159,6 +1159,33 @@ def _collect_prompt_items(prompt_dir: str, main_name: str, ops: MergeOps) -> lis
     return sorted(set(prompt_items))
 
 
+def _effective_worker_task(ctx, task_override):
+    """Resolve the task name used by Worker response validation and repair."""
+    if not isinstance(task_override, Mapping):
+        return task_override
+
+    configured_pool = getattr(ctx, "taskSetting", None)
+    pools = [pool for pool in (configured_pool, taskSetting) if isinstance(pool, Mapping)]
+    task_key = str(task_override.get("task_key", "")).strip()
+    if task_key and any(task_key in pool for pool in pools):
+        return task_key
+
+    ct_name = str(task_override.get("CT_name", "")).strip()
+    for pool in pools:
+        for key, spec in pool.items():
+            if spec is task_override:
+                return str(key)
+        if ct_name:
+            for key, spec in pool.items():
+                if isinstance(spec, Mapping) and str(spec.get("CT_name", "")).strip() == ct_name:
+                    return str(key)
+
+    mapped_task = task_override.get("task", task_override.get("prompt", ""))
+    if not mapped_task and isinstance(task_override.get("template"), str):
+        mapped_task = task_override["template"]
+    return str(mapped_task).strip() or ct_name or str(task_override)
+
+
 def _call_llm_with_task_override(
     ops: MergeOps,
     items: list[str],
@@ -1168,46 +1195,8 @@ def _call_llm_with_task_override(
     debug_print_llm_io: bool = False,
     debug_print_max_chars: int = 2000,
 ):
-    """
-    相容舊介面：
-    - 新版 call_llm 可吃 task_override 參數
-    - 舊版沒有此參數時，暫時覆寫 ctx.task 後呼叫
-    """
-    effective_task = task_override
-    if isinstance(task_override, Mapping):
-        # worker job 需要可 pickle 的純文字 task；mapping(dict 含 lambda) 會在 MP 序列化時失敗。
-        # 先找 ctx.taskSetting；若 ES/CLI ctx 沒帶 taskSetting，回退到全域 taskSetting。
-        task_pools = []
-        ctx_task_setting = getattr(ctx, "taskSetting", None)
-        if isinstance(ctx_task_setting, Mapping):
-            task_pools.append(ctx_task_setting)
-        if isinstance(taskSetting, Mapping) and taskSetting is not ctx_task_setting:
-            task_pools.append(taskSetting)
-
-        found_key = ""
-        ct_name = str(task_override.get("CT_name", "")).strip()
-        for pool in task_pools:
-            for k, v in pool.items():
-                if v is task_override:
-                    found_key = str(k)
-                    break
-            if found_key:
-                break
-            for k, v in pool.items():
-                if isinstance(v, Mapping) and str(v.get("CT_name", "")).strip() == ct_name and ct_name:
-                    found_key = str(k)
-                    break
-            if found_key:
-                break
-
-        if found_key:
-            effective_task = found_key
-        else:
-            mapped_task = task_override.get("task", task_override.get("prompt", ""))
-            if not mapped_task and isinstance(task_override.get("template"), str):
-                mapped_task = task_override["template"]
-            effective_task = str(mapped_task).strip() or ct_name or str(task_override)
-
+    """Dispatch with the same effective task on current and older call interfaces."""
+    effective_task = _effective_worker_task(ctx, task_override)
     try:
         return ops.call_llm(
             items,
@@ -2085,12 +2074,14 @@ def _rebuild_full_restart_from_verified_source(
     return {item for item, _marker, _saved, _rebuilt in plans}
 
 
-def _stage_queue_namespace(item, stage_index, stage_name, generation, ctx, prompts):
-    """Bind one isolated queue to the exact rendered slice set and model."""
+def _stage_queue_namespace(item, stage_index, stage, generation, ctx, prompts, worker_task):
+    """Bind a queue to rendered inputs, model and effective Worker task."""
+
     model = {key: value for key, value in (getattr(ctx, "model_spec", None) or {}).items()
              if key != "api_key"}
     identity = json.dumps(
-        [stage_name, generation, model, getattr(ctx, "max_tokens", None), prompts],
+        [stage.name, stage.task_key, generation, worker_task, model,
+         getattr(ctx, "max_tokens", None), prompts],
         sort_keys=True, default=str, ensure_ascii=False,
     )
     return Path(item) / "_st" / str(stage_index) / digest_text(identity)[:24]
@@ -2788,10 +2779,13 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
         status = runtime[item].stages[stage_name]
         key = (item, stage_name)
         if status.last_error.startswith("route_miss:"):
-            retry_generations[key] = status.attempts
+            # Verified earlier generations replay the same route misses on
+            # resume. Ordinary Worker retries do not change this sequence.
+            retry_generations[key] = retry_generations.get(key, 0) + 1
         generation = (restart_generations[item], retry_generations.get(key, 0))
-        work = _stage_queue_namespace(item, stage_order.index(stage_name), stage_name,
-                                      generation, stage_ctx, prompts)
+        worker_task = _effective_worker_task(stage_ctx, task)
+        work = _stage_queue_namespace(item, stage_order.index(stage_name), stage_def,
+                                      generation, stage_ctx, prompts, worker_task)
         expected = _prepare_stage_queue(work, prompts)
         for queued in _root_txt_files(str(work / "TODO")):
             if queued.name in inputs:
@@ -2804,7 +2798,7 @@ def process_prompt_and_merge_multistage(ctx, file_path: str, ops: MergeOps | Non
             raise_if_execution_cancelled(ctx)
             _call_llm_with_task_override(
                 ops, [str(work)], stage_ctx, allow_to_retry=allow_retry,
-                task_override=task, debug_print_llm_io=debug_enabled,
+                task_override=worker_task, debug_print_llm_io=debug_enabled,
                 debug_print_max_chars=debug_max_chars,
             )
         raise_if_execution_cancelled(ctx)

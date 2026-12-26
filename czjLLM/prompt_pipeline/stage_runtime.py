@@ -375,9 +375,10 @@ def resolve_stage_task(
             # Keep the selected task renderer together with the route's input
             # and model overrides. Resolving the key must not discard them.
             if isinstance(resolved, Mapping):
-                return {**resolved, **{k: v for k, v in mapped_raw.items()
-                                       if k not in {"task", "task_key", "prompt", "template"}}}, None
-            return {**mapped_raw, "task": resolved}, None
+                overrides = {name: value for name, value in mapped_raw.items()
+                             if name not in {"task", "task_key", "prompt", "template"}}
+                return {**resolved, **overrides, "task_key": key}, None
+            return {**mapped_raw, "task": resolved, "task_key": key}, None
         if isinstance(mapped_raw, Mapping):
             out = dict(mapped_raw)
             out["task"] = mapped
