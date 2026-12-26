@@ -15,7 +15,7 @@ GitHub [#562](https://github.com/hun186/GenerativeLanguageModel/issues/562) 的�
 python -m pytest -q tests/e2e/test_legacy_multistage_workflow_e2e.py -m e2e
 ```
 
-請求送往執行器本機的 OpenAI 相容 HTTP fixture。ES 連接記憶體 fixture，SQLite 與 Excel 使用暫存資料。測試核對進入 RUNNING、階段輸入、請求次數、模型覆寫、階段合併、寫回計數、獨立讀回和資源釋放。Windows Hosted CI 執行同一測試檔，Linux Hosted CI 在整套離線 E2E 中執行。
+離線測試在載入模組時停用預設模型清單的探測。實際 Workflow 請求送往執行器本機的 OpenAI 相容 HTTP fixture。ES 連接記憶體 fixture，SQLite 與 Excel 使用暫存資料。測試核對進入 RUNNING、階段輸入、請求次數、模型覆寫、階段合併、寫回計數、獨立讀回和資源釋放。Windows Hosted CI 執行同一測試檔，Linux Hosted CI 在整套離線 E2E 中執行。
 
 ## 最小實機驗收
 
