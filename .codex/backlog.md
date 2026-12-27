@@ -143,10 +143,8 @@
 - Exact pre-closeout archive backlog.md-20261206-central05-closeout.md (ee8bf238811bc1a577ebf5ffeb490a281d45d41d); old checklists retained there.
 - [x] #354 disposable integrated inspection and CAS proof merged f6c4f7f; no runtime dispatch, authenticated receipts or production ledger. Pre-compaction backlog: .codex/archive/backlog.md-20261206-102115.md.
 - [x] Central Web repair methods #470 merged 07ead29, mixed-version fixtures; physical acceptance separate.
-- [x] Central repair analysis #471 merged 3dfbfea: bounded v3 compatibility, exact-head gates passed.
-- [x] #472 LLM-assisted success method attribution merged ea3ffe8; exact-head gates passed.
-- [x] #473 document schema ratio merged 4595052; exact-head gates passed. Retain #393/#394 until remaining requirements reconciled.
-- [x] #474 190d863 terminal history; #475 5303ccc SQLite; #476 5e8e135 capacity; #477 fbe0720 path; #478 c58e6fd reopen; #479 72f99b2 append; #480 d3feaf9 writer; #481 fe1f921 metrics; #482 777ed877 aggregate. All exact-head gates passed.
+- [x] #471–473 accepted. #393/#394 retained pending requirement reconciliation.
+- [x] #474–482 accepted with exact-head gates. Original commits are in the pre-edit archive.
 - [x] #483–504 accepted history capture, V2 store, writer/IPC/query/browser and H1–H4B. Exact commits in precompact archive. [x] #505/#507/#508 H4C/H5A/B. [x] #509–511 H5C–E. [ ] H5F/G and H6 physical UAT; see activation plan.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
@@ -173,5 +171,6 @@
 
 - [x] #563 merge accepted at e31406514f74d1275bba829247d267e4fc447959, with exact-head CI, CENTRAL-05, scan and formal review.
 - [ ] #562 physical acceptance: capture the sanitized old-PoC execution receipt using docs/usage/legacy_multistage_workflow_acceptance.md. #560 HOLD and #536 pinned at eda3d730.
-- [ ] #564: measure large-batch Excel/CSV per-row confirmation I/O on isolated Linux/Windows copies. Preserve independently readable, acknowledged rows and restart recovery.
+- [x] #564 synthetic Excel/CSV Linux and Windows measurements, with capped-run receipts in docs/maintenance/table_writeback_benchmark_564.md. Performance changes await owner prioritization and a separate design decision.
 - Exact prior backlog: backlog.md-20261226-230344.md (c21fe77158ff62c8ecac41aa2d1955b9546bcdab).
+- Exact pre-edit backlog: backlog.md-20261227-090359.md (65a3ea8a0252e07ca1612ab2257dce4bf0887408).
