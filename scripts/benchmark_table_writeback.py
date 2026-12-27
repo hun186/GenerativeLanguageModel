@@ -108,7 +108,7 @@ def read_disk(main):
     return main_rows, sorted(side_rows)
 
 
-def verify(main, requested, committed, detail, allow_pending_detail=False):
+def verify(main, requested, committed, detail, pending_detail_rows=0):
     main_rows, side_rows = read_disk(main)
     expected_main = [
         (row, source_value(row), result_value(row) if row < committed else "", STAMP if row < committed else "")
@@ -121,16 +121,19 @@ def verify(main, requested, committed, detail, allow_pending_detail=False):
     ] if detail else []
     assert main_rows == expected_main, "main keys, sources, results, timestamps or pending rows differ"
     pending_detail = False
-    if allow_pending_detail and committed < requested and side_rows != expected_side:
-        expected_side.extend((committed, ordinal, entry["event"], entry["description"])
-                             for ordinal, entry in enumerate(records(committed), 1))
+    if pending_detail_rows and side_rows != expected_side:
+        expected_side.extend(
+            (row, ordinal, entry["event"], entry["description"])
+            for row in range(committed, committed + pending_detail_rows)
+            for ordinal, entry in enumerate(records(row), 1)
+        )
         pending_detail = True
     assert side_rows == expected_side, "detail records missing, duplicated or changed"
     digest = sha256(json.dumps([main_rows, side_rows], ensure_ascii=False).encode()).hexdigest()
     receipt = {"main_rows": len(main_rows), "committed_rows": committed,
                "detail_rows": len(side_rows), "sha256": digest}
     if pending_detail:
-        receipt["pending_detail_rows"] = 2
+        receipt["pending_detail_rows"] = 2 * pending_detail_rows
     return receipt
 
 
@@ -176,7 +179,10 @@ class Measurements:
         def measured(data, path, *args, **kwargs):
             started = time.perf_counter()
             result = function(data, path, *args, **kwargs)
-            if self.main.suffix == ".xlsx":
+            if self.main.suffix == ".xlsx" and isinstance(data, dict):
+                name = "workbook"
+                self.counters["workbook_sheet_updates"] += len(data)
+            elif self.main.suffix == ".xlsx":
                 name = "workbook_main_sheet" if kwargs.get("sheet_name") == MAIN else "workbook_detail_sheet"
             else:
                 name = "csv_detail" if "Events" in Path(path).name else "csv_main"
@@ -196,6 +202,11 @@ class Measurements:
         writes = "write_dataframe_sheet" if self.main.suffix == ".xlsx" else "write_dataframe"
         with ExitStack() as stack:
             stack.enter_context(patch.object(self.sink_module, writes, self.wrap_serialization(getattr(self.sink_module, writes))))
+            grouped_writer = getattr(self.sink_module, "write_dataframe_sheets", None)
+            if grouped_writer is not None:
+                stack.enter_context(patch.object(
+                    self.sink_module, "write_dataframe_sheets", self.wrap_serialization(grouped_writer),
+                ))
             if os.name == "nt" and self.main.suffix == ".xlsx":
                 from openpyxl.worksheet._writer import WorksheetWriter
 
@@ -315,6 +326,8 @@ def measure(args, main):
     def operation():
         sink = make_sink()
         confirmed_mode = callable(getattr(sink, "confirm_writeback", None))
+        if args.batch_rows > 1 and not getattr(sink, "supports_writeback_batch", False):
+            raise ValueError("this sink revision supports only single-row benchmark groups")
         sink.open()
         if args.recovery:
             assert confirmed_mode and detail and args.rows >= 2
@@ -347,6 +360,7 @@ def measure(args, main):
         processed = 0
         reason = "complete"
         publication_error = None
+        unacknowledged = 0
         while processed < args.rows:
             if time.perf_counter() - started >= args.seconds:
                 reason = "time_cap"
@@ -357,7 +371,11 @@ def measure(args, main):
             if processed % 10 == 0 and shutil.disk_usage(main.parent).free < FREE_FLOOR:
                 reason = "disk_free_floor"
                 break
-            stage_row(sink, processed, confirmed_mode)
+            group_rows = min(args.rows - processed, args.batch_rows)
+            if confirmed_mode:
+                sink.begin_writeback()
+            for row in range(processed, processed + group_rows):
+                stage_row(sink, row, False)
             if confirmed_mode:
                 try:
                     sink.confirm_writeback()
@@ -366,26 +384,29 @@ def measure(args, main):
                     reason = "publication_error"
                     publication_error = {"type": type(error).__name__, "errno": error.errno,
                                          "winerror": getattr(error, "winerror", None)}
+                    unacknowledged = group_rows
                     break
-            processed += 1
+            processed += group_rows
         loop_seconds = time.perf_counter() - started
         sink.close()
         return {"processed_rows": processed, "confirmed_rows": processed if confirmed_mode else 0,
-                "loop_seconds": loop_seconds, "stop": reason, "publication_error": publication_error}
+                "loop_seconds": loop_seconds, "stop": reason, "publication_error": publication_error,
+                "unacknowledged_rows": unacknowledged}
 
     receipt = meters.run(operation)
     proc = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), "--verify", str(main),
          "--rows", str(args.rows), "--committed", str(receipt["processed_rows"])] +
         (["--main-only"] if not detail else []) +
-        (["--allow-pending-detail"] if detail and not is_excel and receipt["stop"] == "publication_error" else []),
+        (["--pending-detail-rows", str(receipt["unacknowledged_rows"])]
+         if detail and not is_excel and receipt["stop"] == "publication_error" else []),
         check=True, capture_output=True, text=True,
     )
     return {
         "revision": revision, "platform": platform.platform(), "python": platform.python_version(),
         "pandas": pd.__version__, "openpyxl": openpyxl.__version__, "psutil": psutil.__version__,
         "format": args.format, "detail": detail, "fixture_rows": args.rows, "configured_buffer": args.buffer,
-        "isolated_sink_import": True,
+        "isolated_sink_import": True, "batch_rows": args.batch_rows,
         "time_cap_seconds": args.seconds, "disk_free_floor_bytes": FREE_FLOOR,
         "fixture_disk_cap_bytes": FIXTURE_DISK_CAP,
         "input_bytes": input_bytes, **receipt,
@@ -408,18 +429,22 @@ def cli():
     parser.add_argument("--format", choices=("csv", "xlsx"))
     parser.add_argument("--rows", type=int, required=True)
     parser.add_argument("--buffer", type=int, default=10)
+    parser.add_argument("--batch-rows", type=int, default=1,
+                        help="Commit this many immediately available rows per publication")
     parser.add_argument("--seconds", type=float, default=120)
     parser.add_argument("--main-only", action="store_true")
     parser.add_argument("--recovery", action="store_true")
     parser.add_argument("--verify", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--committed", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--allow-pending-detail", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--pending-detail-rows", type=int, default=0, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.verify:
-        print(json.dumps(verify(args.verify, args.rows, args.committed, not args.main_only, args.allow_pending_detail)))
+        print(json.dumps(verify(args.verify, args.rows, args.committed, not args.main_only, args.pending_detail_rows)))
         return
     if not all((args.repo, args.scratch, args.format)) or min(args.rows, args.buffer, args.seconds) <= 0:
         parser.error("provide --repo, --scratch, --format and positive limits")
+    if not 1 <= args.batch_rows <= 100 or (args.recovery and args.batch_rows != 1):
+        parser.error("batch rows must be 1–100 (single-row groups for --recovery)")
     args.repo = args.repo.resolve()
     sys.path.insert(0, str(args.repo))
     args.scratch.mkdir(parents=True, exist_ok=True)
