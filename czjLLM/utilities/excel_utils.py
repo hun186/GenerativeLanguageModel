@@ -27,10 +27,12 @@ def read_dataframe(file_path: str, nrows: int = None, table_name: str = None, sh
                 print(f"📑 指定讀取工作表：{sheet_name}")
                 df = pd.read_excel(file_path, sheet_name=sheet_name, nrows=nrows)
             else:
-                xls = pd.ExcelFile(file_path)
-                first_sheet = xls.sheet_names[0] if xls.sheet_names else "Sheet1"
-                print(f"⚠️ 未設定 source_sheet_name，改讀第一個工作表：{first_sheet}")
-                df = pd.read_excel(file_path, sheet_name=first_sheet, nrows=nrows)
+                # The resumed run must be able to replace this workbook on
+                # Windows, where an open ZIP reader can block the rename.
+                with pd.ExcelFile(file_path) as workbook:
+                    first_sheet = workbook.sheet_names[0] if workbook.sheet_names else "Sheet1"
+                    print(f"⚠️ 未設定 source_sheet_name，改讀第一個工作表：{first_sheet}")
+                    df = workbook.parse(first_sheet, nrows=nrows)
 
         elif ext == ".csv":
             try:

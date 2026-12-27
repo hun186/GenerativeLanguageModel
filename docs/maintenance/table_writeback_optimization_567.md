@@ -19,7 +19,7 @@ table_writeback_max_wait_seconds: 0.5
 
 ## 合成量測
 
-使用 #564 的原始 fixture、讀回驗證和資源計數。每列一筆 JSON 結果及兩筆代表性明細。基線為 #563 逐列確認版 `e31406514f74d1275bba829247d267e4fc447959`，優化執行碼為 `2e8f301dcc5545092de13a2719ea2a2e0c149fc4`。同平台比較採相同環境，Excel／CSV 在標準 Windows NTFS runner 分開執行。表格每格為「確認列數／總秒數」。1,000 列案例上限 75 秒，10,000 列上限 90 秒，允許在途發布完成。所有上限案例的列數與吞吐皆為已發布並獨立讀回的前綴。[#564 原始量測](https://github.com/hun186/GenerativeLanguageModel/issues/564#issuecomment-8116729422) · [Windows 原生 NTFS](https://github.com/hun186/GenerativeLanguageModel/actions/runs/52120723339)
+使用 #564 的原始 fixture、讀回驗證和資源計數。每列一筆 JSON 結果及兩筆代表性明細。基線為 #563 逐列確認版 `e31406514f74d1275bba829247d267e4fc447959`，優化執行碼為 `2e8f301dcc5545092de13a2719ea2a2e0c149fc4`。正式 Windows CI 後續也補上未指定工作表時的 reader 關閉及子程序套件搜尋路徑。量測使用指定工作表的分支，與上述修正分離。同平台比較採相同環境，Excel／CSV 在標準 Windows NTFS runner 分開執行。表格每格為「確認列數／總秒數」。1,000 列案例上限 75 秒，10,000 列上限 90 秒，允許在途發布完成。所有上限案例的列數與吞吐皆為已發布並獨立讀回的前綴。[#564 原始量測](https://github.com/hun186/GenerativeLanguageModel/issues/564#issuecomment-8116729422) · [Windows 原生 NTFS](https://github.com/hun186/GenerativeLanguageModel/actions/runs/52120723339)
 
 | 平台／格式 | 100 列基線 | 100 列批次 1 | 100 列批次 25 | 1,000 列基線 | 1,000 列批次 1 | 1,000 列批次 5 | 1,000 列批次 25 | 1,000 列批次 50 | 10,000 列批次 25 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -243,6 +243,12 @@ def test_restart_after_process_exit_at_main_publication(
     target, gui_completed = _configure(
         tmp_path, fmt, fake_openai, monkeypatch, count=2, batch_rows=2,
     )
+    # pytest establishes the package import root in the parent process.
+    # The standalone Python invocation needs the checkout's parent as well.
+    repo = Path(__file__).resolve().parents[2]
+    python_path = os.pathsep.join(filter(None, (
+        str(repo), str(repo.parent), os.environ.get("PYTHONPATH", ""),
+    )))
     result = subprocess.run(
         [
             sys.executable, "-c",
@@ -253,7 +259,7 @@ def test_restart_after_process_exit_at_main_publication(
             str(tmp_path), str(target), json.dumps(fake_openai.model_spec), phase,
         ],
         capture_output=True, text=True, encoding="utf-8",
-        env={**os.environ, "PYTHONUTF8": "1", "GLM_UI_MODE": "off"},
+        env={**os.environ, "PYTHONPATH": python_path, "PYTHONUTF8": "1", "GLM_UI_MODE": "off"},
         timeout=65,
     )
     assert result.returncode == 86, result.stderr[-6000:] + result.stdout[-6000:]
