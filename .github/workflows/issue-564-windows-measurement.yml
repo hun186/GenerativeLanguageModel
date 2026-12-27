@@ -1,0 +1,92 @@
+name: Issue 564 Windows measurement
+
+on:
+  push:
+    branches: [codex/issue-564-windows-measurement]
+
+permissions:
+  contents: read
+
+jobs:
+  sink-writeback:
+    name: Native Windows ${{ matrix.format }} measurement
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [csv, xlsx]
+    env:
+      PYTHONUTF8: 1
+      OPENPYXL_LXML: "False"
+      FORMAT: ${{ matrix.format }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned offline benchmark dependencies
+        run: python -m pip install numpy==1.24.1 pandas==2.0.1 openpyxl==3.1.5 psutil==5.9.5 colorama==0.4.6 tqdm==4.65.0
+      - name: Measure both production sink revisions on NTFS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $before = Join-Path $env:RUNNER_TEMP 'glm-before'
+          $after = Join-Path $env:RUNNER_TEMP 'glm-after'
+          $scratch = Join-Path $env:RUNNER_TEMP 'sink-scratch'
+          $results = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'sink-results')
+          git worktree add --detach $before 3b4e68ef4268f7fd804c6367c46e19caa41d6f44
+          if ($LASTEXITCODE -ne 0) { throw 'before checkout failed' }
+          git worktree add --detach $after e31406514f74d1275bba829247d267e4fc447959
+          if ($LASTEXITCODE -ne 0) { throw 'after checkout failed' }
+          $drive = (Split-Path -Qualifier $env:RUNNER_TEMP).TrimEnd(':')
+          $volume = Get-Volume -DriveLetter $drive
+          if ($volume.FileSystem -ne 'NTFS') { throw 'fixture volume must be NTFS' }
+          $hostInfo = @{
+            windows = [Environment]::OSVersion.VersionString
+            core_count = [Environment]::ProcessorCount
+            cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+            memory_bytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+            file_system = $volume.FileSystem
+            image = $env:ImageOS
+            image_version = $env:ImageVersion
+          } | ConvertTo-Json -Compress
+          Write-Output "ENVIRONMENT $hostInfo"
+          $hostInfo | Set-Content -Encoding utf8 (Join-Path $results.FullName 'environment.json')
+
+          function Measure-Case($Name, $Repo, $Rows, $Seconds, [string[]]$Options = @()) {
+            $receipt = python scripts/benchmark_table_writeback.py --repo $Repo --scratch $scratch --format $env:FORMAT --rows $Rows --seconds $Seconds @Options
+            if ($LASTEXITCODE -ne 0) { throw "measurement or readback failed: $Name" }
+            $receipt | ConvertFrom-Json | Out-Null
+            $receipt | Set-Content -Encoding utf8 (Join-Path $results.FullName "$Name.json")
+            Write-Output "RECEIPT $Name $receipt"
+          }
+
+          Measure-Case "recovery-$env:FORMAT" $after 4 15 @('--recovery')
+          foreach ($repeat in 1..3) {
+            if ($repeat -eq 2) {
+              Measure-Case "after-$env:FORMAT-100-r$repeat" $after 100 90
+              Measure-Case "before-$env:FORMAT-100-r$repeat" $before 100 90
+            } else {
+              Measure-Case "before-$env:FORMAT-100-r$repeat" $before 100 90
+              Measure-Case "after-$env:FORMAT-100-r$repeat" $after 100 90
+            }
+          }
+          Measure-Case "before-$env:FORMAT-100-main" $before 100 60 @('--main-only')
+          Measure-Case "after-$env:FORMAT-100-main" $after 100 60 @('--main-only')
+          Measure-Case "before-$env:FORMAT-1000" $before 1000 240
+          Measure-Case "after-$env:FORMAT-1000" $after 1000 240
+          Measure-Case "before-$env:FORMAT-10000" $before 10000 90
+          Measure-Case "after-$env:FORMAT-10000" $after 10000 90
+          if ($env:FORMAT -eq 'xlsx') {
+            Measure-Case 'before-xlsx-100-eager' $before 100 90 @('--buffer', '1')
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue-564-windows-${{ matrix.format }}
+          path: ${{ runner.temp }}/sink-results/
+          retention-days: 7
