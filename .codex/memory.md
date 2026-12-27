@@ -139,12 +139,12 @@
 - #443/#446 capacity and denial tests passed, PR cap 10. #457–468 archived. Scoped review decision in AGENTS.md and #468 comment 7441083556.
 - Exact pre-closeout archive memory.md-20261206-central05-closeout.md (15bb8383321763478a7aa64e0013cff5c537b143); backlog snapshot also preserved. Historical pending labels superseded only for verified core delivery.
 - 2026-12-06: #469 1fb471b; #373 8f563df; #371 cb956dc; #372 1964cda; #355/#352/#353 merged with applicable gates. #457–468 and #389 closed without merge, history retained. #372 credential regression passed; real provider A/B and physical acceptance pending, defaults unchanged.
-- 2026-12-06: #354 merged f6c4f7f after exact-head CI/scan/Review and ten fixtures; disposable only. Compaction preserves full preceding memory and backlog at .codex/archive/memory.md-20261206-102115.md and .codex/archive/backlog.md-20261206-102115.md; original blob SHAs f3f61485b9c977e18548e99a8934d6de917ea977, c2d953ab0c658f08302c51f43bdc7fd3aa0d9af9; open requirements retained.
+- #354 merged f6c4f7f, exact gates passed, disposable scope. Archives memory.md-20261206-102115.md (f3f61485b9c977e18548e99a8934d6de917ea977) and backlog.md-20261206-102115.md (c2d953ab0c658f08302c51f43bdc7fd3aa0d9af9).
 - #470 merged 07ead29 with CI, scan, formal review and ten fixtures. V1 reads and config-bound fallback preserved. #393/#394 scope reconciliation pending.
 - Central #471–511 accepted through H5E. Commit detail archived. H5F #517 had no initial write-heavy ready-rate gain, H5G paired read candidate. History default OFF. Physical UAT and activation open.
 - Exact archive at 5e8e135f96188a293f67474f27cdd2dfec93e3c4: memory.md-20261207-010400.md (a55bb8a5f32ae713df8ef3a4323fe924e7f508a6), backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
-- LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
+- LAN #485–489 accepted with exact gates. Physical Windows/Docker UAT, topology/firewall and deployment pending. #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
 - Exact precompact .codex/archive/memory.md-20261207-lan-precompact.md (3c89b427b9531f57fe7b69c6e9fa58cf381947b4); full previous contents retained, no gate changes.
 
 - P0 #512–516 merged (5a084dff, cfd6714c, d2ca267e, 62e19dbb, e0a7ff9e); exact-head CI/scan/Review and ten fixtures; Docker bridge TLS PASS. Physical LAN/Windows UAT, one-way sync and rollout pending. LAN runbook.
@@ -161,12 +161,12 @@
 
 - #557 merged at 80b9708; postmerge CI 50449793755 passed. #313 v5 audited reset, read-only CLI/Tk and H100 checklist candidate: 332 local tests passed, including real pipeline and process exits.
 
-- #558 separates catalog, model existence and inference. 234 local regressions covered loopback Ollama/OpenAI, exact-model dispatch, GUI projection, lease/Worker compatibility and archives. Runbook: docs/usage/model_endpoint_diagnostic.md. Intranet causality pending.
+- #558 catalog and inference are separate. 234 local regressions passed. Intranet causality pending. Runbook: docs/usage/model_endpoint_diagnostic.md.
 - Exact pre-edit archives: memory.md-20261221-020607.md (48eb4125021336225432465867d6fb8e1470f51f); known_issues.md-20261221-020607.md (2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb).
 
 ## 2026-12-26 — #562 legacy routed Workflow
 
-Fresh main 3b4e68ef reproduced the Worker Success collision and false 2/2 on isolated SQLite. PR #563 isolated stage queues, verified staged output, scoped route retries, reused POSIX threads for Stage SDK batches, and counted acknowledged final writes. Red/green Worker/SDK replay, resume, subprocess and Row Merger details are in the exact pre-closeout archive.
+Main 3b4e68ef reproduced the Success collision and false completion. #563 isolated queues, validated stage output and counted acknowledged writes. Full replay evidence in the #563 archive.
 
 - #563 owner-authorized squash e31406514f74d1275bba829247d267e4fc447959 has the same Git tree as candidate 696505bf96febddd2da5b01815dbf622f011bfff. Exact candidate CI 51985605512 (4/4, CENTRAL-05 10/10), scan 51985605509, clean formal review comment 8099529013 and zero unresolved threads.
 - Post-merge CI 52021797201 passed (4/4, CENTRAL-05 10/10). Secret Scan 52021797315 passed. Both Cloud worktrees synced cleanly. AARM receipt: #562 comment 8099481523. Physical PoC acceptance remains open. #560 HOLD at ed6c15fa; #536 pinned at eda3d730. #564 tracks Excel/CSV per-row writeback I/O.
@@ -177,3 +177,6 @@ Fresh main 3b4e68ef reproduced the Worker Success collision and false 2/2 on iso
 - #565 owner-authorized squash c34dd9daaae81c21e5f16919b8f8c607935721b3 matches reviewed 9897e50f3d31ce38355b777dcd325c0186d3eaf4 tree. CI 52053305145, scan 52053305106, clean formal review 8116382291. Push CI 52084767018 passed (4/4, CENTRAL-05 10/10), scan 52084766997 passed.
 - #564 synthetic Linux/NTFS sink measurement and readback in docs/maintenance/table_writeback_benchmark_564.md. #562 physical UAT open, #560 HOLD and #536 pinned.
 - Exact prior files: memory.md-20261227-090359.md (889460282ef06099c95cd8adfa9d147c8b6ae5fc) and backlog.md-20261227-090359.md (65a3ea8a0252e07ca1612ab2257dce4bf0887408). Git blobs verified against #565 main.
+
+- #566 evidence formally reviewed at 6ac5a9221099619ec697a442a5d18dac2ce56810, CI 52086776464, scan 52086776397, receipt 8122171039. #567 table-only grouped writer and bounded ACK candidate with Linux/NTFS evidence in docs/maintenance/table_writeback_optimization_567.md.
+- Archive-first compaction in #567, exact prior Git blobs memory.md-20261227-141305.md (6b1b573107a26dbfc7a53b4c10f76cfe4a9dcf49), backlog.md-20261227-141305.md (03af98da2c29e1d791de11f84815383a4dab85cb), api_contract.md-20261227-141305.md (2ea31b892f2a1675ce553767cc22f7ce82342303). #562 physical UAT open, #560 HOLD and #536 pinned.

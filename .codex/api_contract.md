@@ -189,9 +189,10 @@ Accepted through #239; historical chronology is archived.
 - 05E4C/F central_pki_recovery_state capture/verify; archive, CA, state pins; exit0 match/3 unavailable; no live restore.
 - Dec3 CENTRAL archive references: .codex/archive/central-20261203-recovery-index.md; exact snapshot api_contract.md-20261203-recovery-index.md (21f00694155407cd6036e28239d82b6341b41cb3).
 - 05E4G central_pki_offline_recovery --destination --confirm-offline-recovery + four pins; exit0 recovered/3 unavailable; no service start/live restore.
-- LAN candidate GLM_WEB_BIND (private IPv4 or explicit 0.0.0.0) only for LAN, --lan-bind daemon flag; GLM_WEB_HOST remains exact advertised IPv4/SAN/Host/Origin. Legacy digest unchanged for same bind; independent bind uses lan-v2.
-- #313 disposable v5 `manual_reset_target` returns the current review target. `transition(operation="manual_reset")` requires a target-bound `ManualResetApproval` and the pinned authority key. `read_manual_reset_audit` resolves an exact private scope and action. The read-only status tool accepts scoped input over stdin. Schema and workflow are in `docs/usage/quality_retry_offline_operator.md`.
+- LAN private IPv4 or explicit 0.0.0.0 via GLM_WEB_BIND or --lan-bind. GLM_WEB_HOST is exact advertised IPv4/SAN/Host/Origin. Legacy bind keeps digest, independent bind uses lan-v2.
+- #313 v5 `manual_reset_target` returns the review target. Reset requires a target-bound `ManualResetApproval` and pinned authority. `read_manual_reset_audit` queries scoped actions. See docs/usage/quality_retry_offline_operator.md.
 - #558: catalog hit admits an exact model/URL with inference unverified; fallback chat requires valid 2xx completion. ModelEndpoint logs separate probe phases from inference and show origin, HTTP status and fixed reason.
 
 ## #562 legacy explicit stage compatibility
 Existing stages, stage_cfg and stage_config_file forms use the same resolver. A stage or route entry may select a named model_spec. Route overrides survive task-key resolution. A row completes only after every stage succeeds and the sink commits or acknowledges all required writes.
+- #567 Table YAML: `table_writeback_batch_rows` 1–100 (25), `table_writeback_max_wait_seconds` 0.01–5 (0.5). ACK follows final publication. Archive api_contract.md-20261227-141305.md (2ea31b892f2a1675ce553767cc22f7ce82342303).

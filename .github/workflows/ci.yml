@@ -231,7 +231,7 @@ jobs:
         env:
           PYTHONNOUSERSITE: "1"
         timeout-minutes: 8
-        run: python -m pytest -q tests/e2e/test_legacy_multistage_workflow_e2e.py --basetemp "$env:RUNNER_TEMP\glm562" --maxfail=1
+        run: python -m pytest -q tests/e2e/test_legacy_multistage_workflow_e2e.py tests/e2e/test_table_writeback_batch_e2e.py --basetemp "$env:RUNNER_TEMP\glm562" --maxfail=1
 
       - name: Verify Windows ThreadPool round completion order and timeout safety
         shell: pwsh
