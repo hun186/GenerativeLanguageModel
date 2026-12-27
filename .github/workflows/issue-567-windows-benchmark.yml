@@ -1,0 +1,81 @@
+name: Issue 567 Windows benchmark
+
+on:
+  push:
+    branches: [codex/issue-567-windows-benchmark]
+
+permissions:
+  contents: read
+
+jobs:
+  sink-writeback:
+    name: Native Windows ${{ matrix.format }} measurement
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [csv, xlsx]
+    env:
+      PYTHONUTF8: 1
+      OPENPYXL_LXML: "False"
+      FORMAT: ${{ matrix.format }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned offline benchmark dependencies
+        run: python -m pip install numpy==1.24.1 pandas==2.0.1 openpyxl==3.1.5 psutil==5.9.5 colorama==0.4.6 tqdm==4.65.0
+      - name: Measure both production sink revisions on NTFS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $before = Join-Path $env:RUNNER_TEMP 'glm-567-before'
+          $after = Join-Path $env:RUNNER_TEMP 'glm-567-after'
+          $scratch = Join-Path $env:RUNNER_TEMP 'sink-567-scratch'
+          $results = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'sink-results')
+          git worktree add --detach $before e31406514f74d1275bba829247d267e4fc447959
+          if ($LASTEXITCODE -ne 0) { throw 'before checkout failed' }
+          git worktree add --detach $after 2e8f301dcc5545092de13a2719ea2a2e0c149fc4
+          if ($LASTEXITCODE -ne 0) { throw 'after checkout failed' }
+          $drive = (Split-Path -Qualifier $env:RUNNER_TEMP).TrimEnd(':')
+          $volume = Get-Volume -DriveLetter $drive
+          if ($volume.FileSystem -ne 'NTFS') { throw 'fixture volume must be NTFS' }
+          $hostInfo = @{
+            windows = [Environment]::OSVersion.VersionString
+            core_count = [Environment]::ProcessorCount
+            cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+            memory_bytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+            file_system = $volume.FileSystem
+            image = $env:ImageOS
+            image_version = $env:ImageVersion
+          } | ConvertTo-Json -Compress
+          Write-Output "ENVIRONMENT $hostInfo"
+          $hostInfo | Set-Content -Encoding utf8 (Join-Path $results.FullName 'environment.json')
+
+          function Measure-Case($Name, $Repo, $Rows, $Seconds, [string[]]$Options = @()) {
+            $receipt = python scripts/benchmark_table_writeback.py --repo $Repo --scratch $scratch --format $env:FORMAT --rows $Rows --seconds $Seconds @Options
+            if ($LASTEXITCODE -ne 0) { throw "measurement or readback failed: $Name" }
+            $receipt | ConvertFrom-Json | Out-Null
+            $receipt | Set-Content -Encoding utf8 (Join-Path $results.FullName "$Name.json")
+            Write-Output "RECEIPT $Name $receipt"
+          }
+
+          Measure-Case "$env:FORMAT-100-original" $before 100 40
+          Measure-Case "$env:FORMAT-100-writer" $after 100 40
+          Measure-Case "$env:FORMAT-100-b25" $after 100 40 @('--batch-rows', '25')
+          Measure-Case "$env:FORMAT-1000-original" $before 1000 75
+          foreach ($batch in 1, 5, 25, 50) {
+            Measure-Case "$env:FORMAT-1000-b$batch" $after 1000 75 @('--batch-rows', "$batch")
+          }
+          Measure-Case "$env:FORMAT-10000-b25" $after 10000 90 @('--batch-rows', '25')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue-567-windows-${{ matrix.format }}
+          path: ${{ runner.temp }}/sink-results/
+          retention-days: 7
