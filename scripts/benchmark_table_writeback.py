@@ -8,6 +8,7 @@ import csv
 from datetime import datetime
 from hashlib import sha256
 import importlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -249,7 +250,14 @@ class Measurements:
 def measure(args, main):
     is_excel = main.suffix == ".xlsx"
     module_name = "sql_mode.runtime.sinks.excel_sink" if is_excel else "tabular_mode.runtime.sinks.csv_sink"
-    module = importlib.import_module(f"czjLLM.{module_name}")
+    # Load the exact production sink without starting the SQL orchestrator's
+    # import-time model catalog discovery. The sink's own dependencies are real.
+    qualified = f"czjLLM.{module_name}"
+    module_path = args.repo.joinpath(*qualified.split(".")).with_suffix(".py")
+    spec = importlib.util.spec_from_file_location(qualified, module_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     revision = subprocess.check_output(["git", "-C", str(args.repo), "rev-parse", "HEAD"], text=True).strip()
     source = Path(module.__file__).resolve()
     assert source.is_relative_to(args.repo), (source, args.repo)
@@ -342,6 +350,7 @@ def measure(args, main):
         "revision": revision, "platform": platform.platform(), "python": platform.python_version(),
         "pandas": pd.__version__, "openpyxl": openpyxl.__version__, "psutil": psutil.__version__,
         "format": args.format, "detail": detail, "fixture_rows": args.rows, "configured_buffer": args.buffer,
+        "isolated_sink_import": True,
         "time_cap_seconds": args.seconds, "disk_free_floor_bytes": FREE_FLOOR,
         "fixture_disk_cap_bytes": FIXTURE_DISK_CAP,
         "input_bytes": input_bytes, **receipt,
@@ -351,7 +360,13 @@ def measure(args, main):
     }
 
 
+def block_network(event, _args):
+    if event in {"socket.connect", "socket.connect_ex", "socket.getaddrinfo", "socket.sendto"}:
+        raise RuntimeError(f"network is disabled for the writeback benchmark ({event})")
+
+
 def cli():
+    sys.addaudithook(block_network)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path)
     parser.add_argument("--scratch", type=Path)
