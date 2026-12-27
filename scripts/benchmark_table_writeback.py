@@ -108,7 +108,7 @@ def read_disk(main):
     return main_rows, sorted(side_rows)
 
 
-def verify(main, requested, committed, detail):
+def verify(main, requested, committed, detail, allow_pending_detail=False):
     main_rows, side_rows = read_disk(main)
     expected_main = [
         (row, source_value(row), result_value(row) if row < committed else "", STAMP if row < committed else "")
@@ -120,9 +120,18 @@ def verify(main, requested, committed, detail):
         for ordinal, entry in enumerate(records(row), 1)
     ] if detail else []
     assert main_rows == expected_main, "main keys, sources, results, timestamps or pending rows differ"
+    pending_detail = False
+    if allow_pending_detail and committed < requested and side_rows != expected_side:
+        expected_side.extend((committed, ordinal, entry["event"], entry["description"])
+                             for ordinal, entry in enumerate(records(committed), 1))
+        pending_detail = True
     assert side_rows == expected_side, "detail records missing, duplicated or changed"
     digest = sha256(json.dumps([main_rows, side_rows], ensure_ascii=False).encode()).hexdigest()
-    return {"main_rows": len(main_rows), "committed_rows": committed, "detail_rows": len(side_rows), "sha256": digest}
+    receipt = {"main_rows": len(main_rows), "committed_rows": committed,
+               "detail_rows": len(side_rows), "sha256": digest}
+    if pending_detail:
+        receipt["pending_detail_rows"] = 2
+    return receipt
 
 
 class Measurements:
@@ -150,11 +159,18 @@ class Measurements:
             sizes[key] += size
         self.peak["temp_bytes"] = max(self.peak["temp_bytes"], sizes["temp"])
         self.peak["files_bytes"] = max(self.peak["files_bytes"], sum(sizes.values()))
+        self.observe_rss()
+
+    def observe_rss(self):
         self.peak["rss_bytes"] = max(self.peak["rss_bytes"], self.process.memory_info().rss)
 
     def sample(self):
         while not self.stop.wait(SAMPLE_SECONDS):
-            self.snapshot()
+            if os.name == "nt":
+                # Avoid opening file metadata concurrently with NTFS replace.
+                self.observe_rss()
+            else:
+                self.snapshot()
 
     def wrap_serialization(self, function):
         def measured(data, path, *args, **kwargs):
@@ -180,6 +196,16 @@ class Measurements:
         writes = "write_dataframe_sheet" if self.main.suffix == ".xlsx" else "write_dataframe"
         with ExitStack() as stack:
             stack.enter_context(patch.object(self.sink_module, writes, self.wrap_serialization(getattr(self.sink_module, writes))))
+            if os.name == "nt" and self.main.suffix == ".xlsx":
+                from openpyxl.worksheet._writer import WorksheetWriter
+
+                original_cleanup = WorksheetWriter.cleanup
+
+                def observe_xml_then_cleanup(writer):
+                    self.snapshot()
+                    return original_cleanup(writer)
+
+                stack.enter_context(patch.object(WorksheetWriter, "cleanup", observe_xml_then_cleanup))
             if hasattr(self.sink_module, "staged_file_write"):
                 atomic = importlib.import_module("czjLLM.utilities.atomic_io")
                 original_stage = self.sink_module.staged_file_write
@@ -320,6 +346,7 @@ def measure(args, main):
         started = time.perf_counter()
         processed = 0
         reason = "complete"
+        publication_error = None
         while processed < args.rows:
             if time.perf_counter() - started >= args.seconds:
                 reason = "time_cap"
@@ -332,18 +359,26 @@ def measure(args, main):
                 break
             stage_row(sink, processed, confirmed_mode)
             if confirmed_mode:
-                sink.confirm_writeback()
+                try:
+                    sink.confirm_writeback()
+                except OSError as error:
+                    sink.discard_unacknowledged_writeback()
+                    reason = "publication_error"
+                    publication_error = {"type": type(error).__name__, "errno": error.errno,
+                                         "winerror": getattr(error, "winerror", None)}
+                    break
             processed += 1
         loop_seconds = time.perf_counter() - started
         sink.close()
         return {"processed_rows": processed, "confirmed_rows": processed if confirmed_mode else 0,
-                "loop_seconds": loop_seconds, "stop": reason}
+                "loop_seconds": loop_seconds, "stop": reason, "publication_error": publication_error}
 
     receipt = meters.run(operation)
     proc = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), "--verify", str(main),
          "--rows", str(args.rows), "--committed", str(receipt["processed_rows"])] +
-        (["--main-only"] if not detail else []),
+        (["--main-only"] if not detail else []) +
+        (["--allow-pending-detail"] if detail and not is_excel and receipt["stop"] == "publication_error" else []),
         check=True, capture_output=True, text=True,
     )
     return {
@@ -378,9 +413,10 @@ def cli():
     parser.add_argument("--recovery", action="store_true")
     parser.add_argument("--verify", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--committed", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--allow-pending-detail", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.verify:
-        print(json.dumps(verify(args.verify, args.rows, args.committed, not args.main_only)))
+        print(json.dumps(verify(args.verify, args.rows, args.committed, not args.main_only, args.allow_pending_detail)))
         return
     if not all((args.repo, args.scratch, args.format)) or min(args.rows, args.buffer, args.seconds) <= 0:
         parser.error("provide --repo, --scratch, --format and positive limits")
