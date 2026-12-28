@@ -4,7 +4,6 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from typing import Iterable, Tuple, Any, Optional
 
-from czjLLM.es_mode.runtime.document_claims import ESDocumentClaims
 from czjLLM.job_manager.console_ui import tlog_warn,tlog
 from czjLLM.utilities.processing_quality import emit_quality_event
 from czjLLM.prompt_pipeline.pipeline_controller import producer_backpressure_wait
@@ -272,6 +271,8 @@ def produce_rows(
     rows_for_count = _maybe_block_shuffle_rows(ctx, rows_for_count)
     es_claims = None
     if getattr(ctx, "mode", None) == "es" and not explicit_stage_flow(ctx):
+        from czjLLM.es_mode.runtime.document_claims import ESDocumentClaims
+
         try:
             es_claims = ESDocumentClaims.for_context(ctx)
         except (ValueError, KeyError, OSError) as exc:
