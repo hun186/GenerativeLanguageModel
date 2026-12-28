@@ -46,6 +46,44 @@ class _SinkStub:
         return None
 
 
+def test_cancelled_final_scan_refreshes_a_recent_running_queue_receipt(tmp_path, monkeypatch):
+    import threading
+    import czjLLM.sql_mode.runtime.row_merger_generic as module
+
+    item = tmp_path / "item"
+    item.mkdir()
+    source = tmp_path / "source" / "doc.txt"
+    source.parent.mkdir()
+    source.write_text("source", encoding="utf-8")
+    combined = tmp_path / "combined.txt"
+    combined.write_text("finished result", encoding="utf-8")
+    registry = _RegistryStub(str(item), {
+        "pk": "doc", "temp_txt": str(source), "CombBackFN": str(combined),
+    })
+    sink = _SinkStub()
+    stop = threading.Event()
+    ctx = SimpleNamespace(output_col="result", record_update_time=False,
+                          flatten_json_output=False, llm_source_dir=str(source.parent),
+                          llm_source_backup_dir=str(tmp_path / "backup"))
+    meter = tmp_path / "meter.json"
+    meter.write_text(json.dumps({"rows": {"doc": {"queue_pending": 0, "queue_running": 1}}}),
+                     encoding="utf-8")
+
+    def drain_then_stop(_delay):
+        assert not sink.writes
+        meter.write_text(json.dumps({"rows": {"doc": {"queue_pending": 0, "queue_running": 0}}}),
+                         encoding="utf-8")
+        ctx._endpoint_admission_paused = True
+        stop.set()
+
+    monkeypatch.setattr(module, "time", SimpleNamespace(
+        monotonic=lambda: 10.0, time=module.time.time, sleep=drain_then_stop,
+    ))
+    row_merger_watchdog_generic(ctx, registry, str(meter), stop, sink)
+    assert registry.removed
+    assert sink.writes == [("doc", {"result": "finished result"}, None)]
+
+
 def test_row_merger_writes_when_combined_exists_even_if_todo_remaining(tmp_path: Path):
     item_dir = tmp_path / "prompt_item"
     todo_dir = item_dir / "TODO"

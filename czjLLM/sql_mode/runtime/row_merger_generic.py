@@ -1069,7 +1069,7 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                 if receipt_guard_enabled:
                     if queue_receipt_rows is None:
                         now = time.monotonic()
-                        if now < next_receipt_read_at:
+                        if not blocked_terminal and now < next_receipt_read_at:
                             continue
                         next_receipt_read_at = now + 1.0
                         try:
