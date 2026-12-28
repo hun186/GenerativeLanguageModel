@@ -171,8 +171,9 @@
 
 - [x] #563 merge accepted at e31406514f74d1275bba829247d267e4fc447959, with exact-head CI, CENTRAL-05, scan and formal review.
 - [ ] #562 physical acceptance: capture the sanitized old-PoC execution receipt using docs/usage/legacy_multistage_workflow_acceptance.md. #560 HOLD and #536 pinned at eda3d730.
-- [x] #564 synthetic Excel/CSV Linux and Windows measurements, with capped-run receipts in docs/maintenance/table_writeback_benchmark_564.md. Performance changes await owner prioritization and a separate design decision.
+- [x] #564 synthetic Linux and NTFS evidence merged in #566. Capped-run receipts and next design tracked in #567.
 - Exact prior backlog: backlog.md-20261226-230344.md (c21fe77158ff62c8ecac41aa2d1955b9546bcdab).
 - Exact pre-edit backlog: backlog.md-20261227-090359.md (65a3ea8a0252e07ca1612ab2257dce4bf0887408).
-- [ ] #567 table writeback candidate. Evidence covers Excel grouped serialization and bounded ACK, with owner acceptance tracked in #567.
+- [x] #567 implemented and accepted in #568 (1ff7b0c7afcf). Main verification receipt 8134366388.
 - Exact pre-edit backlog: backlog.md-20261227-141305.md (03af98da2c29e1d791de11f84815383a4dab85cb).
+- Exact pre-edit backlog: backlog.md-20261228-003030.md (befa91974917246795e37c809c8f1bfb3c4be8bb).

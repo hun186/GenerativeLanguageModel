@@ -138,7 +138,7 @@
 - 2026-12-06 CENTRAL-05 #423–456 accepted on main `13c8ad9f39188171e442001945118aa45b805814`; CI 47608875027 and scan 47608875024 passed, formal Codex clean, zero unresolved threads, fixture job 145953708217 passed 10/10. Physical UAT and activation remain open.
 - #443/#446 capacity and denial tests passed, PR cap 10. #457–468 archived. Scoped review decision in AGENTS.md and #468 comment 7441083556.
 - Exact pre-closeout archive memory.md-20261206-central05-closeout.md (15bb8383321763478a7aa64e0013cff5c537b143); backlog snapshot also preserved. Historical pending labels superseded only for verified core delivery.
-- 2026-12-06: #469 1fb471b; #373 8f563df; #371 cb956dc; #372 1964cda; #355/#352/#353 merged with applicable gates. #457–468 and #389 closed without merge, history retained. #372 credential regression passed; real provider A/B and physical acceptance pending, defaults unchanged.
+- #469, #373, #371, #372, #355/#352/#353 accepted. #457–468 and #389 archived without merge. #372 real provider A/B and physical acceptance pending, defaults unchanged.
 - #354 merged f6c4f7f, exact gates passed, disposable scope. Archives memory.md-20261206-102115.md (f3f61485b9c977e18548e99a8934d6de917ea977) and backlog.md-20261206-102115.md (c2d953ab0c658f08302c51f43bdc7fd3aa0d9af9).
 - #470 merged 07ead29 with CI, scan, formal review and ten fixtures. V1 reads and config-bound fallback preserved. #393/#394 scope reconciliation pending.
 - Central #471–511 accepted through H5E. Commit detail archived. H5F #517 had no initial write-heavy ready-rate gain, H5G paired read candidate. History default OFF. Physical UAT and activation open.
@@ -159,7 +159,7 @@
 
 - #313 #550–555 merged, main fadaaa4d; v4 send hold, no runtime caller. Process-exit and read-only recovery candidates; authority, audited reset, retention/recovery, news_test read-only impact, H100/Windows and #293 owner/config gates open. #536 frozen. Archives: memory.md-20261216-merge-ci-precompact.md (2d12956781425a1a107bd8b960e4b622292ac70c); memory.md-20261216-merged-settlement-precompact.md (234982ea7c95d085a65ff83bd7be8161111adae9); memory.md-20261216-settlement-ci-reconcile.md (ace2023fa2d7e31a84c536354c610a7005fe27c8). memory.md-20261216-ack-precompact.md (8d409bc38bcdc76d4a0447afe8b15e41849bb2a5).
 
-- #557 merged at 80b9708; postmerge CI 50449793755 passed. #313 v5 audited reset, read-only CLI/Tk and H100 checklist candidate: 332 local tests passed, including real pipeline and process exits.
+- #557 merged 80b9708, push CI 50449793755 passed. #313 v5 audited reset and H100 candidate passed 332 local tests.
 
 - #558 catalog and inference are separate. 234 local regressions passed. Intranet causality pending. Runbook: docs/usage/model_endpoint_diagnostic.md.
 - Exact pre-edit archives: memory.md-20261221-020607.md (48eb4125021336225432465867d6fb8e1470f51f); known_issues.md-20261221-020607.md (2cb507bd4a3f37764579f4dab9b7ba40eba7c8cb).
@@ -168,15 +168,21 @@
 
 Main 3b4e68ef reproduced the Success collision and false completion. #563 isolated queues, validated stage output and counted acknowledged writes. Full replay evidence in the #563 archive.
 
-- #563 owner-authorized squash e31406514f74d1275bba829247d267e4fc447959 has the same Git tree as candidate 696505bf96febddd2da5b01815dbf622f011bfff. Exact candidate CI 51985605512 (4/4, CENTRAL-05 10/10), scan 51985605509, clean formal review comment 8099529013 and zero unresolved threads.
-- Post-merge CI 52021797201 passed (4/4, CENTRAL-05 10/10). Secret Scan 52021797315 passed. Both Cloud worktrees synced cleanly. AARM receipt: #562 comment 8099481523. Physical PoC acceptance remains open. #560 HOLD at ed6c15fa; #536 pinned at eda3d730. #564 tracks Excel/CSV per-row writeback I/O.
+- #563 merged e31406514f74d1275bba829247d267e4fc447959 from reviewed 696505bf96febddd2da5b01815dbf622f011bfff. Exact gates passed; receipt 8099481523.
+- #563 push CI 52021797201 and scan 52021797315 passed. #562 physical UAT open, #560 HOLD ed6c15fa, #536 pinned eda3d730.
 - Archive-first compaction: memory.md-20261226-230344.md (2b123ed03c9456bcd0ab6e8380745175f1170d89) and backlog.md-20261226-230344.md (c21fe77158ff62c8ecac41aa2d1955b9546bcdab) verified byte-for-byte against the merge commit.
 
 ## #565 and #564 follow-through
 
-- #565 owner-authorized squash c34dd9daaae81c21e5f16919b8f8c607935721b3 matches reviewed 9897e50f3d31ce38355b777dcd325c0186d3eaf4 tree. CI 52053305145, scan 52053305106, clean formal review 8116382291. Push CI 52084767018 passed (4/4, CENTRAL-05 10/10), scan 52084766997 passed.
+- #565 merged c34dd9daaae81c21e5f16919b8f8c607935721b3. Exact review and pre/post-merge checks passed, receipt 8116587545.
 - #564 synthetic Linux/NTFS sink measurement and readback in docs/maintenance/table_writeback_benchmark_564.md. #562 physical UAT open, #560 HOLD and #536 pinned.
 - Exact prior files: memory.md-20261227-090359.md (889460282ef06099c95cd8adfa9d147c8b6ae5fc) and backlog.md-20261227-090359.md (65a3ea8a0252e07ca1612ab2257dce4bf0887408). Git blobs verified against #565 main.
 
-- #566 evidence formally reviewed at 6ac5a9221099619ec697a442a5d18dac2ce56810, CI 52086776464, scan 52086776397, receipt 8122171039. #567 table-only grouped writer and bounded ACK candidate with Linux/NTFS evidence in docs/maintenance/table_writeback_optimization_567.md.
+- #564/#567 synthetic Linux and NTFS evidence: docs/maintenance/table_writeback_benchmark_564.md and docs/maintenance/table_writeback_optimization_567.md.
 - Archive-first compaction in #567, exact prior Git blobs memory.md-20261227-141305.md (6b1b573107a26dbfc7a53b4c10f76cfe4a9dcf49), backlog.md-20261227-141305.md (03af98da2c29e1d791de11f84815383a4dab85cb), api_contract.md-20261227-141305.md (2ea31b892f2a1675ce553767cc22f7ce82342303). #562 physical UAT open, #560 HOLD and #536 pinned.
+
+## #566 and #568 accepted on main
+
+- #566 merged f266746a6fc5c710b6ac6e2cc0594432f1a7515f with the original reviewed file tree. Push CI 52192699416 and scan 52192699415 passed.
+- #568 merged 1ff7b0c7afcf6ba2364e7547b51aa17c6598c8b6 from 1bb61229075797c320cf00abeab554b30ecb7a26. Tree 336843d8887411d20eb25b0f8e0af4c59a4e5762 also matches the prior review. CI 52192831031 passed (4/4, 10/10). Push CI 52195196291 passed (4/4, 10/10). Push scan 52195196261 and formal review 8134038897 passed. Receipt 8134366388.
+- Exact pre-edit archives: memory.md-20261228-003030.md (ca1f540235669b3a908b76ecb21e58e9dc3dbc99), backlog.md-20261228-003030.md (befa91974917246795e37c809c8f1bfb3c4be8bb). #562 physical UAT open, #560 HOLD, #536 pinned.
