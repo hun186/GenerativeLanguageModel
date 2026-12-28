@@ -23,11 +23,27 @@ def _digest(parts):
 
 
 def _pid_scope():
+    machine = socket.gethostname()
+    if os.name == "nt":
+        import winreg
+
+        # Windows psutil reconstructs boot time from wall clock and uptime;
+        # independent processes can receive different values in one boot.
+        # Use the stable local machine identity. Process creation time in
+        # each receipt still distinguishes a reused PID across boots.
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography",
+            0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+        ) as key:
+            machine_guid, value_type = winreg.QueryValueEx(key, "MachineGuid")
+        if value_type != winreg.REG_SZ or not machine_guid:
+            raise ValueError("Windows machine identity unavailable")
+        return _digest((machine, machine_guid))
     namespace = None
     if sys.platform.startswith("linux"):
         ns = Path("/proc/self/ns/pid").stat()
         namespace = (ns.st_dev, ns.st_ino)
-    return _digest((socket.gethostname(), psutil.boot_time(), namespace))
+    return _digest((machine, psutil.boot_time(), namespace))
 
 
 
