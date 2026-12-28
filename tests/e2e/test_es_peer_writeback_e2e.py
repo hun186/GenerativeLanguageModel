@@ -147,7 +147,7 @@ def _run_cli(shared, root, endpoint):
         model_read_timeout = int(os.environ.get("GLM_TEST_ES_MODEL_READ", "60"))
         patch.setattr(job_config, "modelSetting", {
             "peer-fixture": dict(base_url=[endpoint], model_name="e2e-model",
-                                 api_key="e2e-dummy-key", n_process=3, num_ctx=1024,
+                                 api_key="dummy-es-peer-fixture", n_process=3, num_ctx=1024,
                                  llm_max_retries=0, llm_read_timeout_sec=model_read_timeout,
                                  llm_round_timeout_sec=model_read_timeout + 15, on_premises=False),
         })
