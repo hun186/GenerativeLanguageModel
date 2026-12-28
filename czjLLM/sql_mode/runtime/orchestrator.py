@@ -631,6 +631,10 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
         if A and queue_claim_blocked_event.is_set():
             terminal_queue_claim_blocked = True
             break
+        if A and getattr(ctx, "_endpoint_admission_paused", False):
+            # The capped Consumer drained active calls before parking TODO.
+            # The merger's final scan can still retire already confirmed rows.
+            break
         B = (out_now <= 0)                      # 無未完成（pending+running）
         C = False                               # 先別急著用舊的 registry 清空判斷，下面會放寬
 

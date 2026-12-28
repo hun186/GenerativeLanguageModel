@@ -20,8 +20,9 @@ def test_exploration_only_chooses_available_endpoint(tmp_path, monkeypatch):
     first, token = claim(urls, tmp_path)
     second, _ = claim(urls, tmp_path)
     assert (first, second) == tuple(urls)
-    with pytest.raises(lb.EndpointCapacityUnavailable):
+    with pytest.raises(lb.EndpointCapacityUnavailable) as failure:
         claim(urls, tmp_path)
+    assert failure.value.reason == "ENDPOINT_CAPACITY_FULL"
     lb.release_url_load(first, PGMSubDir=str(tmp_path), lease_token=token)
     assert claim(urls, tmp_path)[0] == first
 
@@ -58,8 +59,19 @@ def test_capped_lock_contention_never_randomly_dispatches(tmp_path, monkeypatch)
     def busy(*args, **kwargs):
         raise TimeoutError("lock busy")
     monkeypatch.setattr(lb, "_acquire_file_lock", busy)
-    with pytest.raises(lb.EndpointCapacityUnavailable):
+    with pytest.raises(lb.EndpointCapacityUnavailable) as failure:
         claim(["http://a.invalid/v1"], tmp_path)
+    assert failure.value.reason == "ENDPOINT_LEASE_LOCK_BUSY"
+
+
+def test_lease_publication_timeout_is_not_an_admission_defer(tmp_path, monkeypatch):
+    def fail_write(*_args, **_kwargs):
+        raise TimeoutError("lease ledger write timed out")
+
+    monkeypatch.setattr(lb, "atomic_write_json", fail_write)
+    with pytest.raises(TimeoutError, match="lease ledger write") as failure:
+        claim(["http://a.invalid/v1"], tmp_path)
+    assert not isinstance(failure.value, lb.EndpointCapacityUnavailable)
 
 
 def test_corrupt_lease_file_fails_closed(tmp_path):

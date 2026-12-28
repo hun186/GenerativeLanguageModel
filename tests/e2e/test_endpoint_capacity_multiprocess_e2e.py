@@ -25,7 +25,7 @@ def short_run_root(tmp_path_factory):
     return tmp_path_factory.mktemp("w")
 
 
-def _run_cli(shared, job, endpoint):
+def _run_cli(shared, job, endpoint, read_timeout):
     # The existing E2E setup disables deployment catalog discovery.
     from tests.e2e import conftest  # noqa: F401
     from czjLLM.infrastructure.ollama_lb import EndpointCapacityUnavailable
@@ -53,7 +53,7 @@ def _run_cli(shared, job, endpoint):
                 "num_ctx": 1024,
                 "max_concurrent_per_endpoint": 1,
                 "llm_max_retries": 0,
-                "llm_read_timeout_sec": 35,
+                "llm_read_timeout_sec": int(read_timeout),
                 "llm_round_timeout_sec": 50,
                 "on_premises": False,
             },
@@ -96,8 +96,8 @@ def _run_cli(shared, job, endpoint):
         }), encoding="utf-8")
 
 
-def _start_job(stack, root, shared, fake_openai, *keys):
-    root.mkdir()
+def _start_job(stack, root, shared, fake_openai, *keys, read_timeout=35):
+    root.mkdir(exist_ok=True)
     source, target = root / "source.csv", root / "output.csv"
     with source.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
@@ -115,7 +115,7 @@ def _start_job(stack, root, shared, fake_openai, *keys):
     output = stack.enter_context((root / "cli.log").open("wb"))
     process = subprocess.Popen([
         sys.executable, "-m", "tests.e2e.test_endpoint_capacity_multiprocess_e2e",
-        str(shared), str(root), fake_openai.base_url,
+        str(shared), str(root), fake_openai.base_url, str(read_timeout),
     ], env={**os.environ, "PYTHONPATH": python_path, "PYTHONUTF8": "1"},
         stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
 
@@ -152,7 +152,7 @@ def _finish(root, process):
 
 def _read_results(root):
     with (root / "output.csv").open(encoding="utf-8-sig", newline="") as stream:
-        return {row["id"]: row["analysis"] for row in csv.DictReader(stream)}
+        return {row["id"]: row["analysis"].rstrip("\r\n") for row in csv.DictReader(stream)}
 
 
 def test_two_cli_runs_resume_after_shared_endpoint_deadline(tmp_path, fake_openai):
@@ -181,6 +181,8 @@ def test_two_cli_runs_resume_after_shared_endpoint_deadline(tmp_path, fake_opena
         results = [_finish(first, a), _finish(second, b)]
 
     assert results[0]["pid"] != results[1]["pid"]
+    assert "ENDPOINT_ADMISSION_DEFERRED reason=ENDPOINT_CAPACITY_FULL" in _log_tail(second)
+    assert "WORKER_PRECALL_EXCEPTION" not in _log_tail(second)
     assert [r["status"] for r in results] == ["completed", "completed"], _log_tail(second)
     assert [r["progress"]["completed"] for r in results] == [1, 1]
     assert _read_results(first) == {"holder": "holder-written"}
@@ -190,6 +192,108 @@ def test_two_cli_runs_resume_after_shared_endpoint_deadline(tmp_path, fake_opena
     assert not list(tmp_path.rglob("RUNNING/*.txt"))
     ledger = json.loads((shared / "logs" / "base_url_load.json").read_text(encoding="utf-8"))
     assert all(not entry["leases"] for entry in ledger.values())
+
+
+def test_two_cli_runs_can_cancel_deferred_work_and_restart(tmp_path, fake_openai):
+    shared = tmp_path / "runtime"
+    shared.mkdir()
+    first, second = tmp_path / "a", tmp_path / "b"
+    in_flight, release = Event(), Event()
+
+    def reply(prompt):
+        if "holder" in prompt:
+            in_flight.set()
+            release.wait(timeout=30)
+            return "holder-written"
+        return "waiter-written"
+
+    fake_openai.response_for_prompt = reply
+    with ExitStack() as stack:
+        a = _start_job(stack, first, shared, fake_openai, "holder")
+        stack.callback(release.set)
+        assert in_flight.wait(timeout=20), _log_tail(first)
+        b = _start_job(stack, second, shared, fake_openai, "waiter")
+        _wait_for(second, lambda: "ENDPOINT_ADMISSION_DEFERRED" in _log_tail(second))
+        (second / "cancel").touch()
+        cancelled = _finish(second, b)
+        assert cancelled["status"] == "cancelled", _log_tail(second)
+        assert cancelled["progress"]["completed"] == 0
+        assert len(fake_openai.requests) == 1
+        assert list(second.rglob("TODO/*.txt"))
+        assert not list(second.rglob("RUNNING/*.txt"))
+        ledger = json.loads((shared / "logs" / "base_url_load.json").read_text(encoding="utf-8"))
+        assert sum(len(entry["leases"]) for entry in ledger.values()) == 1
+        release.set()
+        assert _finish(first, a)["status"] == "completed"
+        (second / "cancel").unlink()
+        again = _start_job(stack, second, shared, fake_openai, "waiter")
+        assert _finish(second, again)["progress"]["completed"] == 1
+
+    assert _read_results(second) == {"waiter": "waiter-written"}
+    assert len(fake_openai.requests) == 2
+    assert not list(tmp_path.rglob("RUNNING/*.txt"))
+
+
+def test_two_cli_runs_with_independent_lease_scopes_do_not_share_capacity(tmp_path, fake_openai):
+    first, second = tmp_path / "a", tmp_path / "b"
+    first_scope, second_scope = tmp_path / "scope-a", tmp_path / "scope-b"
+    first_scope.mkdir()
+    second_scope.mkdir()
+    in_flight, second_active, release = Event(), Event(), Event()
+
+    def reply(prompt):
+        (in_flight if "holder" in prompt else second_active).set()
+        release.wait(timeout=28)
+        return "written"
+
+    fake_openai.response_for_prompt = reply
+    with ExitStack() as stack:
+        a = _start_job(stack, first, first_scope, fake_openai, "holder")
+        stack.callback(release.set)
+        assert in_flight.wait(timeout=20), _log_tail(first)
+        b = _start_job(stack, second, second_scope, fake_openai, "waiter")
+        assert second_active.wait(timeout=20), _log_tail(second)
+        assert fake_openai.peak_active_requests == 2
+        assert not (second / "deadline").exists()
+        release.set()
+        assert _finish(first, a)["progress"]["completed"] == 1
+        assert _finish(second, b)["progress"]["completed"] == 1
+
+    assert _read_results(first) == {"holder": "written"}
+    assert _read_results(second) == {"waiter": "written"}
+
+
+def test_two_cli_runs_preserve_actual_transport_uncertainty(tmp_path, fake_openai):
+    shared = tmp_path / "runtime"
+    shared.mkdir()
+    first, second = tmp_path / "a", tmp_path / "b"
+    response_started, release = Event(), Event()
+
+    def reply(prompt):
+        if "uncertain" in prompt:
+            response_started.set()
+            release.wait(timeout=18)
+        return "written"
+
+    fake_openai.response_for_prompt = reply
+    with ExitStack() as stack:
+        a = _start_job(stack, first, shared, fake_openai, "ready")
+        assert _finish(first, a)["progress"]["completed"] == 1
+        b = _start_job(stack, second, shared, fake_openai, "uncertain", read_timeout=1)
+        stack.callback(release.set)
+        assert response_started.wait(timeout=20), _log_tail(second)
+        result = _finish(second, b)
+        assert result["status"] == "failed"
+        assert result["progress"]["completed"] == 0
+        assert len(fake_openai.requests) == 2
+        assert not (second / "deadline").exists()
+        assert list(second.rglob("RUNNING/*.txt"))
+        records = list(second.rglob("queue_recovery_status.json"))
+        assert any("WORKER_TRANSPORT_UNCERTAIN" in record.read_text(encoding="utf-8") for record in records)
+        assert "ENDPOINT_ADMISSION_DEFERRED" not in _log_tail(second)
+
+    assert _read_results(first) == {"ready": "written"}
+    assert _read_results(second) == {"uncertain": ""}
 
 
 if __name__ == "__main__":

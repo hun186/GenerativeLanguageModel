@@ -26,7 +26,7 @@ def _acquire_file_lock(lock_path: str, timeout: float = LOCK_TIMEOUT, stale: flo
     強化：若 lock 檔明顯過舊（例如前次程序被強制中斷）就自動回收，
     避免整個排程因僵死 lock 永久卡住。
     """
-    start = time.time()
+    deadline = time.monotonic() + timeout
     lock_dir = os.path.dirname(lock_path) or "."
     os.makedirs(lock_dir, exist_ok=True)
     while True:
@@ -47,7 +47,8 @@ def _acquire_file_lock(lock_path: str, timeout: float = LOCK_TIMEOUT, stale: flo
             except OSError:
                 # 可能被另一程序占用，走一般等待流程
                 pass
-            if time.time() - start > timeout:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 # 若鎖非 stale 但長時間拿不到，回報明確錯誤，避免無鎖寫入破壞負載統計
                 try:
                     age = time.time() - os.path.getmtime(lock_path)
@@ -57,7 +58,7 @@ def _acquire_file_lock(lock_path: str, timeout: float = LOCK_TIMEOUT, stale: flo
                 raise TimeoutError(
                     f"Timeout acquiring lock: {lock_path} (age={age_text}, stale_after={stale}s)"
                 )
-            time.sleep(LOCK_SLEEP)
+            time.sleep(min(LOCK_SLEEP, remaining))
 
 def _release_file_lock(lock_fp, lock_path: str):
     if lock_fp is None:
@@ -149,9 +150,19 @@ def _reset_state_if_stale(state: dict, base_urls, now_ts: float) -> bool:
 class EndpointCapacityUnavailable(TimeoutError):
     """No tracked lease slot became available before the admission deadline."""
 
+    def __init__(self, message, *, reason="ENDPOINT_CAPACITY_FULL", waited_seconds=0.0):
+        super().__init__(message)
+        self.reason = reason
+        self.waited_seconds = waited_seconds
+
+
+class _EndpointLeaseLockBusy(TimeoutError):
+    """Only the existing lease-file lock failed to acquire within its budget."""
+
 
 def select_idle_ollama_url(base_urls, PGMSubDir: str = "", *, return_lease_token=False,
-                           max_concurrent_per_endpoint=None, admission_timeout_sec=120.0):
+                           max_concurrent_per_endpoint=None, admission_timeout_sec=120.0,
+                           admission_cancel_event=None):
     """Acquire a tracked endpoint slot before starting HTTP when a cap is set.
 
     The limit covers cooperating GLM leases sharing this load file, not
@@ -172,23 +183,41 @@ def select_idle_ollama_url(base_urls, PGMSubDir: str = "", *, return_lease_token
     urls = [base_urls] if isinstance(base_urls, str) else list(base_urls)
     if not urls:
         raise ValueError("Capped endpoint admission requires endpoints")
-    deadline = time.monotonic() + admission_timeout_sec
+    started = time.monotonic()
+    deadline = started + admission_timeout_sec
     while True:
+        if admission_cancel_event is not None and admission_cancel_event.is_set():
+            raise EndpointCapacityUnavailable(
+                "ENDPOINT_ADMISSION_CANCELLED", reason="ENDPOINT_ADMISSION_CANCELLED",
+                waited_seconds=time.monotonic() - started,
+            )
         try:
+            # A zero budget requests one selection, with the historical
+            # lock-acquisition budget for that single attempt.
+            lock_timeout = (LOCK_TIMEOUT if admission_timeout_sec == 0 else
+                            min(LOCK_TIMEOUT, max(0.0, deadline - time.monotonic())))
             return _select_idle_ollama_url_once(
                 urls, PGMSubDir, return_lease_token=True, cap=cap,
+                lock_timeout=lock_timeout,
             )
-        except TimeoutError:
+        except (EndpointCapacityUnavailable, _EndpointLeaseLockBusy) as error:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                reason = ("ENDPOINT_LEASE_LOCK_BUSY" if isinstance(error, _EndpointLeaseLockBusy)
+                          else "ENDPOINT_CAPACITY_FULL")
                 raise EndpointCapacityUnavailable(
-                    "ENDPOINT_CAPACITY_UNAVAILABLE: no tracked endpoint slot before admission deadline"
+                    f"ENDPOINT_CAPACITY_UNAVAILABLE: {reason}", reason=reason,
+                    waited_seconds=time.monotonic() - started,
                 ) from None
-            time.sleep(min(0.25, remaining))
+            wait = min(0.25, remaining)
+            if admission_cancel_event is not None:
+                admission_cancel_event.wait(wait)
+            else:
+                time.sleep(wait)
 
 
 def _select_idle_ollama_url_once(base_urls, PGMSubDir: str = "", *,
-                                 return_lease_token=False, cap=None):
+                                 return_lease_token=False, cap=None, lock_timeout=LOCK_TIMEOUT):
     """
     選擇目前負載最輕的 base_url。
     強化點：
@@ -202,10 +231,10 @@ def _select_idle_ollama_url_once(base_urls, PGMSubDir: str = "", *,
     load_file = os.path.join(PGMSubDir, "logs", "base_url_load.json")
     lock_fp = None
     try:
-        lock_fp = _acquire_file_lock(_lock_path(load_file))
+        lock_fp = _acquire_file_lock(_lock_path(load_file), timeout=lock_timeout)
     except TimeoutError:
         if cap is not None:
-            raise  # Capped calls must not bypass the tracked lease lock.
+            raise _EndpointLeaseLockBusy() from None
         # 降級策略：避免因負載統計鎖競爭導致整個 LLM 呼叫失敗
         chosen = random.choice(base_urls)
         print(f"⚠️ base_url 負載鎖逾時，改用降級隨機選擇: {endpoint_origin(chosen)}")

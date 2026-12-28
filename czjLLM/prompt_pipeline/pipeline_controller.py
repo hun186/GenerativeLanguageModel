@@ -2,10 +2,11 @@
 import os
 import sys
 import errno
+import math
 #from colorama import Fore, Style
 from tqdm import tqdm
 import re
-#import random
+import random
 import json
 import hashlib
 import inspect
@@ -86,6 +87,7 @@ from czjLLM.utilities.json_repair_memory import (
     gui_capture_active, publish_gui_repair,
 )
 from czjLLM.reduction.execution import ExecutionCancelled
+from czjLLM.reduction.production_control import ensure_execution_cancel_event
 from czjLLM.utilities.env_overrides import env_bool, env_int, load_czjllm_env_files_once
 from czjLLM.tokenizer_utils import TokenizerWrapper
 #from czjLLM.utilities.logging_utils import log_error
@@ -104,7 +106,8 @@ from czjLLM.prompt_pipeline.dispatch_parallelism import (
 )
 
 from czjLLM.infrastructure.ollama_lb import (
-    select_idle_ollama_url, release_url_load, maintain_url_load_lease,
+    EndpointCapacityUnavailable, select_idle_ollama_url, release_url_load,
+    maintain_url_load_lease,
 )
 
 #from czjLLM.sql_utils.common import quote_column
@@ -569,8 +572,22 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
 
         tlog(f"[consumer] using meter: {meter_fn}")  # 診斷：應與 orchestrator 印出的路徑一致
         print("meter_fn in llm_stream_consumer",meter_fn)
+        endpoint_cap = configured_endpoint_concurrency_limit(getattr(ctx, "model_spec", {}))
+        admission_cancel = ensure_execution_cancel_event(ctx) if endpoint_cap is not None else None
+        admission_deferrals = {}
+        live_refill = sys.platform.startswith("win") or endpoint_cap is not None
         #did_recover = False  # ← 新增：只復原一次
         while True:
+            if admission_cancel is not None and admission_cancel.is_set():
+                # A live round returns only after active Workers have settled.
+                # Preserve pending sources and let Row Merger finish ready rows.
+                ctx._endpoint_admission_paused = True
+                tlog("[consumer] ENDPOINT_ADMISSION_PAUSED; pending Queue retained")
+                break
+            now = time.monotonic()
+            admission_deferrals = {
+                path: retry_at for path, retry_at in admission_deferrals.items() if retry_at > now
+            }
             # 🔸 A. 若收到了「重啟」信號 → 做一次 RUNNING→TODO 的復原，然後清掉事件
             if restart_event is not None and restart_event.is_set():
                 try:
@@ -683,9 +700,10 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
             try:
                 batch = pick_and_claim_next_prompts(
                     item_dirs,
-                    per_round_limit=(1 if sys.platform.startswith("win") else per_round_limit),
+                    per_round_limit=1 if live_refill else per_round_limit,
                     claim_ids_out=claimed_evidence,
                     source_receipt_registry=registry,
+                    **({"excluded_todo_sources": admission_deferrals} if admission_deferrals else {}),
                     **({"repair_receipt_registry": repair_capture} if repair_capture is not None else {}),
                 )
             except QueueClaimRollbackError:
@@ -699,6 +717,11 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                 raise
 
             if not batch:
+                if admission_deferrals and not stop_event.is_set():
+                    # A verified, requeued source is intentionally ineligible
+                    # until its short backoff ends. This is not a ghost TODO.
+                    admission_cancel.wait(min(0.1, max(0.0, min(admission_deferrals.values()) - time.monotonic())))
+                    continue
                 # If the producer is done and healthy items have drained,
                 # terminate with INCOMPLETE rather than looping on held items.
                 producer_done = getattr(ctx, "_producer_done_flag", None)
@@ -759,14 +782,15 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                 time.sleep(0.1)
                 continue
 
-            if sys.platform.startswith("win"):
-                # Windows remote LLM I/O uses Threads already. Retire each
-                # independently published Success before filling its slot;
-                # do not wait for the slowest peer in a fixed-size round.
+            if live_refill:
+                # Capped admission needs per-claim reconciliation on either
+                # platform. Uncapped POSIX keeps its existing runner.
                 _run_windows_live_slot_refill(
                     ctx, registry, meter_fn, stop_event, restart_event,
                     first=batch[0], first_claim_ids=claimed_evidence,
                     per_round_limit=per_round_limit,
+                    **({"admission_cancel": admission_cancel, "admission_deferrals": admission_deferrals}
+                       if admission_cancel is not None else {}),
                     **({"repair_capture": repair_capture} if repair_capture is not None else {}),
                 )
                 continue
@@ -3315,11 +3339,12 @@ def _run_legacy_leaf_round(ctx, jobs):
 def _run_windows_live_slot_refill(
     ctx, registry, meter_fn, stop_event, restart_event, *,
     first, first_claim_ids, per_round_limit, repair_capture=None,
+    admission_cancel=None, admission_deferrals=None,
 ):
     """Real Queue claims and per-Worker ACKs before another slot is dispatched.
 
-    Only the Windows legacy single-stage Consumer calls this routine. The
-    Linux process-pool path and stage-managed execution remain unchanged.
+    Windows legacy streaming and capped POSIX streaming use this routine.
+    Uncapped POSIX and stage-managed execution keep their existing runners.
     Every claimed RUNNING file is accounted for by the authoritative Meter;
     Row Merger still requires the per-row zero-queue receipt and sink ACK.
     """
@@ -3341,7 +3366,7 @@ def _run_windows_live_slot_refill(
         if not first_pending and (
             claimed_count >= limit or stop_event.is_set() or (
                 restart_event is not None and restart_event.is_set()
-            )
+            ) or (admission_cancel is not None and admission_cancel.is_set())
         ):
             return None
         if blocked is not None and blocked.is_set():
@@ -3361,6 +3386,9 @@ def _run_windows_live_slot_refill(
                 for item, name in unacknowledged_parents
                 for suffix in (0, 1)
             }
+            if admission_deferrals:
+                now = time.monotonic()
+                protected_children.update(path for path, retry_at in admission_deferrals.items() if retry_at > now)
             claim_ids = {}
             next_batch = pick_and_claim_next_prompts(
                 eligible, per_round_limit=1, claim_ids_out=claim_ids,
@@ -3397,6 +3425,8 @@ def _run_windows_live_slot_refill(
             ),
             queue_claim_event_id=receipt,
             dispatch_item_dir=item_dir,
+            **({"endpoint_admission_cancel_event": admission_cancel}
+               if admission_cancel is not None else {}),
             **(repair_capture.worker_kwargs(registry, item_dir, pf, receipt)
                if repair_capture is not None else {}),
             **legacy_rule_worker_kwargs(ctx.task, task_pool=getattr(ctx, "taskSetting", None),
@@ -3427,7 +3457,29 @@ def _run_windows_live_slot_refill(
         success = _to_success(pf)
         todo = _to_todo(pf)
         split_children = ()
-        if os.path.isfile(success) and not os.path.exists(pf) and not os.path.exists(todo):
+        raw = result.get("raw")
+        admission = raw.get("endpoint_admission_defer") if type(raw) is dict else None
+        if admission is not None:
+            if (admission_deferrals is None or type(admission) is not dict
+                    or result.get("ok") is not False or raw.get("ok") is not False
+                    or raw.get("output") != "" or raw.get("transport_uncertain_claim_id")
+                    or admission.get("claim") != claim.receipt
+                    or admission.get("reason") not in {
+                        "ENDPOINT_CAPACITY_FULL", "ENDPOINT_LEASE_LOCK_BUSY", "ENDPOINT_ADMISSION_CANCELLED",
+                    }
+                    or type(admission.get("wait_seconds")) not in (int, float)
+                    or not math.isfinite(admission["wait_seconds"]) or admission["wait_seconds"] < 0
+                    or type(admission.get("cap")) is not int
+                    or admission["cap"] != configured_endpoint_concurrency_limit(ctx.model_spec)
+                    or not os.path.isfile(pf) or os.path.lexists(todo) or os.path.lexists(success)
+                    or verified_claim_observation(pf, claim.receipt) != claim.receipt
+                    or not verified_queued_prompt_source(pf, getattr(_job, "content", ""))):
+                raise RuntimeError("Invalid endpoint admission defer receipt")
+            if not requeue_running_no_clobber(pf) or os.path.lexists(success):
+                raise QueueClaimRollbackError("Endpoint admission TODO restore incomplete")
+            admission_deferrals[Path(todo)] = time.monotonic() + random.uniform(0.2, 0.4)
+            count_done, count_requeued = 0, 1
+        elif os.path.isfile(success) and not os.path.exists(pf) and not os.path.exists(todo):
             count_done, count_requeued = 1, 0
         elif os.path.isfile(success):
             # Both Success and a live RUNNING/TODO generation is ambiguous.
@@ -3451,7 +3503,6 @@ def _run_windows_live_slot_refill(
             # A local timeout does not prove remote inference stopped.
             # Preserve the exact RUNNING generation; isolate this document
             # instead of aborting unrelated work or replaying the call.
-            raw = result.get("raw")
             if (type(raw) is not dict or result.get("ok") is not False
                     or raw.get("ok") is not False or raw.get("output") != ""
                     or raw.get("transport_uncertain_claim_id") != claim.receipt
@@ -3471,6 +3522,19 @@ def _run_windows_live_slot_refill(
             _bump(ctx)
             return
         def _acknowledge_receipt(d):
+            if admission is not None:
+                q = d.get("queue", {})
+                row = d.get("rows", {}).get(pk, {})
+                if (type(q.get("running")) is not int or q["running"] < 1
+                        or type(row.get("queue_running")) is not int or row["queue_running"] < 1
+                        or type(row.get("queue_pending")) is not int or row["queue_pending"] < 0):
+                    raise RuntimeError("Endpoint admission Queue receipt cannot be reconciled")
+                consumer = d.setdefault("consumer", {})
+                consumer["endpoint_admission_defers"] = consumer.get("endpoint_admission_defers", 0) + 1
+                consumer["last_endpoint_admission_defer"] = {
+                    "reason": admission["reason"], "wait_seconds": admission["wait_seconds"],
+                    "cap": admission["cap"], "scope": "project_load_file",
+                }
             if split_children:
                 q = d.setdefault("queue", {})
                 row = d.setdefault("rows", {}).setdefault(pk, {})
@@ -3501,6 +3565,9 @@ def _run_windows_live_slot_refill(
                 "last_round_ts": time.time(),
             })
         meter_update(meter_fn, _acknowledge_receipt)
+        if admission is not None:
+            tlog(f"[consumer] ENDPOINT_ADMISSION_DEFERRED reason={admission['reason']} "
+                 f"wait={admission['wait_seconds']:.3f}s cap={admission['cap']} scope=project_load_file")
         if item_dir in _queue_recovery_blocked(ctx):
             # Other already in-flight siblings can settle after the hold.
             _update_recovery_integrity_meter(ctx, meter_fn, registry.list_items())
@@ -3687,6 +3754,7 @@ class PromptAPIPipeline:
                  json_rule_slice_validator=None,
                  json_rule_source_receipt=None,
                  repair_claimed_slice=None,
+                 endpoint_admission_cancel_event=None,
 
                  ):
         self.task = task
@@ -3717,6 +3785,7 @@ class PromptAPIPipeline:
         self.audit_run_id = audit_run_id
         self.audit_path = audit_path
         self.queue_claim_event_id = queue_claim_event_id
+        self.endpoint_admission_cancel_event = endpoint_admission_cancel_event
         self.repair_claimed_slice = repair_claimed_slice
         self.dispatch_item_dir = str(dispatch_item_dir or "")
         self.audit_prompt_tokens = read_prompt_token_metadata(self.promptFile)
@@ -3865,10 +3934,30 @@ class PromptAPIPipeline:
             endpoint_cap = configured_endpoint_concurrency_limit(self.model_spec)
             admission_options = ({"max_concurrent_per_endpoint": endpoint_cap}
                                  if endpoint_cap is not None else {})
-            picked = select_idle_ollama_url(
-                self.model_spec["base_url"], PGMSubDir=self.PGMSubDir,
-                return_lease_token=True, **admission_options,
-            )
+            admission_cancel = getattr(self, "endpoint_admission_cancel_event", None)
+            if admission_cancel is not None:
+                admission_options["admission_cancel_event"] = admission_cancel
+            try:
+                picked = select_idle_ollama_url(
+                    self.model_spec["base_url"], PGMSubDir=self.PGMSubDir,
+                    return_lease_token=True, **admission_options,
+                )
+            except EndpointCapacityUnavailable as ex:
+                claim = getattr(self, "queue_claim_event_id", "")
+                if (admission_cancel is None or endpoint_cap is None or not claim
+                        or verified_claim_observation(self.promptFile, claim) != claim
+                        or not verified_queued_prompt_source(self.promptFile, self.content)):
+                    raise
+                # This handler can execute only before lease acquisition,
+                # assignment, any HTTP attempt or a model-quality incident.
+                return {
+                    "promptFile": self.promptFile, "outputSaveFN": self.OutputSaveFN,
+                    "output": "", "cost": 0.0, "ok": False, "error": "ENDPOINT_ADMISSION_DEFERRED",
+                    "endpoint_admission_defer": {
+                        "claim": claim, "reason": ex.reason,
+                        "wait_seconds": ex.waited_seconds, "cap": endpoint_cap,
+                    },
+                }
             if isinstance(picked, tuple):
                 base_url, lease_token = picked
             else:

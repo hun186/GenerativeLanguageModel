@@ -576,7 +576,8 @@ def produce_rows(
     while True:
         # A dead consumer cannot drain pending sources. Avoid waiting for
         # the ordinary producer hard_timeout after a terminal rollback.
-        if _terminal_queue_claim_blocked(ctx):
+        if (_terminal_queue_claim_blocked(ctx)
+                or getattr(ctx, "_endpoint_admission_paused", False)):
             break
         # Do not wait for held blocked sources to drain; their aggregate
         # status remains incomplete and is handled by coordinator later.

@@ -71,24 +71,8 @@
 - PR #334 pending: read-only GLM MultiDim Mapping and nested-only sample probes now refuse `--allow-ip-san-mismatch` for DNS hostnames. Only literal IPv4/IPv6 HTTPS origins can use that operator-controlled diagnostic exception. CA chain and certificate validity remain mandatory, no secrets are exported; synthetic CI/Codex still pending. No production ES/LLM/rerun or TLS certificate replacement.
 ## 2026-11-17 #310 Source Sync Handoff
 - Draft PR #310 carries original/repaired JSON plaintext capture into the existing GLM GUI only when explicitly opted in; all production capture remains OFF. Accepted main #318–#334 is included in the source branch without removing its ES/SQLite/TLS/Queue CI gates. Native Windows NTFS ACL, nonsynced private folder, retention/consent and independent privacy/security review remain blocking for Merge and live use. Exact prior branch .codex architecture/backlog/known_issues/memory were archived before the accepted-main reconciliation. No actual operator private content or live GPU/ES/SQL was touched.
-## 2026-11-17 — GLM Windows Consumer head-of-line blocking 修正 PR
-- 根據使用者日誌，6 個 Queue RUNNING 對應實際 2 個 RUNNING 檔及
-  4 個 Success，顯示 Legacy Thread round 統一 ACK 的延遲問題；
-  日誌的 `combined=N` 並非合併路徑權威證據。
-- Windows 單階段 Consumer 接入 #301 `run_slot_refill`；
-  成功 Worker 在確認 Success 後逐筆結算 Queue Meter，
-  才補入新 Claim。保留 Linux/多階段與 sink confirm 閘門。
-- 新增 `test_consumer_live_slot_refill.py` 真實臨時 Queue、
-  快慢 Worker 及缺少 Success 不得假 ACK regression；CI gate 已加入。
-- 本紀錄為源碼變更：Hosted CI、Windows 工作站、雙 H100、實際 ES/SQL
-  sink 寫回都 **尚未驗證**。不得聲稱對正在運行中的批次生效。
-- 同 PR 後續審核發現正常 JSON output-limit split 會刪除父 RUNNING、
-  產生兩個 TODO；新增 source-hash-bound split 驗證與 Queue Meter
-  原子計數轉換，並補 `test_verified_split_parent_replaces_one_running_with_two_todo`。
-  尚待 exact-head CI/Windows/H100/ES-Sink 實機驗證。
-- 追加修正 `debug_snapshot` 的錯誤合併路徑猜測：僅對 Registry
-  明確提供的 `CombBackFN` 顯示 Y/N，其他 UNKNOWN；加入單元驗證。
-  源碼 PR 仍是 Draft，CI/實機驗收未完成。
+## Windows Legacy Consumer
+- Windows replaced round-wide waits with per-Worker Queue ACK and refill. Split handoff verifies source and child digests. Debug snapshot requires an explicit Registry path. Original incident and test history are archived.
 ## 2026-11-17 — project-local JSON repair cache follow-up
 - Historical #335 source had default-on protected project-local 72h plaintext capture; **2026-11-18 owner superseded this design**. New HEAD uses GUI-only session RAM latest 50; disk now explicit opt-in only, and Linux headless doesn't capture raw. Original secure disk ACL/prune code remains optional, not default. Latest-head Hosted Linux/Windows/Codex and physical GUI remain separate gates.
 ## 2026-11-18 #335 CI memory-size corrective (source-only)
@@ -180,3 +164,9 @@ Main 3b4e68ef reproduced the Success collision and false completion. #563 isolat
 
 - #566 evidence formally reviewed at 6ac5a9221099619ec697a442a5d18dac2ce56810, CI 52086776464, scan 52086776397, receipt 8122171039. #567 table-only grouped writer and bounded ACK candidate with Linux/NTFS evidence in docs/maintenance/table_writeback_optimization_567.md.
 - Archive-first compaction in #567, exact prior Git blobs memory.md-20261227-141305.md (6b1b573107a26dbfc7a53b4c10f76cfe4a9dcf49), backlog.md-20261227-141305.md (03af98da2c29e1d791de11f84815383a4dab85cb), api_contract.md-20261227-141305.md (2ea31b892f2a1675ce553767cc22f7ce82342303). #562 physical UAT open, #560 HOLD and #536 pinned.
+
+## #570 shared endpoint contention
+
+- Acceptance baseline `1ff7b0c`; native Windows two-CLI red `52250287982` showed lease expiry before HTTP, unacknowledged RUNNING, failed run and zero confirmed rows. See [issue and acceptance evidence](https://github.com/hun186/GenerativeLanguageModel/issues/570).
+- Capped legacy Consumer now defers verified no-call claims, retains pending Queue on cancellation, and keeps indeterminate transport at HOLD. Dual CLI tests use isolated CSV and local HTTP. #562 physical acceptance remains open, #560 HOLD at ed6c15fa, #536 pinned at eda3d730.
+- Archive-first compaction preserved the exact pre-edit Git blobs in `.codex/archive/`: memory.md-20261228-111000.md (`ca1f540235669b3a908b76ecb21e58e9dc3dbc99`), architecture.md-20261228-111000.md (`04fd10b2c1be7821c6d584cbc543c5f2cb3d2f03`), known_issues.md-20261228-111000.md (`d51c56add9f4832e1d372ec0c3dd40379408c7d1`), api_contract.md-20261228-111000.md (`e919aa969cd85299a8de7f12e5452178e0a8253d`).

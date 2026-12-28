@@ -95,18 +95,8 @@
 - `es_mode/quality_retry_contract.py` contains immutable, opt-in-OFF state transitions and policy-downgrade manual-review proposal. It has no connection to live Consumer, ES pending, YAML rerun, Output Profile adapter, Queue, LLM, SQL or disk. Source-verified identity, atomic CAS and crash recovery remain separately gated.
 ## 2026-11-17 — Draft #310 native-GUI private JSON inspection (integration pending)
 - #310 implements disabled-by-default, opt-in original/repaired JSON snapshot capture and an on-demand native Tk side-by-side viewer within the existing GLM GUI. Raw records are strictly run/event keyed and never written into ordinary Quality JSONL. Local-fs/type, lock and no-follow defenses are synthetic-tested; these are NOT a verified Windows NTFS ACL/retention boundary. Source branch was synchronized with accepted main #318–#334 without permitting production enablement. Physical operator permissions, storage/sync policy and independent security acceptance remain pre-merge gates.
-## 2026-11-17 — Windows Legacy Consumer 即時空槽補位（本 PR）
-`llm_stream_consumer` 在 Windows legacy single-stage 分支保留原有
-Queue 初始 Claim／安全檢查，改由 `_run_windows_live_slot_refill`
-把實際 Claim、LLM Worker、Success 驗證、Queue Meter 單筆 ACK 和補位
-交給已離線驗證的 `refill_scheduler.run_slot_refill` 管理。按每筆完成
-更新 `rows[pk].queue_running`，Row Merger 保持 Queue ACK 歸零及 sink
-confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
-沒有指定 Ollama 端點或 GPU 分派。此為源碼 PR，非已部署認定。
-- Live refill 的 JSON split-handoff 是獨立分支：`slice_identity.verified_new_split_todo_children`
-  只讀核對來源 SHA 與兩個子 TODO SHA；Consumer 在一筆 Meter 更新中
-  釋放父 RUNNING 並登錄兩個子 pending、增列 total 一，既不記 Success，
-  也不提前通過 Row Merger，避免正常長輸出拆分被誤判成永遠失聯。
+## Legacy Consumer live refill
+Existing Windows Consumer verifies Queue claims, Success and split-child source evidence, then reconciles each Worker in the Meter before refilling. Row Merger requires zero per-row Queue outstanding and a sink ACK. Stage-managed work uses a separate boundary.
 ## 2026-11-17 — JSON repair snapshots private cache (follow-up source)
 - **2026-11-18 #335 RAM-first redesign (source PENDING):** Default Windows GUI uses separate private multiprocessing.spawn Queue(maxsize=8) and GUI-process RepairMemoryRing (latest 50 event-linked raw pairs, 16 MiB total, 512 KiB per pair), avoiding raw text in GUI console or Quality JSONL; Linux/headless has no registered receiver. Existing 72h project-local disk snapshot remains opt-in only. Separate physical GUI/operator acceptance; do not treat memory snapshots as durable history or guaranteed complete sample.
 - Utilities json_repair_auto_store.py computes project-local .runtime-private/json_repair from module source (not cwd) and creates strict owner-private directories. json_repair_private_capture.py retains the event-keyed snapshot contract and adds root-wide bounded expiration/quota maintenance. Existing repair GUI performs maintenance on open, and Worker captures only after successful quality event. No background deletion job, no SQL/ES/Queue mutation; checkout archives/sync must exclude the raw cache. Cross-machine Linux and Windows installs have separate local stores.
@@ -162,3 +152,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 Scheduler holds each row until the business stages finish. Stage-owned TODO/RUNNING/Success isolates verified inputs and results. The Producer runs stage SDK slices in threads, avoiding nested fork. Row Merger releases the row only after the sink confirms writes; failed rows retain evidence. Completion UI events are keyed by logical PK across repeated acknowledgements.
 
 - Table Row Merger groups prepared Excel/CSV rows. Excel stages all sheets in one workbook save and replace. CSV publishes each sidecar before its main file. Source cleanup and progress follow main publication. ES and SQLite each retain their per-row paths.
+
+- #570 capped legacy admission uses per-Worker ACK on Windows and POSIX. The Consumer verifies pre-HTTP claim and source, requeues exclusively with exact Meter conservation, and stops on verified cancellation after draining admitted work. Stale Consumer snapshots cannot recreate retired item directories.

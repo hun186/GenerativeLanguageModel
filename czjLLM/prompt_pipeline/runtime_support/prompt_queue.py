@@ -169,8 +169,6 @@ def pick_and_claim_next_prompts(
         run = Path(item_dir) / "RUNNING"
         if not todo.is_dir():
             continue
-        run.mkdir(parents=True, exist_ok=True)
-
         # Snapshot candidate names before any mutation. The existing queue
         # flattens TODO subdirectories into RUNNING/<basename>; refuse *all*
         # collisions, not just the second file, so neither source can be lost.
@@ -193,6 +191,14 @@ def pick_and_claim_next_prompts(
             # file to be mistaken for this new Worker's output.
             if prior_success.exists() or prior_success.is_symlink():
                 continue
+            try:
+                run.mkdir(exist_ok=True)
+            except FileNotFoundError:
+                # Row Merger can retire an item after this registry snapshot.
+                # Never recreate its parent from a stale Consumer scan.
+                if not todo.is_dir():
+                    break
+                raise
             # Retire any prior bound claim and remove fresh provenance BEFORE
             # the move. A failed claim attempt deliberately forfeits the receipt.
             # This path never authorizes or changes queue scheduling.
