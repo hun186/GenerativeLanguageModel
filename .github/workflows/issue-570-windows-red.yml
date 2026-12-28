@@ -1,0 +1,29 @@
+name: Issue 570 Windows baseline reproduction
+
+on:
+  push:
+    branches: [codex/issue-570-windows-red]
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: 1
+      HF_HUB_OFFLINE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements-e2e.txt
+      - name: Run two isolated CLI processes against a shared lease ledger
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "$PWD$([IO.Path]::PathSeparator)$(Split-Path -Parent $PWD)"
+          python -m pytest -q -o addopts='' tests/e2e/test_endpoint_capacity_multiprocess_e2e.py --basetemp "$env:RUNNER_TEMP\glm570" --maxfail=1
