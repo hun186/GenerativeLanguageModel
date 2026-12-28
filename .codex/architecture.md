@@ -160,3 +160,5 @@ confirm_writeback 閘門。Linux process pool、多階段仍為原來路徑；
 ## #562 stage queue and writeback boundaries
 
 Scheduler holds each row until the business stages finish. Stage-owned TODO/RUNNING/Success isolates verified inputs and results. The Producer runs stage SDK slices in threads, avoiding nested fork. Row Merger releases the row only after the sink confirms writes; failed rows retain evidence. Completion UI events are keyed by logical PK across repeated acknowledgements.
+
+- Table Row Merger groups prepared Excel/CSV rows. Excel stages all sheets in one workbook save and replace. CSV publishes each sidecar before its main file. Source cleanup and progress follow main publication. ES and SQLite each retain their per-row paths.

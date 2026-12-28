@@ -7,7 +7,7 @@ import json
 import math
 from pandas.api.types import is_string_dtype, is_object_dtype
 from ....utilities.excel_utils import read_dataframe, write_dataframe
-from ....utilities.excel_utils import write_dataframe_sheet
+from ....utilities.excel_utils import write_dataframe_sheet, write_dataframe_sheets
 from ....utilities.atomic_io import staged_file_write
 from ....job_manager.console_ui import tlog, tlog_warn
 from ....excel_mode.schema.subtable_ops import ensure_excel_subtable_config
@@ -21,6 +21,8 @@ class ExcelSink:
     - 每寫入 flush_every 筆落盤；close() 再保險寫一次
     - 展平子表寫在同一個 .xlsx 的另一個 sheet（ctx.subtable_name）
     """
+    supports_writeback_batch = True
+
     def __init__(self, ctx, input_path: str, output_path: str,
                  main_sheet: Optional[str] = None,
                  flush_main_every: int = 10,
@@ -167,16 +169,20 @@ class ExcelSink:
 
 
     def begin_writeback(self):
+        if self._row_before is not None:
+            raise RuntimeError("EXCEL_WRITEBACK_ALREADY_STAGED")
         self._row_before = {}
         self._row_sheets = {}
+        self._original_columns = self.df.columns.copy()
 
     def confirm_writeback(self):
         if self._row_before is None or not self._dirty_main:
             raise RuntimeError("EXCEL_WRITEBACK_NOT_STAGED")
+        main_sheet = self.main_sheet or "Sheet1"
+        if any(sheet.casefold() == main_sheet.casefold() for sheet in self._row_sheets):
+            raise ValueError("EXCEL_WRITEBACK_DETAIL_CONFLICTS_WITH_MAIN")
         with staged_file_write(self.output_path, preserve_existing=True) as staged:
-            write_dataframe_sheet(self.df, staged, sheet_name=self.main_sheet or "Sheet1", index=False)
-            for sheet, data in self._row_sheets.items():
-                write_dataframe_sheet(data, staged, sheet_name=sheet, index=False)
+            write_dataframe_sheets({main_sheet: self.df, **self._row_sheets}, staged)
         self._row_before = None
         self._row_sheets = {}
         self._dirty_main = self._dirty_sub = False
@@ -187,6 +193,7 @@ class ExcelSink:
             return
         for (row, column), value in self._row_before.items():
             self.df.at[row, column] = value
+        self.df.drop(columns=self.df.columns.difference(self._original_columns), inplace=True)
         self._row_before = None
         self._row_sheets = {}
         self._dirty_main = self._dirty_sub = False
@@ -227,6 +234,12 @@ class ExcelSink:
             self.sub_df = None
             return
         sub_sheet = getattr(self.ctx, "subtable_name", "subtable")  # ★ 防呆
+        if self._row_before is not None:
+            # A missing sheet can be initialized, but a failed read of existing
+            # detail must not replace earlier confirmed rows with an empty sheet.
+            with pd.ExcelFile(self.output_path) as workbook:
+                self.sub_df = workbook.parse(sub_sheet) if sub_sheet in workbook.sheet_names else None
+            return
         try:
             self.sub_df = pd.read_excel(self.output_path, sheet_name=sub_sheet)
         except Exception:
@@ -302,7 +315,7 @@ class ExcelSink:
                     columns.append("update_time")
                 for row in row_idxs:
                     for column in columns:
-                        self._row_before[row, column] = self.df.at[row, column]
+                        self._row_before.setdefault((row, column), self.df.at[row, column])
 
             # 寫所有同鍵列（扇出）
             for row_idx in row_idxs:
@@ -346,7 +359,11 @@ class ExcelSink:
         if self._flatten_ready_sig == sig:
             return
     
-        self._maybe_load_subtable()
+        sheet = self.ctx.subtable_name
+        if sheet in self._row_sheets:
+            self.sub_df = self._row_sheets[sheet]
+        else:
+            self._maybe_load_subtable()
         if self.sub_df is None:
             cols = [pk_col, "seq"]
             if sub_in:

@@ -9,6 +9,9 @@ from ..sql_mode.runtime.orchestrator import run_pipeline
 from ..sql_mode.runtime.sinks.sql_sink import SqlSink
 from ..sql_mode.runtime.sinks.excel_sink import ExcelSink
 from ..tabular_mode.runtime.sinks.csv_sink import CSVSink
+from ..tabular_mode.runtime.writeback_policy import (
+    DEFAULT_BATCH_ROWS, DEFAULT_MAX_WAIT_SECONDS, table_writeback_limits,
+)
 from ..es_mode.runtime.sinks.es_sink import ESSink
 from ..prompt_pipeline.pipeline_controller import start_watchdogs
 from ..reduction.persisted_freshness import bind_persisted_execution_fingerprint
@@ -102,6 +105,11 @@ SQL_BACKEND = Backend(
 
 # ---------- TABLE Backend（Excel/CSV 同一套 steps，依副檔名挑 Sink） ----------
 def _table_resolve(ctx, get_param, args):
+    ctx.table_writeback_batch_rows = get_param("table_writeback_batch_rows", DEFAULT_BATCH_ROWS)
+    ctx.table_writeback_max_wait_seconds = get_param(
+        "table_writeback_max_wait_seconds", DEFAULT_MAX_WAIT_SECONDS,
+    )
+    table_writeback_limits(ctx)
     in_path, out_path = resolve_tabular_paths(ctx, get_param, args)
     ctx.current_input_path  = os.path.abspath(in_path)
     ctx.current_output_path = os.path.abspath(out_path)

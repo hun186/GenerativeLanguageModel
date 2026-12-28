@@ -2,6 +2,27 @@
 import pandas as pd
 from openpyxl import load_workbook
 from czjLLM.sql_mode.runtime.sinks.excel_sink import ExcelSink
+from czjLLM.utilities.excel_utils import read_dataframe
+
+
+def test_default_sheet_read_closes_workbook_before_atomic_replacement(tmp_path, monkeypatch):
+    output = tmp_path / "output.xlsx"
+    replacement = tmp_path / "replacement.xlsx"
+    pd.DataFrame({"result": ["old"]}).to_excel(output, index=False)
+    pd.DataFrame({"result": ["new"]}).to_excel(replacement, index=False)
+    original = pd.ExcelFile
+    closed = []
+
+    class TrackedExcelFile(original):
+        def close(self):
+            closed.append(self)
+            return super().close()
+
+    monkeypatch.setattr(pd, "ExcelFile", TrackedExcelFile)
+    assert read_dataframe(str(output)).loc[0, "result"] == "old"
+    assert len(closed) == 1
+    replacement.replace(output)
+    assert pd.read_excel(output).loc[0, "result"] == "new"
 
 def test_excel_sink_preserve_other_sheets(tmp_path):
     xlsx = tmp_path / "out.xlsx"

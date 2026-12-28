@@ -1,7 +1,7 @@
 # sql_mode/runtime/row_merger_generic.py
 import os, time, json, shutil
 from datetime import datetime
-from typing import Iterable, Tuple, Any, Optional, List, Dict
+from typing import Iterable, Tuple, Any, Optional, List, Dict, NamedTuple
 
 from czjLLM.prompt_pipeline.pending_central import mark_not_running, record_adjustment
 from czjLLM.utilities.processing_quality import classify_schema_error, emit_quality_event
@@ -28,6 +28,7 @@ from czjLLM.reduction.production_control import (
     try_resume_materialized_legacy_merge_item,
 )
 from czjLLM.row_processors.flatten_utils import extract_json_list_for_flatten
+from czjLLM.tabular_mode.runtime.writeback_policy import table_writeback_limits
 from .multistage_writeback import resolve_writeback_payload
 #from czjLLM.prompt_pipeline.pipeline_controller import meter_update  # 檔頭若尚未 import
 
@@ -555,6 +556,18 @@ def _is_terminal_schema_writeback_error(exc: Exception) -> bool:
     )
 
 
+class _PreparedTableRow(NamedTuple):
+    item_dir: str
+    pk: Any
+    temp_txt: str
+    meta: dict
+    combined_path: str
+    write_map: dict
+    flatten_targets: list
+    update_time: Optional[str]
+    source_logs: list
+
+
 def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                                 scan_interval=0.5, done_q=None):
     # 只在 TODO/Success 計數有變化時才印一次
@@ -829,6 +842,173 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
     
         return None
 
+
+    batch_limits = (
+        table_writeback_limits(ctx)
+        if getattr(sink, "supports_writeback_batch", False) is True else None
+    )
+    pending_rows = {}
+    batch_deadline = None
+
+    def _finish_writeback(item_dir, pk, temp_txt, confirmed):
+        # Only an explicit acknowledgement from a sink with
+        # enabled output can certify a durable write.
+        if confirmed:
+            try:
+                emit_quality_event(
+                    getattr(ctx, "llm_call_audit_path", ""),
+                    run_id=getattr(ctx, "llm_call_audit_run_id", ""),
+                    event="document_writeback_confirmed",
+                    code="WRITEBACK_CONFIRMED",
+                    scope="document", outcome="confirmed",
+                    document_id=str(pk),
+                )
+            except Exception as quality_error:
+                tlog_warn(
+                    f"⚠️ processing_quality audit failed: {type(quality_error).__name__}"
+                )
+
+        # 完成後收尾
+        try:
+            mark_not_running(ctx, pk, state="writeback_completed")
+            record_adjustment(ctx, "writeback_completed_release", pk=pk)
+        except Exception as ex:
+            tlog_warn(f"⚠️ pending running console 釋放失敗（pk={pk}）：{ex}")
+        registry.remove(item_dir)
+        writeback_attempts.pop(item_dir, None)
+        merge_log_emitted_items.discard(item_dir)
+        if done_q is not None:
+            try: done_q.put_nowait(str(pk))
+            except Exception: pass
+        try:
+            meter_update(meter_fn, lambda d, _pk=pk: d["rows"].setdefault(str(_pk), {}).update({"status":"merged", "last_state_at": time.time()}))
+            meter_update(meter_fn, lambda d: d.setdefault("progress", {}).update({"last_progress_ts": time.time()}))
+        except Exception:
+            pass
+
+        # 備份原始 txt（慢 I/O 放最後）
+        try:
+            des = DirReplace(temp_txt, ctx.llm_source_dir, ctx.llm_source_backup_dir)
+            MKDIR(getPathFromFN(des)); safe_move(temp_txt, des)
+        except Exception as ex:
+            tlog_warn(f"⚠️ 備份原始 txt 失敗（pk={pk}）：{ex}")
+
+        # 清理此列 prompt 工作目錄，避免 cache/Success 殘留 0.txt
+        if bool(getattr(ctx, "cleanup_prompt_item_after_writeback", True)):
+            try:
+                shutil.rmtree(item_dir, ignore_errors=True)
+            except Exception as ex:
+                tlog_warn(f"⚠️ 清理 prompt cache 失敗（pk={pk}）：{ex}")
+
+        tlog(f"✅ 逐列合併並寫回完成：{pk}")
+
+    def _writeback_failure(item_dir, pk, meta, comb_back_fn, e, writeback_started):
+        msg = str(e)
+        if meta.get("status") != "ready_for_writeback" and "stage 寫回模式找不到可用 stage 輸出" in msg:
+            wait_key = (item_dir, pk)
+            if wait_key not in row_merger_watchdog_generic._stage_wait_logged:
+                tlog(
+                    f"⏳ Row Merger 等待 stage merged 輸出（pk={pk}，stage selector 尚未可用），"
+                    "下一輪會自動重試。"
+                )
+                row_merger_watchdog_generic._stage_wait_logged.add(wait_key)
+            return False
+        row_merger_watchdog_generic._stage_wait_logged.discard((item_dir, pk))
+        if _is_terminal_schema_writeback_error(e):
+            _release_terminal_schema_failure(
+                item_dir, pk, e, comb_back_fn,
+            )
+            return True
+        now = time.monotonic()
+        failure_key = (item_dir, str(e))
+        last_logged = failure_log_state.get(failure_key)
+        if last_logged is None or now - last_logged >= failure_log_interval:
+            # Reuse the same telemetry boundary as combine
+            # preparation retries, without logging payload/IDs.
+            _record_retry_incident(
+                item_dir,
+                ("ROW_MERGER_WRITEBACK_RETRY" if writeback_started
+                 else "ROW_MERGER_PREPARE_RETRY"),
+                e,
+            )
+            tlog_warn(
+                f"Row Merger 寫回失敗 pk={pk}: {e} "
+                f"（相同錯誤最多每 {failure_log_interval:g} 秒提示一次）"
+            )
+            failure_log_state[failure_key] = now
+        if meta.get("status") == "ready_for_writeback" or (batch_limits and writeback_started):
+            attempts = writeback_attempts.get(item_dir, 0) + 1
+            writeback_attempts[item_dir] = attempts
+            if attempts >= 3:
+                _hold_writeback(item_dir, pk, "writeback_failed")
+                tlog_warn("ROW_MERGER_WRITEBACK_RETRIES_EXHAUSTED; source artifacts retained")
+                return True
+            else:
+                meter_update(
+                    meter_fn,
+                    lambda d: d["rows"].setdefault(str(pk), {}).update(
+                        status="writeback_retry", last_state_at=time.time(),
+                    ),
+                )
+        return False
+
+    def _discard_writeback(pk):
+        discard = getattr(sink, "discard_unacknowledged_writeback", None)
+        if callable(discard):
+            try:
+                discard()
+            except Exception as error:
+                tlog_warn(f"Row Merger failed to discard buffered actions (pk={pk}): {error}")
+                raise
+
+    def _publish_table_rows(rows):
+        sink.begin_writeback()
+        for row in rows:
+            sink.write_main(row.pk, row.write_map, row.update_time)
+            tlog(f"📝 writeback source for pk={row.pk}: {'; '.join(row.source_logs)}")
+            for target in row.flatten_targets:
+                _process_flatten_target(ctx, sink, row.pk, target)
+        sink.confirm_writeback()
+
+    def _publish_or_retry_table_rows(rows):
+        try:
+            _publish_table_rows(rows)
+        except Exception as error:
+            _discard_writeback(rows[0].pk)
+            if len(rows) == 1:
+                row = rows[0]
+                return _writeback_failure(
+                    row.item_dir, row.pk, row.meta, row.combined_path, error, True,
+                )
+            # CSV may have published some sidecars before main failed.
+            # Reload them and replace the same keys on isolated retries.
+            # A bad row must not consume other rows' retry budgets.
+            progressed = False
+            for row in rows:
+                progressed = _publish_or_retry_table_rows([row]) or progressed
+            return progressed
+
+        for row in rows:
+            _finish_writeback(
+                row.item_dir, row.pk, row.temp_txt, getattr(sink, "write_output", True),
+            )
+        return True
+
+    def _flush_table_rows(force=False):
+        nonlocal batch_deadline
+        if not pending_rows:
+            return False
+        if not force and len(pending_rows) < batch_limits[0] and time.monotonic() < batch_deadline:
+            return False
+        live = registry.list_items()
+        rows = [
+            row for item_dir, row in pending_rows.items()
+            if item_dir in live and not _recovery_item_blocked(item_dir, ctx)
+        ]
+        pending_rows.clear()
+        batch_deadline = None
+        return _publish_or_retry_table_rows(rows) if rows else False
+
     sink.open()
     blocked_shutdown_scan_done = False
     consumer_receipt_terminal_reported = False
@@ -836,6 +1016,7 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
     next_receipt_read_at = 0.0
     try:
         while True:
+            progressed = _flush_table_rows(force=stop_event.is_set())
             items_map = registry.list_items()
             if not items_map and stop_event.is_set():
                 break
@@ -858,8 +1039,13 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
             # only if a row actually has a merge-ready artifact, and at
             # most once per second across the entire Row Merger scan.
             queue_receipt_rows = None
-            progressed = False
+            queued_at_scan_start = set(pending_rows)
             for item_dir, meta in list(items_map.items()):
+                progressed = _flush_table_rows() or progressed
+                # The scan snapshot can still contain rows just published
+                # from the previous scan's queue.
+                if item_dir in queued_at_scan_start:
+                    continue
                 pk = meta["pk"]; temp_txt = meta["temp_txt"]
                 writeback_started = False
 
@@ -1159,6 +1345,16 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
 
                     update_time = (datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                                    if ctx.record_update_time else None)
+                    if batch_limits:
+                        targets = _resolve_flatten_targets(ctx, write_map, flatten_source_text)
+                        if not pending_rows:
+                            batch_deadline = time.monotonic() + batch_limits[1]
+                        pending_rows[item_dir] = _PreparedTableRow(
+                            item_dir, pk, temp_txt, meta, comb_back_fn,
+                            write_map, targets, update_time, source_logs,
+                        )
+                        continue
+
                     writeback_started = True
                     begin_writeback = getattr(sink, "begin_writeback", None)
                     if callable(begin_writeback):
@@ -1176,127 +1372,25 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                     if callable(confirm_writeback):
                         confirm_writeback()
 
-                    # Only an explicit acknowledgement from a sink with
-                    # enabled output can certify a durable write.
-                    if callable(confirm_writeback) and getattr(sink, "write_output", True):
-                        try:
-                            emit_quality_event(
-                                getattr(ctx, "llm_call_audit_path", ""),
-                                run_id=getattr(ctx, "llm_call_audit_run_id", ""),
-                                event="document_writeback_confirmed",
-                                code="WRITEBACK_CONFIRMED",
-                                scope="document", outcome="confirmed",
-                                document_id=str(pk),
-                            )
-                        except Exception as quality_error:
-                            tlog_warn(
-                                f"⚠️ processing_quality audit failed: {type(quality_error).__name__}"
-                            )
-
-                    # 完成後收尾
-                    try:
-                        mark_not_running(ctx, pk, state="writeback_completed")
-                        record_adjustment(ctx, "writeback_completed_release", pk=pk)
-                    except Exception as ex:
-                        tlog_warn(f"⚠️ pending running console 釋放失敗（pk={pk}）：{ex}")
-                    registry.remove(item_dir)
-                    writeback_attempts.pop(item_dir, None)
-                    merge_log_emitted_items.discard(item_dir)
-                    if done_q is not None:
-                        try: done_q.put_nowait(str(pk))
-                        except Exception: pass
-                    try:
-                        meter_update(meter_fn, lambda d, _pk=pk: d["rows"].setdefault(str(_pk), {}).update({"status":"merged", "last_state_at": time.time()}))
-                        meter_update(meter_fn, lambda d: d.setdefault("progress", {}).update({"last_progress_ts": time.time()}))
-                    except Exception:
-                        pass
-
-                    # 備份原始 txt（慢 I/O 放最後）
-                    try:
-                        des = DirReplace(temp_txt, ctx.llm_source_dir, ctx.llm_source_backup_dir)
-                        MKDIR(getPathFromFN(des)); safe_move(temp_txt, des)
-                    except Exception as ex:
-                        tlog_warn(f"⚠️ 備份原始 txt 失敗（pk={pk}）：{ex}")
-
-                    # 清理此列 prompt 工作目錄，避免 cache/Success 殘留 0.txt
-                    if bool(getattr(ctx, "cleanup_prompt_item_after_writeback", True)):
-                        try:
-                            shutil.rmtree(item_dir, ignore_errors=True)
-                        except Exception as ex:
-                            tlog_warn(f"⚠️ 清理 prompt cache 失敗（pk={pk}）：{ex}")
-
-                    tlog(f"✅ 逐列合併並寫回完成：{pk}")
+                    _finish_writeback(
+                        item_dir, pk, temp_txt,
+                        callable(confirm_writeback) and getattr(sink, "write_output", True),
+                    )
                     progressed = True
 
                 except Exception as e:
                     if writeback_started:
-                        # A failed bulk may still have queued retryable actions.
-                        # No later row may inherit them: replay this row from
-                        # its untouched source/Success on the next attempt.
-                        discard = getattr(sink, "discard_unacknowledged_writeback", None)
-                        if callable(discard):
-                            try:
-                                discard()
-                            except Exception as cleanup_error:
-                                tlog_warn(
-                                    f"Row Merger failed to discard buffered ES actions "
-                                    f"(pk={pk}): {cleanup_error}"
-                                )
-                                # Do not write a different row using an unknown
-                                # buffer. Surface failure instead of misattributing.
-                                raise
-                    msg = str(e)
-                    if meta.get("status") != "ready_for_writeback" and "stage 寫回模式找不到可用 stage 輸出" in msg:
-                        wait_key = (item_dir, pk)
-                        if wait_key not in row_merger_watchdog_generic._stage_wait_logged:
-                            tlog(
-                                f"⏳ Row Merger 等待 stage merged 輸出（pk={pk}，stage selector 尚未可用），"
-                                "下一輪會自動重試。"
-                            )
-                            row_merger_watchdog_generic._stage_wait_logged.add(wait_key)
-                        continue
-                    row_merger_watchdog_generic._stage_wait_logged.discard((item_dir, pk))
-                    if _is_terminal_schema_writeback_error(e):
-                        _release_terminal_schema_failure(
-                            item_dir, pk, e, comb_back_fn,
-                        )
-                        progressed = True
-                        continue
-                    now = time.monotonic()
-                    failure_key = (item_dir, str(e))
-                    last_logged = failure_log_state.get(failure_key)
-                    if last_logged is None or now - last_logged >= failure_log_interval:
-                        # Reuse the same telemetry boundary as combine
-                        # preparation retries, without logging payload/IDs.
-                        _record_retry_incident(
-                            item_dir,
-                            ("ROW_MERGER_WRITEBACK_RETRY" if writeback_started
-                             else "ROW_MERGER_PREPARE_RETRY"),
-                            e,
-                        )
-                        tlog_warn(
-                            f"Row Merger 寫回失敗 pk={pk}: {e} "
-                            f"（相同錯誤最多每 {failure_log_interval:g} 秒提示一次）"
-                        )
-                        failure_log_state[failure_key] = now
-                    if meta.get("status") == "ready_for_writeback":
-                        attempts = writeback_attempts.get(item_dir, 0) + 1
-                        writeback_attempts[item_dir] = attempts
-                        if attempts >= 3:
-                            _hold_writeback(item_dir, pk, "writeback_failed")
-                            tlog_warn("ROW_MERGER_WRITEBACK_RETRIES_EXHAUSTED; stage artifacts retained")
-                        else:
-                            meter_update(
-                                meter_fn,
-                                lambda d: d["rows"].setdefault(str(pk), {}).update(
-                                    status="writeback_retry", last_state_at=time.time(),
-                                ),
-                            )
-                    # 不要 raise；下一輪會再試
-                    continue
+                        _discard_writeback(pk)
+                    progressed = _writeback_failure(
+                        item_dir, pk, meta, comb_back_fn, e, writeback_started,
+                    ) or progressed
 
+            progressed = _flush_table_rows(force=stop_event.is_set()) or progressed
             if not progressed:
-                time.sleep(scan_interval)
+                delay = scan_interval
+                if batch_deadline is not None:
+                    delay = min(delay, max(0.0, batch_deadline - time.monotonic()))
+                time.sleep(delay)
     finally:
         try: sink.close()
         except Exception: pass

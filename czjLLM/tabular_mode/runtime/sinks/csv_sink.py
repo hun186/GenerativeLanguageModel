@@ -14,6 +14,8 @@ class CSVSink:
     主表：output_csv（整檔覆寫）
     子表：<output_stem>__{ctx.subtable_name}.csv（sidecar）
     """
+    supports_writeback_batch = True
+
     def __init__(self, ctx, main_csv: str, flush_main_every: int = 10, flush_sub_every: int = 10):
         self.ctx = ctx
         self.main_csv = os.path.abspath(main_csv)
@@ -52,8 +54,11 @@ class CSVSink:
                 self.sub_df = None
 
     def begin_writeback(self):
+        if self._row_before is not None:
+            raise RuntimeError("CSV_WRITEBACK_ALREADY_STAGED")
         self._row_before = {}
         self._row_sidecars = {}
+        self._original_columns = self.df.columns.copy()
 
     def confirm_writeback(self):
         if self._row_before is None or not self._dirty_main:
@@ -75,6 +80,7 @@ class CSVSink:
             return
         for (row, column), value in self._row_before.items():
             self.df.at[row, column] = value
+        self.df.drop(columns=self.df.columns.difference(self._original_columns), inplace=True)
         self._row_before = None
         self._row_sidecars = {}
         self._dirty_main = self._dirty_sub = False
@@ -135,7 +141,7 @@ class CSVSink:
                     columns.append("update_time")
                 for row in idxs:
                     for column in columns:
-                        self._row_before[row, column] = self.df.at[row, column]
+                        self._row_before.setdefault((row, column), self.df.at[row, column])
 
             # 寫入（扇出到所有同鍵列）
             for i in idxs:

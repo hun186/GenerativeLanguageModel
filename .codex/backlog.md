@@ -148,7 +148,7 @@
 - [x] #483–504 accepted history capture, V2 store, writer/IPC/query/browser and H1–H4B. Exact commits in precompact archive. [x] #505/#507/#508 H4C/H5A/B. [x] #509–511 H5C–E. [ ] H5F/G and H6 physical UAT; see activation plan.
 - Exact pre-compaction archive: .codex/archive/backlog.md-20261207-010400.md (5d9ef78555898fb3186907bce37f433b41e2224c).
 
-- LAN 2026-12-07: #485 ba4993de, #486 6de44436, #487 993274c5, #488 ff2b90cb, #489 73fe4360 merged; each exact-head 4/4 CI, 10/10 fixtures, scan, Review clean. Physical Windows/Docker UAT, topology/firewall and deployment pending; #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
+- LAN #485–489 accepted. Physical Windows/Docker UAT, topology/firewall and deployment pending. #484 retained. Runbook: docs/usage/web_monitor_central_lan_https.md.
 - Exact precompact .codex/archive/backlog.md-20261207-lan-precompact.md (cf0138eb9ca6034b4e9e125c0dbbf25f0556725a); full previous contents retained, no gate changes.
 
 - [x] P0 Docker #512–516 engineering merged e0a7ff9e; isolated CI/Review/Docker PASS. [ ] Physical H100/Windows UAT, one-way sync, rollout. H5F #517/H5G pending; history OFF.
@@ -174,3 +174,5 @@
 - [x] #564 synthetic Excel/CSV Linux and Windows measurements, with capped-run receipts in docs/maintenance/table_writeback_benchmark_564.md. Performance changes await owner prioritization and a separate design decision.
 - Exact prior backlog: backlog.md-20261226-230344.md (c21fe77158ff62c8ecac41aa2d1955b9546bcdab).
 - Exact pre-edit backlog: backlog.md-20261227-090359.md (65a3ea8a0252e07ca1612ab2257dce4bf0887408).
+- [ ] #567 table writeback candidate. Evidence covers Excel grouped serialization and bounded ACK, with owner acceptance tracked in #567.
+- Exact pre-edit backlog: backlog.md-20261227-141305.md (03af98da2c29e1d791de11f84815383a4dab85cb).

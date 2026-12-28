@@ -179,3 +179,5 @@ receipt、失聯結果或 Meter 失敗 fail closed，保留 RUNNING/Success 證�
 ## #562 stage and row completion decisions
 
 Keep exclusive Worker Success publication and use stage-specific queues. Release writeback progress after all sink acknowledgements and count a PK only once. A stage-managed writeback with three failed attempts leaves its evidence with a terminal status for this run. This ordinary batch policy confers no managed ES activation or operator authority.
+
+- #567 caps prepared table rows and their idle wait. A failed group is discarded and retried by logical row, retaining unresolved Success. The main file remains the restart authority. CSV detail may lead main publication and replay replaces the same keys. No persistent journal added.

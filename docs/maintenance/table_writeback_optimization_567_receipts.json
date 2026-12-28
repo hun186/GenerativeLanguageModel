@@ -1,0 +1,2203 @@
+{
+  "Linux": {
+    "cases": {
+      "csv-100-b25": {
+        "application_io": {
+          "csv_detail_serializations": 4,
+          "csv_detail_serialized_bytes": 42048,
+          "csv_main_serializations": 4,
+          "csv_main_serialized_bytes": 124304,
+          "fsyncs": 8,
+          "replacements": 8,
+          "serialization_seconds": 0.006479705007222947
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.0,
+        "cpu_user_seconds": 0.06,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 40526,
+          "fixture_Events.csv": 16812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 15427,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.0676086050007143,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 58062,
+          "read_count": 31,
+          "write_bytes": 188416,
+          "write_chars": 166352,
+          "write_count": 25
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 1436.6091749129378,
+        "sampled_peak": {
+          "files_bytes": 91564,
+          "rss_bytes": 72060928,
+          "temp_bytes": 40526
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.06960835399513599
+      },
+      "csv-100-original": {
+        "application_io": {
+          "csv_detail_serializations": 100,
+          "csv_detail_serialized_bytes": 849690,
+          "csv_main_serializations": 100,
+          "csv_main_serialized_bytes": 2805200,
+          "fsyncs": 200,
+          "replacements": 200,
+          "serialization_seconds": 0.13117766691721044
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.04000000000000001,
+        "cpu_user_seconds": 0.26999999999999996,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 40526,
+          "fixture_Events.csv": 16812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 15427,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.37244722800096497,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 872235,
+          "read_count": 523,
+          "write_bytes": 4071424,
+          "write_chars": 3687902,
+          "write_count": 541
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "e31406514f74d1275bba829247d267e4fc447959",
+        "rows_per_second": 266.49773481891157,
+        "sampled_peak": {
+          "files_bytes": 97612,
+          "rss_bytes": 73347072,
+          "temp_bytes": 40526
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.37523771099949954
+      },
+      "csv-100-writer": {
+        "application_io": {
+          "csv_detail_serializations": 100,
+          "csv_detail_serialized_bytes": 849690,
+          "csv_main_serializations": 100,
+          "csv_main_serialized_bytes": 2805200,
+          "fsyncs": 200,
+          "replacements": 200,
+          "serialization_seconds": 0.12926776598760625
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.07,
+        "cpu_user_seconds": 0.24,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 40526,
+          "fixture_Events.csv": 16812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 15427,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.38182370999857085,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 872267,
+          "read_count": 524,
+          "write_bytes": 4063232,
+          "write_chars": 3687902,
+          "write_count": 541
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 260.11671686601596,
+        "sampled_peak": {
+          "files_bytes": 97612,
+          "rss_bytes": 73359360,
+          "temp_bytes": 40526
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.38444280400290154
+      },
+      "csv-1000-b1": {
+        "application_io": {
+          "csv_detail_serializations": 1000,
+          "csv_detail_serialized_bytes": 84906990,
+          "csv_main_serializations": 1000,
+          "csv_main_serialized_bytes": 280052000,
+          "fsyncs": 2000,
+          "replacements": 2000,
+          "serialization_seconds": 6.317370427874266
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.87,
+        "cpu_user_seconds": 8.4,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 405926,
+          "fixture_Events.csv": 169812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 9.864766551996581,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 84984902,
+          "read_count": 5375,
+          "write_bytes": 369070080,
+          "write_chars": 365346715,
+          "write_count": 44437
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 101.33094979212704,
+        "sampled_peak": {
+          "files_bytes": 981412,
+          "rss_bytes": 75833344,
+          "temp_bytes": 405926
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 9.868653181001719
+      },
+      "csv-1000-b25": {
+        "application_io": {
+          "csv_detail_serializations": 40,
+          "csv_detail_serialized_bytes": 3477780,
+          "csv_main_serializations": 40,
+          "csv_main_serialized_bytes": 11323040,
+          "fsyncs": 80,
+          "replacements": 80,
+          "serialization_seconds": 0.2524151830075425
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.08000000000000002,
+        "cpu_user_seconds": 0.81,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 405926,
+          "fixture_Events.csv": 169812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.9078421819940559,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 3483530,
+          "read_count": 240,
+          "write_bytes": 14987264,
+          "write_chars": 14809064,
+          "write_count": 1800
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 1096.8512658981383,
+        "sampled_peak": {
+          "files_bytes": 975364,
+          "rss_bytes": 74256384,
+          "temp_bytes": 405926
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.9117006389933522
+      },
+      "csv-1000-b5": {
+        "application_io": {
+          "csv_detail_serializations": 200,
+          "csv_detail_serialized_bytes": 17049310,
+          "csv_main_serializations": 200,
+          "csv_main_serialized_bytes": 56111200,
+          "fsyncs": 400,
+          "replacements": 400,
+          "serialization_seconds": 1.2398748920386424
+        },
+        "batch_rows": 5,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.16999999999999998,
+        "cpu_user_seconds": 2.0799999999999996,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 405926,
+          "fixture_Events.csv": 169812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 2.3925915920044645,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 17067092,
+          "read_count": 1096,
+          "write_bytes": 73990144,
+          "write_chars": 73234753,
+          "write_count": 8905
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 417.28716416035985,
+        "sampled_peak": {
+          "files_bytes": 980404,
+          "rss_bytes": 75907072,
+          "temp_bytes": 405926
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 2.3964312489988515
+      },
+      "csv-1000-b50": {
+        "application_io": {
+          "csv_detail_serializations": 20,
+          "csv_detail_serialized_bytes": 1781340,
+          "csv_main_serializations": 20,
+          "csv_main_serialized_bytes": 5724520,
+          "fsyncs": 40,
+          "replacements": 40,
+          "serialization_seconds": 0.1411128690087935
+        },
+        "batch_rows": 50,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.07,
+        "cpu_user_seconds": 0.75,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 405926,
+          "fixture_Events.csv": 169812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.8082223829987925,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 1785489,
+          "read_count": 130,
+          "write_bytes": 7593984,
+          "write_chars": 7505860,
+          "write_count": 915
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 1231.236832543297,
+        "sampled_peak": {
+          "files_bytes": 969064,
+          "rss_bytes": 73797632,
+          "temp_bytes": 405926
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.8121914270013804
+      },
+      "csv-1000-original": {
+        "application_io": {
+          "csv_detail_serializations": 1000,
+          "csv_detail_serialized_bytes": 84906990,
+          "csv_main_serializations": 1000,
+          "csv_main_serialized_bytes": 280052000,
+          "fsyncs": 2000,
+          "replacements": 2000,
+          "serialization_seconds": 6.143138834093406
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.9300000000000002,
+        "cpu_user_seconds": 8.12,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 405926,
+          "fixture_Events.csv": 169812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 9.79154071299854,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 4096,
+          "read_chars": 84984902,
+          "read_count": 5375,
+          "write_bytes": 369074176,
+          "write_chars": 365346715,
+          "write_count": 44437
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "e31406514f74d1275bba829247d267e4fc447959",
+        "rows_per_second": 102.0759103578175,
+        "sampled_peak": {
+          "files_bytes": 981412,
+          "rss_bytes": 75661312,
+          "temp_bytes": 405926
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 9.79663072800031
+      },
+      "csv-10000-b25": {
+        "application_io": {
+          "csv_detail_serializations": 400,
+          "csv_detail_serialized_bytes": 344024100,
+          "csv_main_serializations": 400,
+          "csv_main_serialized_bytes": 1124830400,
+          "fsyncs": 800,
+          "replacements": 800,
+          "serialization_seconds": 22.75459898491681
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 10000,
+        "cpu_system_seconds": 1.9200000000000002,
+        "cpu_user_seconds": 32.4,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 4068926,
+          "fixture_Events.csv": 1717812
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 10000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 10000,
+          "detail_rows": 20000,
+          "main_rows": 10000,
+          "sha256": "e083943885063fdc0ad3a405999445fc7cd8eca7ec2097c84873e7cb961207c5"
+        },
+        "input_bytes": 1558927,
+        "isolated_sink_import": true,
+        "loop_seconds": 34.94858685500367,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 343946368,
+          "read_count": 4329,
+          "write_bytes": 1470509056,
+          "write_chars": 1469010792,
+          "write_count": 175211
+        },
+        "processed_rows": 10000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 285.98825070029784,
+        "sampled_peak": {
+          "files_bytes": 9849364,
+          "rss_bytes": 92975104,
+          "temp_bytes": 4068926
+        },
+        "stop": "complete",
+        "time_cap_seconds": 90.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 34.96647143899463
+      },
+      "xlsx-100-b25": {
+        "application_io": {
+          "copies": 4,
+          "copy_bytes": 82099,
+          "fsyncs": 4,
+          "replacements": 4,
+          "serialization_seconds": 0.10647925100056455,
+          "workbook_serializations": 4,
+          "workbook_serialized_bytes": 104278,
+          "workbook_sheet_updates": 8
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.0,
+        "cpu_user_seconds": 0.2899999999999999,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 34079
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 11900,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.2780242079970776,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 681847,
+          "read_count": 216,
+          "write_bytes": 552960,
+          "write_chars": 500630,
+          "write_count": 153
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 343.0227742422209,
+        "sampled_peak": {
+          "files_bytes": 79070,
+          "rss_bytes": 74842112,
+          "temp_bytes": 60997
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.2915258330031065
+      },
+      "xlsx-100-original": {
+        "application_io": {
+          "copies": 100,
+          "copy_bytes": 2289014,
+          "fsyncs": 100,
+          "replacements": 100,
+          "serialization_seconds": 4.495815442969615,
+          "workbook_detail_sheet_serializations": 100,
+          "workbook_detail_sheet_serialized_bytes": 2311175,
+          "workbook_main_sheet_serializations": 100,
+          "workbook_main_sheet_serialized_bytes": 2338343
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.17,
+        "cpu_user_seconds": 4.6,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 34061
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 11900,
+        "isolated_sink_import": true,
+        "loop_seconds": 4.792984177001927,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 22070510,
+          "read_count": 6346,
+          "write_bytes": 20045824,
+          "write_chars": 20533294,
+          "write_count": 7164
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "e31406514f74d1275bba829247d267e4fc447959",
+        "rows_per_second": 20.804927520571574,
+        "sampled_peak": {
+          "files_bytes": 117757,
+          "rss_bytes": 81838080,
+          "temp_bytes": 83916
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 4.806553635004093
+      },
+      "xlsx-100-writer": {
+        "application_io": {
+          "copies": 100,
+          "copy_bytes": 2329118,
+          "fsyncs": 100,
+          "replacements": 100,
+          "serialization_seconds": 2.6526021740064607,
+          "workbook_serializations": 100,
+          "workbook_serialized_bytes": 2351301,
+          "workbook_sheet_updates": 200
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.10999999999999999,
+        "cpu_user_seconds": 2.8,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 34084
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 11901,
+        "isolated_sink_import": true,
+        "loop_seconds": 2.951392290997319,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 12484890,
+          "read_count": 3346,
+          "write_bytes": 12754944,
+          "write_chars": 11636626,
+          "write_count": 3701
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 33.73069314273742,
+        "sampled_peak": {
+          "files_bytes": 117419,
+          "rss_bytes": 81154048,
+          "temp_bytes": 85440
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 2.9646589110052446
+      },
+      "xlsx-1000-b1": {
+        "application_io": {
+          "copies": 540,
+          "copy_bytes": 69755686,
+          "fsyncs": 540,
+          "replacements": 540,
+          "serialization_seconds": 73.0163035138903,
+          "workbook_serializations": 540,
+          "workbook_serialized_bytes": 69871695,
+          "workbook_sheet_updates": 1080
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 540,
+        "cpu_system_seconds": 1.34,
+        "cpu_user_seconds": 73.77,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 186809
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 540,
+          "detail_rows": 1080,
+          "main_rows": 1000,
+          "sha256": "cd470025ec76589230a72deb8b29ab644e3c41176ca477e98c5fb0a96cf2bff5"
+        },
+        "input_bytes": 70800,
+        "isolated_sink_import": true,
+        "loop_seconds": 75.13805142600177,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 417003222,
+          "read_count": 60561,
+          "write_bytes": 418967552,
+          "write_chars": 412841359,
+          "write_count": 51384
+        },
+        "processed_rows": 540,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 7.182038856921463,
+        "sampled_peak": {
+          "files_bytes": 812037,
+          "rss_bytes": 92168192,
+          "temp_bytes": 625451
+        },
+        "stop": "time_cap",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 75.1875631360017
+      },
+      "xlsx-1000-b25": {
+        "application_io": {
+          "copies": 40,
+          "copy_bytes": 7025051,
+          "fsyncs": 40,
+          "replacements": 40,
+          "serialization_seconds": 7.093632916003116,
+          "workbook_serializations": 40,
+          "workbook_serialized_bytes": 7238923,
+          "workbook_sheet_updates": 80
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.10999999999999999,
+        "cpu_user_seconds": 9.3,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 284673
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 70801,
+        "isolated_sink_import": true,
+        "loop_seconds": 9.376136827995651,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 42430191,
+          "read_count": 6084,
+          "write_bytes": 42360832,
+          "write_chars": 41880824,
+          "write_count": 4793
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 106.11619149835832,
+        "sampled_peak": {
+          "files_bytes": 1081853,
+          "rss_bytes": 89214976,
+          "temp_bytes": 813044
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 9.423632584999723
+      },
+      "xlsx-1000-b5": {
+        "application_io": {
+          "copies": 200,
+          "copy_bytes": 35555333,
+          "fsyncs": 200,
+          "replacements": 200,
+          "serialization_seconds": 35.95246185504948,
+          "workbook_serializations": 200,
+          "workbook_serialized_bytes": 35769206,
+          "workbook_sheet_updates": 400
+        },
+        "batch_rows": 5,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.71,
+        "cpu_user_seconds": 37.87,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 284674
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 70801,
+        "isolated_sink_import": true,
+        "loop_seconds": 38.489996050993796,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 209567386,
+          "read_count": 29391,
+          "write_bytes": 210223104,
+          "write_chars": 207886111,
+          "write_count": 23755
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 25.94461926837013,
+        "sampled_peak": {
+          "files_bytes": 1124361,
+          "rss_bytes": 92106752,
+          "temp_bytes": 840723
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 38.54363749400363
+      },
+      "xlsx-1000-b50": {
+        "application_io": {
+          "copies": 20,
+          "copy_bytes": 3458640,
+          "fsyncs": 20,
+          "replacements": 20,
+          "serialization_seconds": 3.5516281759919366,
+          "workbook_serializations": 20,
+          "workbook_serialized_bytes": 3672511,
+          "workbook_sheet_updates": 40
+        },
+        "batch_rows": 50,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.10999999999999999,
+        "cpu_user_seconds": 5.6899999999999995,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 284672
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 70801,
+        "isolated_sink_import": true,
+        "loop_seconds": 5.739112421004393,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 21535200,
+          "read_count": 3146,
+          "write_bytes": 21377024,
+          "write_chars": 21129912,
+          "write_count": 2426
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 172.76045512629702,
+        "sampled_peak": {
+          "files_bytes": 1105337,
+          "rss_bytes": 87506944,
+          "temp_bytes": 831211
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 5.788361689999874
+      },
+      "xlsx-1000-original": {
+        "application_io": {
+          "copies": 369,
+          "copy_bytes": 38775758,
+          "fsyncs": 369,
+          "replacements": 369,
+          "serialization_seconds": 73.54858823180984,
+          "workbook_detail_sheet_serializations": 369,
+          "workbook_detail_sheet_serialized_bytes": 38850834,
+          "workbook_main_sheet_serializations": 369,
+          "workbook_main_sheet_serialized_bytes": 40973212
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 369,
+        "cpu_system_seconds": 1.49,
+        "cpu_user_seconds": 73.16,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 145876
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 369,
+          "detail_rows": 738,
+          "main_rows": 1000,
+          "sha256": "06983104929cb5cf4cbe5025aa492d3302e0a378efcaa24ea5ea5f5c2dab6769"
+        },
+        "input_bytes": 70800,
+        "isolated_sink_import": true,
+        "loop_seconds": 75.17966159099888,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 432788761,
+          "read_count": 69743,
+          "write_bytes": 395149312,
+          "write_chars": 427210666,
+          "write_count": 60873
+        },
+        "processed_rows": 369,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "e31406514f74d1275bba829247d267e4fc447959",
+        "rows_per_second": 4.904958684688583,
+        "sampled_peak": {
+          "files_bytes": 684848,
+          "rss_bytes": 89784320,
+          "temp_bytes": 539626
+        },
+        "stop": "time_cap",
+        "time_cap_seconds": 75.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 75.22999146799702
+      },
+      "xlsx-10000-b25": {
+        "application_io": {
+          "copies": 79,
+          "copy_bytes": 68425806,
+          "fsyncs": 79,
+          "replacements": 79,
+          "serialization_seconds": 80.62088455702178,
+          "workbook_serializations": 79,
+          "workbook_serialized_bytes": 68847875,
+          "workbook_sheet_updates": 158
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 1975,
+        "cpu_system_seconds": 1.45,
+        "cpu_user_seconds": 89.39,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 1079410
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 10000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 1975,
+          "detail_rows": 3950,
+          "main_rows": 10000,
+          "sha256": "ccd5422d8eacce667ae3c7d3e006e6b5c1943adcc0124c62887920b47185ee2b"
+        },
+        "input_bytes": 657341,
+        "isolated_sink_import": true,
+        "loop_seconds": 90.06179656000313,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "process_io_delta": {
+          "read_bytes": 0,
+          "read_chars": 442503877,
+          "read_count": 57215,
+          "write_bytes": 439877632,
+          "write_chars": 438915282,
+          "write_count": 42096
+        },
+        "processed_rows": 1975,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.18",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 21.825823921994136,
+        "sampled_peak": {
+          "files_bytes": 5709985,
+          "rss_bytes": 126881792,
+          "temp_bytes": 4635828
+        },
+        "stop": "time_cap",
+        "time_cap_seconds": 90.0,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 90.48913832800463
+      }
+    },
+    "environment": {
+      "cpu": "AMD EPYC 9V74",
+      "cpu_quota": 2,
+      "file_system": "overlay",
+      "kernel": "Linux 6.18.64",
+      "memory_limit_bytes": 8589934592
+    }
+  },
+  "Windows": {
+    "cases": {
+      "csv-100-b25": {
+        "application_io": {
+          "csv_detail_serializations": 4,
+          "csv_detail_serialized_bytes": 42552,
+          "csv_main_serializations": 4,
+          "csv_main_serialized_bytes": 124708,
+          "fsyncs": 8,
+          "replacements": 8,
+          "serialization_seconds": 0.007749499999931686
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0,
+        "cpu_user_seconds": 0.0625,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 40627,
+          "fixture_Events.csv": 17013
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 15427,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.05448529999995344,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 18902,
+          "other_count": 561,
+          "read_bytes": 57258,
+          "read_count": 14,
+          "write_bytes": 168804,
+          "write_count": 49
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 1756.3518464528333,
+        "sampled_peak": {
+          "files_bytes": 91967,
+          "rss_bytes": 76001280,
+          "temp_bytes": 40627
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.05693619999999555
+      },
+      "csv-100-original": {
+        "application_io": {
+          "csv_detail_serializations": 100,
+          "csv_detail_serialized_bytes": 859890,
+          "csv_main_serializations": 100,
+          "csv_main_serialized_bytes": 2815300,
+          "fsyncs": 200,
+          "replacements": 200,
+          "serialization_seconds": 0.1373131000000285
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.078125,
+        "cpu_user_seconds": 0.28125,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 40627,
+          "fixture_Events.csv": 17013
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 15427,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.43381279999999833,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 429654,
+          "other_count": 12489,
+          "read_bytes": 874596,
+          "read_count": 302,
+          "write_bytes": 3713930,
+          "write_count": 1149
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "e31406514f74d1275bba829247d267e4fc447959",
+        "rows_per_second": 228.66477606631204,
+        "sampled_peak": {
+          "files_bytes": 98015,
+          "rss_bytes": 77455360,
+          "temp_bytes": 40627
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.43732139999997344
+      },
+      "csv-100-writer": {
+        "application_io": {
+          "csv_detail_serializations": 100,
+          "csv_detail_serialized_bytes": 859890,
+          "csv_main_serializations": 100,
+          "csv_main_serialized_bytes": 2815300,
+          "fsyncs": 200,
+          "replacements": 200,
+          "serialization_seconds": 0.1278316000004338
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.03125,
+        "cpu_user_seconds": 0.296875,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 40627,
+          "fixture_Events.csv": 17013
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 15427,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.4461087999999904,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 429654,
+          "other_count": 12489,
+          "read_bytes": 874596,
+          "read_count": 302,
+          "write_bytes": 3713930,
+          "write_count": 1149
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 222.86228269814245,
+        "sampled_peak": {
+          "files_bytes": 98015,
+          "rss_bytes": 76886016,
+          "temp_bytes": 40627
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.44870759999997745
+      },
+      "csv-1000-b1": {
+        "application_io": {
+          "csv_detail_serializations": 1000,
+          "csv_detail_serialized_bytes": 85908990,
+          "csv_main_serializations": 1000,
+          "csv_main_serialized_bytes": 281053000,
+          "fsyncs": 2000,
+          "replacements": 2000,
+          "serialization_seconds": 5.238335200000279
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 1.375,
+        "cpu_user_seconds": 6.75,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 406927,
+          "fixture_Events.csv": 171813
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 8.456271499999957,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 4280934,
+          "other_count": 124359,
+          "read_bytes": 85908396,
+          "read_count": 3002,
+          "write_bytes": 367350431,
+          "write_count": 52130
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 118.19030177423326,
+        "sampled_peak": {
+          "files_bytes": 985415,
+          "rss_bytes": 82890752,
+          "temp_bytes": 406927
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 8.460931100000039
+      },
+      "csv-1000-b25": {
+        "application_io": {
+          "csv_detail_serializations": 40,
+          "csv_detail_serialized_bytes": 3518820,
+          "csv_main_serializations": 40,
+          "csv_main_serialized_bytes": 11363080,
+          "fsyncs": 80,
+          "replacements": 80,
+          "serialization_seconds": 0.22359199999993962
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.109375,
+        "cpu_user_seconds": 0.59375,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 406927,
+          "fixture_Events.csv": 171813
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.7102098000000296,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 173414,
+          "other_count": 5079,
+          "read_bytes": 3518226,
+          "read_count": 122,
+          "write_bytes": 14897433,
+          "write_count": 2109
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 1398.4028840662136,
+        "sampled_peak": {
+          "files_bytes": 979367,
+          "rss_bytes": 79982592,
+          "temp_bytes": 406927
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.7151014999999461
+      },
+      "csv-1000-b5": {
+        "application_io": {
+          "csv_detail_serializations": 200,
+          "csv_detail_serialized_bytes": 17250510,
+          "csv_main_serializations": 200,
+          "csv_main_serialized_bytes": 56311400,
+          "fsyncs": 400,
+          "replacements": 400,
+          "serialization_seconds": 1.0587421000001882
+        },
+        "batch_rows": 5,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.28125,
+        "cpu_user_seconds": 1.703125,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 406927,
+          "fixture_Events.csv": 171813
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 2.0492467999999917,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 860134,
+          "other_count": 25159,
+          "read_bytes": 17249916,
+          "read_count": 602,
+          "write_bytes": 73639595,
+          "write_count": 10441
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 486.93196343139647,
+        "sampled_peak": {
+          "files_bytes": 984407,
+          "rss_bytes": 80556032,
+          "temp_bytes": 406927
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 2.053675000000055
+      },
+      "csv-1000-b50": {
+        "application_io": {
+          "csv_detail_serializations": 20,
+          "csv_detail_serialized_bytes": 1802360,
+          "csv_main_serializations": 20,
+          "csv_main_serialized_bytes": 5744540,
+          "fsyncs": 40,
+          "replacements": 40,
+          "serialization_seconds": 0.11585199999979068
+        },
+        "batch_rows": 50,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.046875,
+        "cpu_user_seconds": 0.5,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 406927,
+          "fixture_Events.csv": 171813
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.5307212000000163,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 87894,
+          "other_count": 2599,
+          "read_bytes": 1801766,
+          "read_count": 62,
+          "write_bytes": 7554664,
+          "write_count": 1067
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 1867.9961818156755,
+        "sampled_peak": {
+          "files_bytes": 973067,
+          "rss_bytes": 79454208,
+          "temp_bytes": 406927
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.5353330000000369
+      },
+      "csv-1000-original": {
+        "application_io": {
+          "csv_detail_serializations": 1000,
+          "csv_detail_serialized_bytes": 85908990,
+          "csv_main_serializations": 1000,
+          "csv_main_serialized_bytes": 281053000,
+          "fsyncs": 2000,
+          "replacements": 2000,
+          "serialization_seconds": 5.66398339999887
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 1.453125,
+        "cpu_user_seconds": 7.671875,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 406927,
+          "fixture_Events.csv": 171813
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 154927,
+        "isolated_sink_import": true,
+        "loop_seconds": 9.658451899999989,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 4280934,
+          "other_count": 124359,
+          "read_bytes": 85908396,
+          "read_count": 3002,
+          "write_bytes": 367350431,
+          "write_count": 52130
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "e31406514f74d1275bba829247d267e4fc447959",
+        "rows_per_second": 103.48660230365746,
+        "sampled_peak": {
+          "files_bytes": 985415,
+          "rss_bytes": 83193856,
+          "temp_bytes": 406927
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 9.663086599999986
+      },
+      "csv-10000-b25": {
+        "application_io": {
+          "csv_detail_serializations": 400,
+          "csv_detail_serialized_bytes": 348034500,
+          "csv_main_serializations": 400,
+          "csv_main_serialized_bytes": 1128830800,
+          "fsyncs": 800,
+          "replacements": 800,
+          "serialization_seconds": 19.651553199999682
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 10000,
+        "cpu_system_seconds": 2.53125,
+        "cpu_user_seconds": 27.25,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.csv": 4078927,
+          "fixture_Events.csv": 1737813
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 10000,
+        "format": "csv",
+        "independent_readback": {
+          "committed_rows": 10000,
+          "detail_rows": 20000,
+          "main_rows": 10000,
+          "sha256": "e083943885063fdc0ad3a405999445fc7cd8eca7ec2097c84873e7cb961207c5"
+        },
+        "input_bytes": 1558927,
+        "isolated_sink_import": true,
+        "loop_seconds": 31.52914960000004,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 1718534,
+          "other_count": 50259,
+          "read_bytes": 347871906,
+          "read_count": 2335,
+          "write_bytes": 1477021074,
+          "write_count": 183966
+        },
+        "processed_rows": 10000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 316.99305158838763,
+        "sampled_peak": {
+          "files_bytes": 9889367,
+          "rss_bytes": 96772096,
+          "temp_bytes": 4078927
+        },
+        "stop": "complete",
+        "time_cap_seconds": 90,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 31.54643279999999
+      },
+      "xlsx-100-b25": {
+        "application_io": {
+          "copies": 4,
+          "copy_bytes": 82099,
+          "fsyncs": 4,
+          "replacements": 4,
+          "serialization_seconds": 0.11835340000001793,
+          "workbook_serializations": 4,
+          "workbook_serialized_bytes": 104278,
+          "workbook_sheet_updates": 8
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.015625,
+        "cpu_user_seconds": 0.3125,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 34079
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 11900,
+        "isolated_sink_import": true,
+        "loop_seconds": 0.3017430999999817,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 48862,
+          "other_count": 1209,
+          "read_bytes": 722389,
+          "read_count": 184,
+          "write_bytes": 501331,
+          "write_count": 157
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 314.8126927440941,
+        "sampled_peak": {
+          "files_bytes": 113280,
+          "rss_bytes": 78049280,
+          "temp_bytes": 84527
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 0.3176491999999769
+      },
+      "xlsx-100-original": {
+        "application_io": {
+          "copies": 100,
+          "copy_bytes": 2289020,
+          "fsyncs": 100,
+          "replacements": 100,
+          "serialization_seconds": 5.08992559999993,
+          "workbook_detail_sheet_serializations": 100,
+          "workbook_detail_sheet_serialized_bytes": 2311180,
+          "workbook_main_sheet_serializations": 100,
+          "workbook_main_sheet_serialized_bytes": 2338346
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.375,
+        "cpu_user_seconds": 5,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 34060
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 11900,
+        "isolated_sink_import": true,
+        "loop_seconds": 5.671274400000016,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 1846594,
+          "other_count": 44518,
+          "read_bytes": 23003910,
+          "read_count": 5648,
+          "write_bytes": 20534009,
+          "write_count": 6992
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "e31406514f74d1275bba829247d267e4fc447959",
+        "rows_per_second": 17.580551184737455,
+        "sampled_peak": {
+          "files_bytes": 123569,
+          "rss_bytes": 86507520,
+          "temp_bytes": 89729
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 5.688103800000022
+      },
+      "xlsx-100-writer": {
+        "application_io": {
+          "copies": 100,
+          "copy_bytes": 2328950,
+          "fsyncs": 100,
+          "replacements": 100,
+          "serialization_seconds": 2.953589899999855,
+          "workbook_serializations": 100,
+          "workbook_serialized_bytes": 2351133,
+          "workbook_sheet_updates": 200
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 100,
+        "cpu_system_seconds": 0.15625,
+        "cpu_user_seconds": 3.09375,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 34083
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 100,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 100,
+          "detail_rows": 200,
+          "main_rows": 100,
+          "sha256": "05b24eeb26d57d41edf360b7b153487b7a7c9847f6bc6d67cade50f8756c2932"
+        },
+        "input_bytes": 11900,
+        "isolated_sink_import": true,
+        "loop_seconds": 3.3472841000000244,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 964862,
+          "other_count": 23793,
+          "read_bytes": 12964254,
+          "read_count": 2978,
+          "write_bytes": 11636991,
+          "write_count": 3573
+        },
+        "processed_rows": 100,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 29.731576783848467,
+        "sampled_peak": {
+          "files_bytes": 123516,
+          "rss_bytes": 84951040,
+          "temp_bytes": 89645
+        },
+        "stop": "complete",
+        "time_cap_seconds": 40,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 3.363427400000006
+      },
+      "xlsx-1000-b1": {
+        "application_io": {
+          "copies": 511,
+          "copy_bytes": 64431244,
+          "fsyncs": 511,
+          "replacements": 511,
+          "serialization_seconds": 73.14627930000006,
+          "workbook_serializations": 511,
+          "workbook_serialized_bytes": 64541087,
+          "workbook_sheet_updates": 1022
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 511,
+        "cpu_system_seconds": 1.5625,
+        "cpu_user_seconds": 73.3125,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 180643
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 511,
+          "detail_rows": 1022,
+          "main_rows": 1000,
+          "sha256": "6388c182d3cd917c6db310df94af4ec297bc0ee18c9192c89be8d3789dc7b49c"
+        },
+        "input_bytes": 70800,
+        "isolated_sink_import": true,
+        "loop_seconds": 75.02304700000002,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 5020528,
+          "other_count": 120504,
+          "read_bytes": 388138797,
+          "read_count": 47932,
+          "write_bytes": 381899191,
+          "write_count": 47867
+        },
+        "processed_rows": 511,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 6.806027860998486,
+        "sampled_peak": {
+          "files_bytes": 792254,
+          "rss_bytes": 97157120,
+          "temp_bytes": 611833
+        },
+        "stop": "time_cap",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 75.08050370000001
+      },
+      "xlsx-1000-b25": {
+        "application_io": {
+          "copies": 40,
+          "copy_bytes": 7025050,
+          "fsyncs": 40,
+          "replacements": 40,
+          "serialization_seconds": 7.63388179999987,
+          "workbook_serializations": 40,
+          "workbook_serialized_bytes": 7238921,
+          "workbook_sheet_updates": 80
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.203125,
+        "cpu_user_seconds": 9.921875,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 284672
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 70801,
+        "isolated_sink_import": true,
+        "loop_seconds": 10.082118600000001,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 409262,
+          "other_count": 9723,
+          "read_bytes": 42634287,
+          "read_count": 5045,
+          "write_bytes": 41881523,
+          "write_count": 4818
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 98.63116999242882,
+        "sampled_peak": {
+          "files_bytes": 1115985,
+          "rss_bytes": 93638656,
+          "temp_bytes": 836535
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 10.138782700000036
+      },
+      "xlsx-1000-b5": {
+        "application_io": {
+          "copies": 200,
+          "copy_bytes": 35555469,
+          "fsyncs": 200,
+          "replacements": 200,
+          "serialization_seconds": 38.95259490000018,
+          "workbook_serializations": 200,
+          "workbook_serialized_bytes": 35769342,
+          "workbook_sheet_updates": 400
+        },
+        "batch_rows": 5,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.609375,
+        "cpu_user_seconds": 40.921875,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 284674
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 70801,
+        "isolated_sink_import": true,
+        "loop_seconds": 41.581565299999966,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 2002710,
+          "other_count": 47563,
+          "read_bytes": 210467269,
+          "read_count": 24673,
+          "write_bytes": 207887085,
+          "write_count": 23861
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 24.01575325823165,
+        "sampled_peak": {
+          "files_bytes": 1124361,
+          "rss_bytes": 97267712,
+          "temp_bytes": 840723
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 41.639335200000005
+      },
+      "xlsx-1000-b50": {
+        "application_io": {
+          "copies": 20,
+          "copy_bytes": 3458629,
+          "fsyncs": 20,
+          "replacements": 20,
+          "serialization_seconds": 3.8414481999999452,
+          "workbook_serializations": 20,
+          "workbook_serialized_bytes": 3672500,
+          "workbook_sheet_updates": 40
+        },
+        "batch_rows": 50,
+        "configured_buffer": 10,
+        "confirmed_rows": 1000,
+        "cpu_system_seconds": 0.125,
+        "cpu_user_seconds": 6.140625,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 284672
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 1000,
+          "detail_rows": 2000,
+          "main_rows": 1000,
+          "sha256": "1f700bc279347cbcaadf9711df04d116c9585b9f747f0c61bc45c9e036475157"
+        },
+        "input_bytes": 70801,
+        "isolated_sink_import": true,
+        "loop_seconds": 6.187215299999991,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 210414,
+          "other_count": 5023,
+          "read_bytes": 21653818,
+          "read_count": 2594,
+          "write_bytes": 21130592,
+          "write_count": 2440
+        },
+        "processed_rows": 1000,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 160.14418100904618,
+        "sampled_peak": {
+          "files_bytes": 1105337,
+          "rss_bytes": 92344320,
+          "temp_bytes": 831211
+        },
+        "stop": "complete",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 6.244372999999996
+      },
+      "xlsx-1000-original": {
+        "application_io": {
+          "copies": 353,
+          "copy_bytes": 36470816,
+          "fsyncs": 353,
+          "replacements": 353,
+          "serialization_seconds": 73.74929410000053,
+          "workbook_detail_sheet_serializations": 353,
+          "workbook_detail_sheet_serialized_bytes": 36542417,
+          "workbook_main_sheet_serializations": 353,
+          "workbook_main_sheet_serialized_bytes": 38592963
+        },
+        "batch_rows": 1,
+        "configured_buffer": 10,
+        "confirmed_rows": 353,
+        "cpu_system_seconds": 1.5625,
+        "cpu_user_seconds": 73.5,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 142401
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 1000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 353,
+          "detail_rows": 706,
+          "main_rows": 1000,
+          "sha256": "94699a7101059c5a9224a1ec8c53808bb26f3fe7d7672f3197e8fb1286eeb0b1"
+        },
+        "input_bytes": 70800,
+        "isolated_sink_import": true,
+        "loop_seconds": 75.09097489999999,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 6644234,
+          "other_count": 156699,
+          "read_bytes": 410908836,
+          "read_count": 56614,
+          "write_bytes": 402404880,
+          "write_count": 57915
+        },
+        "processed_rows": 353,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "e31406514f74d1275bba829247d267e4fc447959",
+        "rows_per_second": 4.697415326394049,
+        "sampled_peak": {
+          "files_bytes": 675176,
+          "rss_bytes": 94760960,
+          "temp_bytes": 532991
+        },
+        "stop": "time_cap",
+        "time_cap_seconds": 75,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 75.14770899999999
+      },
+      "xlsx-10000-b25": {
+        "application_io": {
+          "copies": 79,
+          "copy_bytes": 68425901,
+          "fsyncs": 79,
+          "replacements": 79,
+          "serialization_seconds": 81.1469841,
+          "workbook_serializations": 79,
+          "workbook_serialized_bytes": 68847967,
+          "workbook_sheet_updates": 158
+        },
+        "batch_rows": 25,
+        "configured_buffer": 10,
+        "confirmed_rows": 1975,
+        "cpu_system_seconds": 0.734375,
+        "cpu_user_seconds": 90.421875,
+        "detail": true,
+        "disk_free_floor_bytes": 536870912,
+        "final_file_bytes": {
+          "fixture.xlsx": 1079411
+        },
+        "fixture_disk_cap_bytes": 67108864,
+        "fixture_rows": 10000,
+        "format": "xlsx",
+        "independent_readback": {
+          "committed_rows": 1975,
+          "detail_rows": 3950,
+          "main_rows": 10000,
+          "sha256": "ccd5422d8eacce667ae3c7d3e006e6b5c1943adcc0124c62887920b47185ee2b"
+        },
+        "input_bytes": 657345,
+        "isolated_sink_import": true,
+        "loop_seconds": 90.87912760000006,
+        "openpyxl": "3.1.5",
+        "pandas": "2.0.1",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "process_io_delta": {
+          "other_bytes": 961656,
+          "other_count": 18950,
+          "read_bytes": 442837682,
+          "read_count": 47048,
+          "write_bytes": 438916172,
+          "write_count": 42524
+        },
+        "processed_rows": 1975,
+        "psutil": "5.9.5",
+        "publication_error": null,
+        "python": "3.11.9",
+        "revision": "2e8f301dcc5545092de13a2719ea2a2e0c149fc4",
+        "rows_per_second": 21.61300202220111,
+        "sampled_peak": {
+          "files_bytes": 5709987,
+          "rss_bytes": 129511424,
+          "temp_bytes": 4635829
+        },
+        "stop": "time_cap",
+        "time_cap_seconds": 90,
+        "unacknowledged_rows": 0,
+        "wall_seconds": 91.38017930000001
+      }
+    },
+    "environment": {
+      "csv": {
+        "core_count": 4,
+        "cpu": "AMD EPYC 9V45 96-Core Processor                ",
+        "file_system": "NTFS",
+        "image": "win22",
+        "image_version": "20261213.394.1",
+        "memory_bytes": 17174360064,
+        "windows": "Microsoft Windows NT 10.0.20348.0"
+      },
+      "xlsx": {
+        "core_count": 4,
+        "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+        "file_system": "NTFS",
+        "image": "win22",
+        "image_version": "20261213.394.1",
+        "memory_bytes": 17174360064,
+        "windows": "Microsoft Windows NT 10.0.20348.0"
+      }
+    },
+    "run": 52120723339
+  },
+  "schema": 1
+}
