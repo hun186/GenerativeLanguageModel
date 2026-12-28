@@ -183,3 +183,5 @@ Keep exclusive Worker Success publication and use stage-specific queues. Release
 - #567 caps prepared table rows and their idle wait. A failed group is discarded and retried by logical row, retaining unresolved Success. The main file remains the restart authority. CSV detail may lead main publication and replay replaces the same keys. No persistent journal added.
 
 - #570 retains the configured capacity and admission deadline. Proven pre-call contention backs off and retries through exclusive Queue requeue. Invalid ledger and unverified ownership or transport retain evidence for operator review.
+
+- #569 keeps the ES Queue and sink acknowledgement order. A scoped local claim prevents duplicate legacy ES dispatch through peer timeout without introducing a distributed lease or forcing ES refresh.

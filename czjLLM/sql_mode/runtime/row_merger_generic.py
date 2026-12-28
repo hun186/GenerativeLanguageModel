@@ -732,7 +732,11 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
             ),
         )
         try:
-            mark_not_running(ctx, pk, state=status)
+            es_claims = getattr(ctx, "_es_document_claims", None)
+            if es_claims is None:
+                mark_not_running(ctx, pk, state=status)
+            else:
+                es_claims.retain_uncertain(pk)
         except Exception:
             tlog_warn("ROW_MERGER_WRITEBACK_STATUS_RELEASE_FAILED")
         registry.remove(item_dir)
@@ -870,7 +874,11 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
 
         # 完成後收尾
         try:
-            mark_not_running(ctx, pk, state="writeback_completed")
+            es_claims = getattr(ctx, "_es_document_claims", None)
+            if es_claims is None:
+                mark_not_running(ctx, pk, state="writeback_completed")
+            elif confirmed or not getattr(sink, "write_output", True):
+                es_claims.release(pk)
             record_adjustment(ctx, "writeback_completed_release", pk=pk)
         except Exception as ex:
             tlog_warn(f"⚠️ pending running console 釋放失敗（pk={pk}）：{ex}")
@@ -881,7 +889,13 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
             try: done_q.put_nowait(str(pk))
             except Exception: pass
         try:
-            meter_update(meter_fn, lambda d, _pk=pk: d["rows"].setdefault(str(_pk), {}).update({"status":"merged", "last_state_at": time.time()}))
+            def _mark_row_merged(d):
+                now = time.time()
+                fields = {"status": "merged", "last_state_at": now}
+                if confirmed and getattr(ctx, "mode", None) == "es":
+                    fields["es_sink_ack_at"] = now
+                d["rows"].setdefault(str(pk), {}).update(fields)
+            meter_update(meter_fn, _mark_row_merged)
             meter_update(meter_fn, lambda d: d.setdefault("progress", {}).update({"last_progress_ts": time.time()}))
         except Exception:
             pass
@@ -936,7 +950,8 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                 f"（相同錯誤最多每 {failure_log_interval:g} 秒提示一次）"
             )
             failure_log_state[failure_key] = now
-        if meta.get("status") == "ready_for_writeback" or (batch_limits and writeback_started):
+        bounded_writeback = batch_limits or getattr(ctx, "_es_document_claims", None)
+        if meta.get("status") == "ready_for_writeback" or (bounded_writeback and writeback_started):
             attempts = writeback_attempts.get(item_dir, 0) + 1
             writeback_attempts[item_dir] = attempts
             if attempts >= 3:
@@ -1169,7 +1184,11 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                         # No incomplete writeback and no retry loop.  Preserve
                         # artifacts, release only this run's coordination.
                         try:
-                            mark_not_running(ctx, pk, state="cancelled")
+                            es_claims = getattr(ctx, "_es_document_claims", None)
+                            if es_claims is None:
+                                mark_not_running(ctx, pk, state="cancelled")
+                            else:
+                                es_claims.release(pk)
                             record_adjustment(ctx, "cancelled_release", pk=pk)
                         except Exception:
                             pass

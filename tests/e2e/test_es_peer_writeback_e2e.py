@@ -10,6 +10,7 @@ import runpy
 import subprocess
 import sys
 from threading import Event, RLock, Thread
+import time
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -56,7 +57,8 @@ class ESService:
                 self.bulk_calls.append(deepcopy(actions))
                 for meta, change in actions:
                     merge(self.store[meta["_index"]].setdefault(meta["_id"], {}), change)
-            self.after_bulk(actions)
+            if self.after_bulk(actions) is False:
+                return None, None
             return 200, {"errors": False, "items": [
                 {"update": {**meta, "status": 200, "result": "updated"}} for meta, _ in actions
             ]}
@@ -105,6 +107,9 @@ def _es_service(store):
         def request(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             status, payload = service.dispatch(self.command, self.path, body)
+            if status is None:
+                self.close_connection = True
+                return
             encoded = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -139,11 +144,12 @@ def _run_cli(shared, root, endpoint):
         patch.setenv("GLM_UI_MODE", "off")
         patch.setenv("HF_HUB_OFFLINE", "1")
         patch.setenv("NO_PROXY", "127.0.0.1,localhost")
+        model_read_timeout = int(os.environ.get("GLM_TEST_ES_MODEL_READ", "60"))
         patch.setattr(job_config, "modelSetting", {
             "peer-fixture": dict(base_url=[endpoint], model_name="e2e-model",
                                  api_key="e2e-dummy-key", n_process=3, num_ctx=1024,
-                                 llm_max_retries=0, llm_read_timeout_sec=60,
-                                 llm_round_timeout_sec=75, on_premises=False),
+                                 llm_max_retries=0, llm_read_timeout_sec=model_read_timeout,
+                                 llm_round_timeout_sec=model_read_timeout + 15, on_premises=False),
         })
         patch.setitem(job_config.taskSetting, "peer-fixture", {
             "CT_name": "Synthetic peer fixture",
@@ -158,6 +164,9 @@ def _run_cli(shared, root, endpoint):
             ctx.llm_source_dir = str(root / "Source")
             ctx.llm_source_backup_dir = str(root / "Backup")
             ctx.llm_source_finished_dir = str(root / "Finished")
+            ctx.pending_running_all_deferred_wait_seconds = float(
+                os.environ.get("GLM_TEST_ES_PEER_WAIT", "8"),
+            )
             return ctx
 
         patch.setattr(job_config, "initialize_config", initialize_isolated_queue)
@@ -167,7 +176,8 @@ def _run_cli(shared, root, endpoint):
         }), encoding="utf-8")
 
 
-def _start_cli(stack, root, shared, es, model, index, *, key="_id", output="analysis"):
+def _start_cli(stack, root, shared, es, model, index, *, key="_id", output="analysis",
+               wait=None, model_read_timeout=None):
     root.mkdir(exist_ok=True)
     profile = root / "es.yaml"
     profile.write_text(yaml.safe_dump({
@@ -183,10 +193,15 @@ def _start_cli(stack, root, shared, es, model, index, *, key="_id", output="anal
     repo = Path(__file__).resolve().parents[2]
     paths = os.pathsep.join(filter(None, (str(repo), str(repo.parent), os.environ.get("PYTHONPATH", ""))))
     log = stack.enter_context((root / "cli.log").open("wb"))
+    env = {**os.environ, "PYTHONPATH": paths, "PYTHONUTF8": "1"}
+    if wait is not None:
+        env["GLM_TEST_ES_PEER_WAIT"] = str(wait)
+    if model_read_timeout is not None:
+        env["GLM_TEST_ES_MODEL_READ"] = str(model_read_timeout)
     process = subprocess.Popen([
         sys.executable, "-m", "tests.e2e.test_es_peer_writeback_e2e",
         str(shared), str(root), model.base_url,
-    ], cwd=repo, env={**os.environ, "PYTHONPATH": paths, "PYTHONUTF8": "1"},
+    ], cwd=repo, env=env,
         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
 
     def cleanup():
@@ -196,6 +211,11 @@ def _start_cli(stack, root, shared, es, model, index, *, key="_id", output="anal
 
     stack.callback(cleanup)
     return process
+
+
+@pytest.fixture(name="tmp_path")
+def short_run_root(tmp_path_factory):
+    return tmp_path_factory.mktemp("w")
 
 
 def test_fast_es_rows_reach_sink_while_an_unrelated_worker_is_blocked(tmp_path, fake_openai):
@@ -233,6 +253,127 @@ def test_fast_es_rows_reach_sink_while_an_unrelated_worker_is_blocked(tmp_path, 
                    for doc in es.read("peer-a", keys).values())
         assert len(es.bulk_calls) == 4
         assert all(len(actions) == 1 for actions in es.bulk_calls)
+        meter_path, = (shared / "logs").glob(f"loadmeter_*_{a.pid}_*.json")
+        rows = json.loads(meter_path.read_text(encoding="utf-8"))["rows"]
+        assert max(rows[key]["es_sink_ack_at"] for key in ("fast-a", "fast-b")) < rows["slow"]["queue_worker_ack_at"]
+        assert all(rows[key]["queue_worker_ack_at"] <= rows[key]["es_sink_ack_at"] for key in keys)
+
+
+@pytest.mark.parametrize("key", ["_id", "key"])
+def test_peer_waits_for_sink_ack_then_rechecks_realtime(tmp_path, fake_openai, key):
+    shared = tmp_path / "run"
+    shared.mkdir()
+    first, second = tmp_path / "a", tmp_path / "b"
+    writing, release = Event(), Event()
+    fake_openai.response_for_prompt = lambda _prompt: "peer-result"
+    with _es_service({"records": {"physical": {"key": "logical", "body": "ROW_ID=one"}}}) as es, ExitStack() as stack:
+        def before_bulk(_actions):
+            writing.set()
+            release.wait(timeout=35)
+
+        es.before_bulk = before_bulk
+        a = _start_cli(stack, first, shared, es, fake_openai, "records", key=key)
+        stack.callback(release.set)
+        assert writing.wait(timeout=20), _log_tail(first)
+        b = _start_cli(stack, second, shared, es, fake_openai, "records", key=key)
+        _wait_for(second, lambda: "ES_DOCUMENT_DEFER_RUNNING" in _log_tail(second))
+        assert len(fake_openai.requests) == 1
+        assert "analysis" not in es.read("records", ["physical"])["physical"]
+        release.set()
+        assert _finish(first, a)["progress"]["completed"] == 1
+        peer = _finish(second, b)
+        assert peer["status"] == "completed"
+        assert peer["progress"]["completed"] == 0
+        assert peer["progress"]["skipped"] == 1
+        assert es.read("records", ["physical"])["physical"]["analysis"].strip() == "peer-result"
+        assert len(fake_openai.requests) == len(es.bulk_calls) == 1
+        assert "analysis" not in es.search_store["records"]["physical"]
+
+
+def test_active_claim_is_not_bypassed_at_fallback_deadline(tmp_path, fake_openai):
+    shared = tmp_path / "run"
+    shared.mkdir()
+    first, second = tmp_path / "a", tmp_path / "b"
+    running, release = Event(), Event()
+    budget = float(os.environ.get("GLM_TEST_ES_FALLBACK_EVIDENCE_SECONDS", "0.8"))
+
+    def reply(_prompt):
+        running.set()
+        release.wait(timeout=budget + 35)
+        return "peer-result"
+
+    fake_openai.response_for_prompt = reply
+    with _es_service({"records": {"shared": {"body": "ROW_ID=one"}}}) as es, ExitStack() as stack:
+        a = _start_cli(stack, first, shared, es, fake_openai, "records",
+                       model_read_timeout=int(budget) + 45)
+        stack.callback(release.set)
+        assert running.wait(timeout=20), _log_tail(first)
+        started = time.monotonic()
+        b = _start_cli(stack, second, shared, es, fake_openai, "records", wait=budget)
+        assert b.wait(timeout=budget + 25) == 0, _log_tail(second)
+        peer = _finish(second, b)
+        assert time.monotonic() - started >= budget
+        assert peer["status"] == "failed"
+        assert peer["progress"]["completed"] == peer["progress"]["skipped"] == 0
+        assert len(fake_openai.requests) == 1
+        assert "ES_DOCUMENT_DEFERRED_PENDING" in _log_tail(second)
+        release.set()
+        assert _finish(first, a)["progress"]["completed"] == 1
+        c = _start_cli(stack, second, shared, es, fake_openai, "records")
+        assert _finish(second, c)["progress"]["skipped"] == 1
+        assert es.read("records", ["shared"])["shared"]["analysis"].strip() == "peer-result"
+        assert len(fake_openai.requests) == len(es.bulk_calls) == 1
+
+
+def test_lost_bulk_ack_keeps_unconfirmed_claim_across_process_exit(tmp_path, fake_openai):
+    shared = tmp_path / "run"
+    shared.mkdir()
+    first, second = tmp_path / "a", tmp_path / "b"
+    fake_openai.response_for_prompt = lambda _prompt: "applied-but-unconfirmed"
+    with _es_service({"records": {"shared": {"body": "ROW_ID=one"}}}) as es, ExitStack() as stack:
+        es.after_bulk = lambda _actions: False
+        a = _start_cli(stack, first, shared, es, fake_openai, "records")
+        result = _finish(first, a)
+        assert result["status"] == "failed"
+        assert result["progress"]["completed"] == 0
+        retained, = (first / "Finished").rglob("*.txt")
+        assert retained.read_text(encoding="utf-8").strip() == "applied-but-unconfirmed"
+        assert list((first / "Source").rglob("*.txt"))
+        assert es.read("records", ["shared"])["shared"]["analysis"].strip() == "applied-but-unconfirmed"
+        assert "analysis" not in es.search_store["records"]["shared"]
+        es.after_bulk = lambda _actions: None
+        b = _start_cli(stack, second, shared, es, fake_openai, "records")
+        restarted = _finish(second, b)
+        assert restarted["status"] == "failed"
+        assert restarted["progress"]["completed"] == restarted["progress"]["skipped"] == 0
+        assert "ES_DOCUMENT_CLAIM_UNCONFIRMED" in _log_tail(second)
+        assert len(fake_openai.requests) == 1
+
+
+def test_distinct_output_claim_does_not_wait_for_other_field(tmp_path, fake_openai):
+    shared = tmp_path / "run"
+    shared.mkdir()
+    first, second = tmp_path / "a", tmp_path / "b"
+    writing, release = Event(), Event()
+    fake_openai.response_for_prompt = lambda _prompt: "peer-result"
+    with _es_service({"records": {"shared": {"body": "ROW_ID=one"}}}) as es, ExitStack() as stack:
+        def before_bulk(actions):
+            if "analysis" in actions[0][1]:
+                writing.set()
+                release.wait(timeout=35)
+
+        es.before_bulk = before_bulk
+        a = _start_cli(stack, first, shared, es, fake_openai, "records")
+        stack.callback(release.set)
+        assert writing.wait(timeout=20), _log_tail(first)
+        b = _start_cli(stack, second, shared, es, fake_openai, "records", output="other_analysis")
+        assert _finish(second, b)["progress"]["completed"] == 1
+        assert "analysis" not in es.read("records", ["shared"])["shared"]
+        release.set()
+        assert _finish(first, a)["progress"]["completed"] == 1
+        doc = es.read("records", ["shared"])["shared"]
+        assert doc["analysis"] == doc["other_analysis"]
+        assert len(fake_openai.requests) == len(es.bulk_calls) == 2
 
 
 if __name__ == "__main__":

@@ -575,7 +575,8 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
         endpoint_cap = configured_endpoint_concurrency_limit(getattr(ctx, "model_spec", {}))
         admission_cancel = ensure_execution_cancel_event(ctx) if endpoint_cap is not None else None
         admission_deferrals = {}
-        live_refill = sys.platform.startswith("win") or endpoint_cap is not None
+        live_refill = (sys.platform.startswith("win") or endpoint_cap is not None
+                       or getattr(ctx, "mode", None) == "es")
         #did_recover = False  # ← 新增：只復原一次
         while True:
             if admission_cancel is not None and admission_cancel.is_set():
@@ -783,8 +784,8 @@ def llm_stream_consumer(ctx, registry: ItemsRegistry, meter_fn: str,
                 continue
 
             if live_refill:
-                # Capped admission needs per-claim reconciliation on either
-                # platform. Uncapped POSIX keeps its existing runner.
+                # Capped dispatch and legacy ES reconcile each Worker before
+                # the next slot is assigned, on either platform.
                 _run_windows_live_slot_refill(
                     ctx, registry, meter_fn, stop_event, restart_event,
                     first=batch[0], first_claim_ids=claimed_evidence,
@@ -3343,8 +3344,8 @@ def _run_windows_live_slot_refill(
 ):
     """Real Queue claims and per-Worker ACKs before another slot is dispatched.
 
-    Windows legacy streaming and capped POSIX streaming use this routine.
-    Uncapped POSIX and stage-managed execution keep their existing runners.
+    Windows legacy streaming, legacy ES, and capped streaming use this
+    routine. Stage-managed execution has its own runner.
     Every claimed RUNNING file is accounted for by the authoritative Meter;
     Row Merger still requires the per-row zero-queue receipt and sink ACK.
     """
@@ -3560,6 +3561,8 @@ def _run_windows_live_slot_refill(
                     count_by_item_requeued=Counter({item_dir: 1}) if count_requeued else Counter(),
                     n_requeued=count_requeued,
                 )
+            if count_done and getattr(ctx, "mode", None) == "es":
+                d["rows"][pk]["queue_worker_ack_at"] = time.time()
             d.setdefault("consumer", {}).update({
                 "alive": True,
                 "last_round_ts": time.time(),
