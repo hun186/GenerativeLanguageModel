@@ -160,6 +160,10 @@ class _EndpointLeaseLockBusy(TimeoutError):
     """Only the existing lease-file lock failed to acquire within its budget."""
 
 
+class _EndpointAdmissionCancelled(Exception):
+    """Cancellation occurred before lease publication."""
+
+
 def select_idle_ollama_url(base_urls, PGMSubDir: str = "", *, return_lease_token=False,
                            max_concurrent_per_endpoint=None, admission_timeout_sec=120.0,
                            admission_cancel_event=None):
@@ -198,9 +202,16 @@ def select_idle_ollama_url(base_urls, PGMSubDir: str = "", *, return_lease_token
                             min(LOCK_TIMEOUT, max(0.0, deadline - time.monotonic())))
             return _select_idle_ollama_url_once(
                 urls, PGMSubDir, return_lease_token=True, cap=cap,
-                lock_timeout=lock_timeout,
+                lock_timeout=lock_timeout, admission_cancel_event=admission_cancel_event,
             )
-        except (EndpointCapacityUnavailable, _EndpointLeaseLockBusy) as error:
+        except (EndpointCapacityUnavailable, _EndpointLeaseLockBusy,
+                _EndpointAdmissionCancelled) as error:
+            if (isinstance(error, _EndpointAdmissionCancelled) or
+                    (admission_cancel_event is not None and admission_cancel_event.is_set())):
+                raise EndpointCapacityUnavailable(
+                    "ENDPOINT_ADMISSION_CANCELLED", reason="ENDPOINT_ADMISSION_CANCELLED",
+                    waited_seconds=time.monotonic() - started,
+                ) from None
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 reason = ("ENDPOINT_LEASE_LOCK_BUSY" if isinstance(error, _EndpointLeaseLockBusy)
@@ -217,7 +228,8 @@ def select_idle_ollama_url(base_urls, PGMSubDir: str = "", *, return_lease_token
 
 
 def _select_idle_ollama_url_once(base_urls, PGMSubDir: str = "", *,
-                                 return_lease_token=False, cap=None, lock_timeout=LOCK_TIMEOUT):
+                                 return_lease_token=False, cap=None, lock_timeout=LOCK_TIMEOUT,
+                                 admission_cancel_event=None):
     """
     選擇目前負載最輕的 base_url。
     強化點：
@@ -242,6 +254,8 @@ def _select_idle_ollama_url_once(base_urls, PGMSubDir: str = "", *,
         # remove another Worker's lease.
         return (chosen, None) if return_lease_token else chosen
     try:
+        if admission_cancel_event is not None and admission_cancel_event.is_set():
+            raise _EndpointAdmissionCancelled()
         state = (_load_state(load_file, base_urls, strict=True) if cap is not None
                  else _load_state(load_file, base_urls))
         now_ts = _now()
@@ -280,6 +294,8 @@ def _select_idle_ollama_url_once(base_urls, PGMSubDir: str = "", *,
         state[chosen]["last_update"] = now_ts
 
         # 寫回
+        if admission_cancel_event is not None and admission_cancel_event.is_set():
+            raise _EndpointAdmissionCancelled()
         atomic_write_json(load_file, state)
         
         print(f"選擇負載最輕的 base_url: {endpoint_origin(chosen)}，當前負載: {loads.get(chosen, 0)}")

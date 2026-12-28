@@ -1,5 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 
@@ -72,6 +73,35 @@ def test_lease_publication_timeout_is_not_an_admission_defer(tmp_path, monkeypat
     with pytest.raises(TimeoutError, match="lease ledger write") as failure:
         claim(["http://a.invalid/v1"], tmp_path)
     assert not isinstance(failure.value, lb.EndpointCapacityUnavailable)
+
+
+def test_cancel_while_waiting_for_lease_lock_never_publishes_lease(tmp_path, monkeypatch):
+    load_file = str(tmp_path / "logs" / "base_url_load.json")
+    lock_file = lb._lock_path(load_file)
+    acquire_lock = lb._acquire_file_lock
+    held = acquire_lock(lock_file)
+    cancel, waiting = Event(), Event()
+
+    def observe_wait(*args, **kwargs):
+        waiting.set()
+        return acquire_lock(*args, **kwargs)
+
+    monkeypatch.setattr(lb, "_acquire_file_lock", observe_wait)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(
+            lb.select_idle_ollama_url, ["http://a.invalid/v1"], str(tmp_path),
+            return_lease_token=True, max_concurrent_per_endpoint=1,
+            admission_timeout_sec=3, admission_cancel_event=cancel,
+        )
+        try:
+            assert waiting.wait(timeout=2)
+        finally:
+            cancel.set()
+            lb._release_file_lock(held, lock_file)
+        with pytest.raises(lb.EndpointCapacityUnavailable) as failure:
+            result.result(timeout=3)
+    assert failure.value.reason == "ENDPOINT_ADMISSION_CANCELLED"
+    assert not (tmp_path / "logs" / "base_url_load.json").exists()
 
 
 def test_corrupt_lease_file_fails_closed(tmp_path):
