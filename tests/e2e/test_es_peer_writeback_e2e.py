@@ -34,6 +34,7 @@ class ESService:
         self.bulk_calls = []
         self.before_bulk = lambda _actions: None
         self.after_bulk = lambda _actions: None
+        self.incomplete_key_search = None
 
     def read(self, index, ids):
         from elasticsearch import Elasticsearch
@@ -87,9 +88,15 @@ class ESService:
                     rows = ((doc_id, row) for doc_id, row in rows
                             if extract(row, field.removesuffix(".keyword")) in values)
                 hits = [{"_id": doc_id, "_source": row} for doc_id, row in rows]
-                result = {"_shards": {"total": 1, "successful": 1}, "hits": {
+                result = {"timed_out": False, "_shards": {"total": 1, "successful": 1, "failed": 0}, "hits": {
                     "hits": hits[:payload.get("size", len(hits))],
                 }}
+                if self.incomplete_key_search and "term" in query and payload.get("_source") is False:
+                    result["hits"]["hits"] = []
+                    if self.incomplete_key_search == "timed_out":
+                        result["timed_out"] = True
+                    else:
+                        result["_shards"].update(successful=0, failed=1)
                 if "scroll" in parse_qs(url.query):
                     result["_scroll_id"] = uuid4().hex
                 return 200, result
@@ -322,6 +329,27 @@ def test_active_claim_is_not_bypassed_at_fallback_deadline(tmp_path, fake_openai
         c = _start_cli(stack, second, shared, es, fake_openai, "records")
         assert _finish(second, c)["progress"]["skipped"] == 1
         assert es.read("records", ["shared"])["shared"]["analysis"].strip() == "peer-result"
+        assert len(fake_openai.requests) == len(es.bulk_calls) == 1
+
+
+@pytest.mark.parametrize("incomplete", ["timed_out", "failed_shard"])
+def test_partial_business_key_search_cannot_authorize_redispatch(tmp_path, fake_openai, incomplete):
+    shared = tmp_path / "run"
+    shared.mkdir()
+    first, second = tmp_path / "a", tmp_path / "b"
+    fake_openai.response_for_prompt = lambda _prompt: "peer-result"
+    with _es_service({"records": {"physical": {"key": "logical", "body": "ROW_ID=one"}}}) as es, ExitStack() as stack:
+        a = _start_cli(stack, first, shared, es, fake_openai, "records", key="key")
+        assert _finish(first, a)["progress"]["completed"] == 1
+        es.incomplete_key_search = incomplete
+        b = _start_cli(stack, second, shared, es, fake_openai, "records", key="key")
+        peer = _finish(second, b)
+        assert peer["status"] == "failed"
+        assert peer["progress"]["completed"] == peer["progress"]["skipped"] == 0
+        assert "ES_DOCUMENT_RECHECK_UNAVAILABLE" in _log_tail(second)
+        doc = es.read("records", ["physical", "logical"])
+        assert doc["physical"]["analysis"].strip() == "peer-result"
+        assert doc["logical"] == {}
         assert len(fake_openai.requests) == len(es.bulk_calls) == 1
 
 

@@ -24,8 +24,9 @@ run reports incomplete. Recheck after a successful peer write needs no
 forced ES refresh. Direct IDs use realtime mget. Business keys resolve the
 concrete ID by search and verify the realtime document and business key.
 When no key is visible, new target documents use the logical key as their
-ID. An unavailable owned recheck leaves the document pending. The legacy
-best-effort recheck in other paths retains its fail-open accounting.
+ID only after a complete search. A deadline or failed shard leaves the document
+pending. The legacy best-effort recheck in other paths retains its fail-open
+accounting.
 
 A reservation from a verified dead local process can be replaced if it never
 entered dispatch. Once dispatch starts, only verified release permits a new

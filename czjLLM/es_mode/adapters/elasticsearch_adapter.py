@@ -355,8 +355,15 @@ class ElasticsearchAdapter(ElasticsearchPendingPolicyMixin):
             field = pk + suffix if "keyword" in (mapping or {}).get("fields", {}) else pk
             result = self.es.search(
                 index=tgt_table, body={"query": {"term": {field: key}}, "_source": False, "size": 2},
-                request_timeout=timeout,
+                request_timeout=timeout, allow_partial_search_results=False,
             )
+            shards = result["_shards"]
+            total, successful, failed = (shards[field] for field in ("total", "successful", "failed"))
+            if (result.get("timed_out") is not False or result.get("terminated_early") is True
+                    or type(total) is not int or total <= 0
+                    or type(successful) is not int or successful != total
+                    or type(failed) is not int or failed != 0):
+                raise ValueError("Incomplete ES business key search")
             hits = result["hits"]["hits"]
             if len(hits) > 1:
                 raise ValueError("Ambiguous ES document business key")
