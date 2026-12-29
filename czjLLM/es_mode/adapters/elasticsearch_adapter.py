@@ -541,7 +541,7 @@ class ElasticsearchAdapter(ElasticsearchPendingPolicyMixin):
                     "docvalue_fields": [fallback_date] if fallback_date else [],
                     "size": 3
                 }
-            )
+            ) 
             print("[DEBUG] probe hits:", len(probe.get("hits", {}).get("hits", [])))
         except Exception as e:
             print("[DEBUG] probe error:", repr(e))
