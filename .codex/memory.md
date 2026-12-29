@@ -177,3 +177,5 @@ Main 3b4e68ef reproduced the Success collision and false completion. #563 isolat
 - #571 squash `aaab847962d355ef9f4baf20787d1464d4d1f252` preserves the exact reviewed tree `02b45a7dc37d25695d80cb9ca390911e740fef9b`. #572 transfers to that main; runtime tree parity was checked before adding the unified physical acceptance handbook. The #570 and #569 issue threads retain exact-head and post-merge receipts. See docs/usage/glm_physical_acceptance.md. Physical #562/#570/#569 acceptance stays open. #560 HOLD and #536 pinned.
 
 - Archive-first compaction stored exact pre-edit Git blobs under `.codex/archive/`: memory.md-20261228-112500.md (`63d5e80d0158e42926c255bfc8d1a1db5a83b420`), api_contract.md-20261228-112500.md (`c3ddb1df8cbd93d3fe774303cd4ea602e3ed8e08`).
+
+- 2026-12-29 #573: P1 AARM backlog created from GUI snapshot; cumulative ACK/elapsed calculation verified. Root cause and fix pending; no deployment.
