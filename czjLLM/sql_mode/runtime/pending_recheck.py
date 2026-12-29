@@ -312,6 +312,7 @@ def still_pending_before_dispatch(
     *,
     stats_scope: str = "dispatch",
     log_state: bool = True,
+    owned_es_claim: bool = False,
 ) -> bool:
     """Recheck remote SQL/ES state immediately before slicing/dispatching a row."""
     if not announce_pending_recheck_if_enabled(ctx):
@@ -320,7 +321,8 @@ def still_pending_before_dispatch(
     adapter = getattr(ctx, "_pending_adapter")
     output_cols = getattr(ctx, "output_cols", None) or [getattr(ctx, "output_col", "")]
     try:
-        checker = getattr(adapter, "check_row_pending", None)
+        checker = (adapter.check_claimed_row_pending if owned_es_claim
+                   else getattr(adapter, "check_row_pending", None))
         decision = checker(
             tgt_table=getattr(ctx, "_pending_tgt_table", getattr(ctx, "target_table", None)),
             pk=getattr(ctx, "primary_key", ""),
@@ -350,17 +352,19 @@ def still_pending_before_dispatch(
             tlog(f"[producer] pending recheck{phase} pk={pk} state={state}")
         return is_pending
     except Exception as e:
-        # Fail open for availability: if the remote completion state cannot be
-        # confirmed, treat the row/doc as still pending instead of skipping it.
-        # This may do duplicate work, but avoids losing a row because a best-effort
-        # recheck failed.
+        # Best-effort SQL/ES rechecks retain their fail-open behavior. An
+        # owned ES claim may follow a peer's sink ACK, so unresolved realtime
+        # state cannot authorize new dispatch.
+        reason = "recheck_error_claim_held" if owned_es_claim else "recheck_error_fail_open"
         with _recheck_stats_lock(ctx):
             _bump_recheck_stat(ctx, "checked", scope=stats_scope)
             _bump_recheck_stat(ctx, "errors", scope=stats_scope)
-            _bump_reason(ctx, "recheck_error_fail_open", scope=stats_scope)
+            _bump_reason(ctx, reason, scope=stats_scope)
             _push_gui_stats(ctx, scope=stats_scope)
         from czjLLM.common.pending_decision import PendingDecision
-        record_pending_event(ctx, pk, PendingDecision(True, "recheck_error_fail_open"), phase=stats_scope)
+        record_pending_event(ctx, pk, PendingDecision(True, reason), phase=stats_scope)
+        if owned_es_claim:
+            raise
         tlog_warn(
             f"[producer] pending recheck 失敗 pk={pk}: {e!r}；"
             "無法確認是否已完成，保守視為仍待處理並繼續排程。"
@@ -391,12 +395,16 @@ def recheck_scheduled_after_writeback(ctx) -> dict:
     # check only releases pending-running coordination state and can race with
     # the last writeback even after the queue meter reaches zero.
     for pk in scheduled_pks:
-        still_pending_before_dispatch(
-            ctx,
-            pk,
-            stats_scope="completion",
-            log_state=False,
-        )
+        try:
+            still_pending_before_dispatch(
+                ctx,
+                pk,
+                stats_scope="completion",
+                log_state=False,
+                **({"owned_es_claim": True} if getattr(ctx, "_es_document_claims", None) else {}),
+            )
+        except Exception as exc:
+            tlog_warn(f"[producer] ES completion recheck unavailable ({type(exc).__name__})")
     return pending_recheck_stats(ctx, scope="completion")
 
 

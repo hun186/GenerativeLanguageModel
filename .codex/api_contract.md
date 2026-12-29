@@ -125,9 +125,8 @@ Accepted through #239; historical chronology is archived.
 ### optional benchmark subprocess wall-time metric
 - `benchmark_quality_run()`/CLI benchmark_version=1 prior keys; measurements.{memory,sqlite}.median_subprocess_wall_seconds>=0 from parent monotonic subprocess.run() only; median_seconds inner report runtime unchanged. No report-v1/worker stdin/source/archive changes.
 - This value includes process spawn/import, IPC and child exit but excludes parent metadata integrity guards and entire CLI time. It is not performance superiority, a worker-selected metric or a production SLA.
-### benchmark numeric validity at private worker boundary
-- Benchmark benchmark_version=1; finite standard JSON only; reject NaN/±Infinity/exponent overflow, nonfinite/negative wall time, noninteger/negative traced bytes, invalid parent subprocess wall time; no partial result, exit2 sanitized error, no raw identities/paths/stdout/child error.
-- Private worker protocol remains internal; invalid data fails closed rather than substituted with zero or inferred values. Existing report-version 1 and SHA256/source-generation parity contracts unchanged.
+### Private benchmark protocol
+- Version 1 accepts finite standard JSON and valid nonnegative measurements only. Invalid private data exits 2 with sanitized diagnostics and no partial report. Existing SHA/source parity applies.
 ## Current Elasticsearch multidimensional Event / writeback contracts (accepted)
 - Strict ES `multidim_event` (czjLLM/es_mode/output_profiles/multidim_event.py): required paired article_date_iso valid YYYY-MM-DD or null and article_date_precision day/month/year/unknown; null iff unknown, month requires YYYY-MM-01/year requires YYYY-01-01. Reject missing/mismatched; no inference from event time_raw; publication separate.
 - `slice_merge.py`: select atomic (date, precision) from one slice via conflict policy; no mixed pair, event date or invented validity. Strict profile rejects invalid preserved pair.
@@ -198,3 +197,4 @@ Existing stages, stage_cfg and stage_config_file forms use the same resolver. A 
 - #567 Table YAML: `table_writeback_batch_rows` 1–100 (25), `table_writeback_max_wait_seconds` 0.01–5 (0.5). ACK follows final publication. Archive api_contract.md-20261227-141305.md (2ea31b892f2a1675ce553767cc22f7ce82342303).
 
 - #570 capped legacy Worker emits a no-call defer only for typed saturation, lease-lock contention or cancellation. Match current claim and unchanged source before requeue. Queue completion and writeback progress do not advance for that deferral. Real HTTP uncertainty retains RUNNING for review.
+- #569 legacy ES claims are local and owner-checked. Active/uncertain claims do not count as writeback or completed skip. Only a reserved, verified dead local owner can be replaced automatically. Business-key dispatch rechecks the exact realtime target and missing ACK holds evidence.

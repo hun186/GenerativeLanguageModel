@@ -340,6 +340,48 @@ class ElasticsearchAdapter(ElasticsearchPendingPolicyMixin):
     def is_row_pending(self, *, tgt_table: str, pk: str, pk_value: Any, output_cols: List[str]) -> bool:
         return self.check_row_pending(tgt_table=tgt_table, pk=pk, pk_value=pk_value, output_cols=output_cols).pending
 
+    def check_claimed_row_pending(self, *, tgt_table, pk, pk_value, output_cols):
+        """Resolve a business key, then check the target by realtime document ID."""
+        from czjLLM.common.pending_decision import PendingDecision
+
+        key = _norm_scalar(pk_value)
+        if key is None or self.es is None:
+            raise ValueError("ES document claim requires a connected adapter and logical key")
+        timeout = int(self.cfg.get("es_request_timeout", 60))
+        target_id = key
+        if pk != "_id":
+            mapping = self.get_field_mapping(tgt_table, pk)
+            suffix = self.cfg.get("pk_keyword_suffix", ".keyword")
+            field = pk + suffix if "keyword" in (mapping or {}).get("fields", {}) else pk
+            result = self.es.search(
+                index=tgt_table, body={"query": {"term": {field: key}}, "_source": False, "size": 2},
+                request_timeout=timeout, allow_partial_search_results=False,
+            )
+            shards = result["_shards"]
+            total, successful, failed = (shards[field] for field in ("total", "successful", "failed"))
+            if (result.get("timed_out") is not False or result.get("terminated_early") is True
+                    or type(total) is not int or total <= 0
+                    or type(successful) is not int or successful != total
+                    or type(failed) is not int or failed != 0):
+                raise ValueError("Incomplete ES business key search")
+            hits = result["hits"]["hits"]
+            if len(hits) > 1:
+                raise ValueError("Ambiguous ES document business key")
+            # A new target uses the logical key as _id, including before its
+            # first acknowledged write becomes visible to search.
+            if hits:
+                target_id = hits[0]["_id"]
+        docs = self.es.mget(index=tgt_table, body={"ids": [target_id]}, request_timeout=timeout)["docs"]
+        if (len(docs) != 1 or docs[0]["_id"] != target_id
+                or type(docs[0].get("found")) is not bool):
+            raise ValueError("Unverified ES realtime response")
+        if not docs[0]["found"]:
+            return PendingDecision(True, "row_missing")
+        source = docs[0]["_source"]
+        if not isinstance(source, dict) or (pk != "_id" and _norm_scalar(_extract_by_path(source, pk)) != key):
+            raise ValueError("ES realtime document does not match business key")
+        return self.check_source_pending(source, output_cols)
+
     def check_row_pending(self, *, tgt_table: str, pk: str, pk_value: Any, output_cols: List[str]):
         if self.es is None:
             raise RuntimeError("Elasticsearch client 尚未連線")

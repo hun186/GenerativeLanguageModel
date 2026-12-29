@@ -168,3 +168,5 @@ Physical Windows/H100 and production ES/SQL load remain unverified. A missing HT
 The isolated filename collision is reproduced. The operator trace, deployed revision, effective YAML and filesystem are still unknown. Same-workspace resume verifies existing stage receipts. A new data-mode batch skips persisted results and schedules unconfirmed rows anew. For partial ES or CSV sidecar failures, inspect independent storage and retained stage artifacts. Keep #560 HOLD and #536 fixed at eda3d730.
 
 - #570 native two-process synthetic UAT does not attest the reported host's installed SHA, effective cap, shared lease scope or endpoint health. The real deployment remains separate. See docs/usage/endpoint_admission_contention.md.
+
+- #569 field timing is unverified on the reported installation. Same-host claims need a shared local file scope and PID namespace. Lost writeback ACK after bounded retries requires artifact and ES reconciliation.

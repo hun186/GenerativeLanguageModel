@@ -269,7 +269,22 @@ def produce_rows(
     seen = 0
     cancelled = execution_cancel_requested(ctx)
     rows_for_count = _maybe_block_shuffle_rows(ctx, rows_for_count)
-    rows_for_count = order_rows_avoiding_running(ctx, rows_for_count)
+    es_claims = None
+    if getattr(ctx, "mode", None) == "es" and not explicit_stage_flow(ctx):
+        from czjLLM.es_mode.runtime.document_claims import ESDocumentClaims
+
+        try:
+            es_claims = ESDocumentClaims.for_context(ctx)
+        except (ValueError, KeyError, OSError) as exc:
+            ctx._es_claim_unresolved = 1
+            tlog_warn(f"[producer] ES_DOCUMENT_CLAIM_UNAVAILABLE ({type(exc).__name__})")
+            return 0
+    ctx._es_document_claims = es_claims
+    ctx._es_claim_unresolved = 0
+    if es_claims is not None:
+        rows_for_count = list(rows_for_count)
+    else:
+        rows_for_count = order_rows_avoiding_running(ctx, rows_for_count)
     scheduled_pks = []
     try:
         total_rows = len(rows_for_count)  # 若是 list 可取得，generator 會丟 TypeError
@@ -335,7 +350,21 @@ def produce_rows(
                 except Exception: pass
 
     def _schedule_row(pk, text, source_inputs, row_idx_for_schedule, cursor_seen):
-        if not still_pending_before_dispatch(ctx, pk):
+        try:
+            still_pending = still_pending_before_dispatch(
+                ctx, pk, **({"owned_es_claim": True} if es_claims else {}),
+            )
+        except Exception:
+            if es_claims is None:
+                raise
+            ctx._es_claim_unresolved += 1
+            tlog_warn("[producer] ES_DOCUMENT_RECHECK_UNAVAILABLE; pending row retained")
+            try:
+                es_claims.release(pk)
+            except Exception as exc:
+                tlog_warn(f"[producer] ES_DOCUMENT_CLAIM_RELEASE_FAILED ({type(exc).__name__})")
+            return pk, False
+        if not still_pending:
             tlog_warn(
                 f"[producer] pending recheck 命中：pk={pk} 已由其他程序完成，"
                 "略過本次切片/派工以節省算力。"
@@ -343,7 +372,10 @@ def produce_rows(
             meter_update(meter_fn, _increment_writeback_skipped)
             try:
                 record_pending_skip(ctx, pk)
-                mark_not_running(ctx, pk, state="completed")
+                if es_claims is None:
+                    mark_not_running(ctx, pk, state="completed")
+                else:
+                    es_claims.release(pk)
             except Exception as e:
                 tlog_warn(f"[producer] pending skip log 寫入失敗 pk={pk}: {e!r}")
             try:
@@ -357,8 +389,14 @@ def produce_rows(
             return pk, False
 
         try:
-            mark_running(ctx, pk)
-            record_adjustment(ctx, "mark_running_before_dispatch", pk=pk)
+            if es_claims is None:
+                mark_running(ctx, pk)
+                record_adjustment(ctx, "mark_running_before_dispatch", pk=pk)
+            else:
+                if execution_cancel_requested(ctx):
+                    es_claims.release(pk)
+                    raise ExecutionCancelled()
+                es_claims.begin_dispatch(pk)
             try:
                 scheduled_chunks = schedule_one_row(
                     ctx, registry, meter_fn, row_idx_for_schedule, pk, text,
@@ -379,6 +417,10 @@ def produce_rows(
             except (TypeError, ValueError):
                 scheduled_chunk_count = 0
             if scheduled_chunk_count <= 0:
+                if es_claims is not None:
+                    ctx._es_claim_unresolved += 1
+                    tlog_warn("[producer] ES_DOCUMENT_NO_QUEUE_RECEIPT; claim retained")
+                    return pk, False
                 mark_not_running(ctx, pk, state="schedule_noop")
                 record_adjustment(ctx, "schedule_noop_release", pk=pk)
                 tlog_warn(
@@ -392,6 +434,8 @@ def produce_rows(
             # cleanup also fails. Otherwise a cleanup exception replaces
             # ExecutionCancelled in fut.result(), and _drain_completed()
             # falsely records a producer future failure instead of cancelling.
+            if es_claims is not None:
+                raise
             for cleanup in (
                 lambda: mark_not_running(ctx, pk, state="cancelled"),
                 lambda: record_adjustment(ctx, "cancelled_release", pk=pk),
@@ -408,6 +452,10 @@ def produce_rows(
                         pass
             raise
         except Exception as e:
+            if es_claims is not None:
+                ctx._es_claim_unresolved += 1
+                tlog_warn(f"[producer] ES_DOCUMENT_SCHEDULE_FAILED ({type(e).__name__}); claim retained")
+                return pk, False
             try:
                 mark_not_running(ctx, pk, state="schedule_error")
                 record_adjustment(ctx, "schedule_error_release", pk=pk,
@@ -419,9 +467,12 @@ def produce_rows(
 
     fallback_running_phase = False
     deferred_running_rows = []
+    contested_rows = {}
+    observed_contention = set()
+    claim_wait_until = None
     idx = 0
     try:
-        while idx < len(rows_for_count):
+        while idx < len(rows_for_count) or contested_rows:
             _drain_completed(block=False)
             while (
                 executor is not None
@@ -435,6 +486,24 @@ def produce_rows(
             if execution_cancel_requested(ctx) or cancelled:
                 cancelled = True
                 break
+            if idx >= len(rows_for_count):
+                now = time.monotonic()
+                if claim_wait_until is None:
+                    claim_wait_until = now + _get_positive_float(
+                        ctx, "pending_running_all_deferred_wait_seconds",
+                        "pending_running_wait_seconds", default=120.0,
+                    )
+                if now >= claim_wait_until:
+                    ctx._es_claim_unresolved += len(contested_rows)
+                    tlog_warn(f"[producer] ES_DOCUMENT_DEFERRED_PENDING rows={len(contested_rows)}")
+                    break
+                stop_event.wait(min(1.0, claim_wait_until - now))
+                if stop_event.is_set():
+                    cancelled = execution_cancel_requested(ctx)
+                    break
+                rows_for_count = list(contested_rows.values())
+                contested_rows.clear()
+                idx = 0
             row = rows_for_count[idx]
             idx += 1
             if len(row) >= 3:
@@ -442,9 +511,10 @@ def produce_rows(
             else:
                 pk, text = row[0], row[1]
                 source_inputs = None
-            seen += 1
+            if claim_wait_until is None:
+                seen += 1
 
-            if (not fallback_running_phase) and is_running(ctx, pk):
+            if es_claims is None and not fallback_running_phase and is_running(ctx, pk):
                 record_adjustment(ctx, "defer_running", pk=pk, deferred_count=len(deferred_running_rows) + 1)
                 deferred_running_rows.append(row)
                 if idx >= len(rows_for_count) and deferred_running_rows:
@@ -526,6 +596,23 @@ def produce_rows(
             if execution_cancel_requested(ctx):
                 cancelled = True
                 break
+            if es_claims is not None:
+                try:
+                    claim_status = es_claims.acquire(pk)
+                except Exception as exc:
+                    ctx._es_claim_unresolved += 1
+                    tlog_warn(f"[producer] ES_DOCUMENT_CLAIM_UNAVAILABLE ({type(exc).__name__})")
+                    continue
+                if claim_status == "unconfirmed":
+                    ctx._es_claim_unresolved += 1
+                    tlog_warn("[producer] ES_DOCUMENT_CLAIM_UNCONFIRMED; operator review required")
+                    continue
+                if claim_status == "active":
+                    contested_rows[pk] = row
+                    if pk not in observed_contention:
+                        observed_contention.add(pk)
+                        tlog("[producer] ES_DOCUMENT_DEFER_RUNNING")
+                    continue
             if executor is not None:
                 in_flight.add(executor.submit(_schedule_row, pk, text, source_inputs, idx - 1, seen))
             else:
@@ -601,7 +688,8 @@ def produce_rows(
             f"already_completed={stats['already_completed']}, errors={stats['errors']}"
         )
 
-    finalize_scheduled(ctx, scheduled_pks, pending_check=still_pending_for_running_finalize)
+    if es_claims is None:
+        finalize_scheduled(ctx, scheduled_pks, pending_check=still_pending_for_running_finalize)
     try:
         ctx._pending_recheck_scheduled_pks = tuple(scheduled_pks)
     except Exception:

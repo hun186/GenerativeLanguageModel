@@ -842,6 +842,18 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
 
     final_meter = meter_read(meter_fn)
     rows = final_meter.get("rows", {})
+    es_claims = getattr(ctx, "_es_document_claims", None)
+    if es_claims is not None and getattr(ctx, "_endpoint_admission_paused", False):
+        for pk, row in rows.items():
+            # The joined Consumer left verified pending slices and no
+            # unresolved Worker. The settled-receipt gate barred writeback.
+            pending = row.get("queue_pending")
+            if (row.get("status") == "in_progress" and type(pending) is int
+                    and pending > 0 and row.get("queue_running") == 0):
+                try:
+                    es_claims.release(pk)
+                except Exception as exc:
+                    tlog_warn(f"[producer] ES_DOCUMENT_CLAIM_RELEASE_FAILED ({type(exc).__name__})")
     terminal_failures = sum(
         row.get("status") in {"failed", "writeback_failed_schema", "writeback_failed"}
         for row in rows.values()
@@ -877,12 +889,14 @@ def _run_pipeline(ctx, pending_iter, is_sqlite, sink, central):
         ctx.run_status = "failed"
         observer.emit("run_failed", {"reason": "unclaimable_queue_sources"})
         tlog_warn("Queue blocked: unclaimable TODO sources retained; inspect pending files.")
-    elif terminal_failures or completion["pending"] or completion["errors"]:
+    elif (terminal_failures or completion["pending"] or completion["errors"]
+          or getattr(ctx, "_es_claim_unresolved", 0)):
         ctx.run_status = "failed"
         observer.emit("run_failed", {"reason": "incomplete_writeback"})
         tlog_warn(
             "⚠️ 資料處理流程已結束，但寫回完成後重查仍有 "
-            f"pending={completion['pending']}, errors={completion['errors']}；請勿視為全部完成。"
+            f"pending={completion['pending']}, errors={completion['errors']}, "
+            f"claim_unresolved={getattr(ctx, '_es_claim_unresolved', 0)}；請勿視為全部完成。"
         )
     else:
         ctx.run_status = "completed"
