@@ -37,6 +37,8 @@ CSV. The Linux and native Windows CI jobs run the same suite.
 
 ## Physical acceptance
 
+Use the [unified physical acceptance handbook](glm_physical_acceptance.md) for the shared setup and evidence record.
+
 On the approved Windows host, capture the deployed SHA, effective worker and
 endpoint caps, shared load-file identifier, and Queue/Meter baseline. Run
 two approved synthetic inputs against the same isolated lease scope with

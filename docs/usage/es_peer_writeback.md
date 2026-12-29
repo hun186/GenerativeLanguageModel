@@ -39,6 +39,8 @@ uncertain ownership receipt or resubmit its input based on age alone.
 
 ## Offline and physical evidence
 
+Use the [unified physical acceptance handbook](glm_physical_acceptance.md) for the shared setup and evidence record.
+
 The Linux baseline reproduced two fast Worker responses while a third
 request was blocked. Their writes were absent from an independent ES read
 until the old whole-round acknowledgement could proceed. The offline E2E

@@ -19,6 +19,8 @@ python -m pytest -q tests/e2e/test_legacy_multistage_workflow_e2e.py -m e2e
 
 ## 最小實機驗收
 
+共用環境準備、異常復原與收據欄位見[統一實機驗收手冊](glm_physical_acceptance.md)。
+
 1. 由操作員核對候選 SHA 和舊 PoC YAML 使用的來源模式、階段選擇器與已授權模型。複製 YAML，將來源、目的地、工作區和日誌指向隔離環境。選取能覆蓋該 YAML 兩個路由的 1–3 筆去識別資料，使用已授權的本機或內部模型。
 2. 從平時使用的入口執行一次。核對各必要階段的輸入和輸出、manifest 的切片數、最終完成分子，以及另一個 SQLite 連線、Excel 讀取程序或 ES 讀取客戶端所見的各欄位。若現場主要用 Windows Desktop GUI，同時比對 GUI 與 CLI 的完成列數。
 3. 保存候選 SHA、來源模式、OS／檔案系統、配置形狀、完成數和獨立讀回數。若仍能重現錯誤，保留去識別化的第一個錯誤碼、例外類型和最短相關堆疊。原文、私有路徑、完整 YAML 和憑證留在操作環境。
