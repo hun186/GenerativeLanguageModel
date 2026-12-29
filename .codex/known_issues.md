@@ -102,16 +102,8 @@
 - Pure opt-in-off `quality_retry_contract.py` models max two completed rejected repairs, valid unknown and policy downgrades. It does NOT persist attempts, verify source/pipeline, provide cross-process CAS, alter private task YAML `.py`, or authorize production ES reindex/replay. Draft #312 remains P0 operator-gated.
 ## 2026-11-17 — #310 raw JSON remains privacy-gated after source reconciliation
 - Draft GUI original/repair comparison: mount/fixed-volume classifier not native ACL/sync/backup/threat model/secure deletion proof. No auto TTL; exact run/event selection not semantic fidelity or sink ACK. Latest CI/review and independent privacy/security required; no production availability inference.
-## 2026-11-17 — Windows Consumer live-refill 尚未實機驗收
-此次改動僅有程式碼及離線 Queue/ACK fixture；沒有 Windows 執行主機、
-兩張 H100 的長時負載、Ollama HTTP 超時／取消驗證，亦未驗證大量 ES/SQL
-Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終止
-仍在跑的 HTTP Worker；失聯 Worker 將保留未結算證據並停止補位，
-不應將 GUI 的 Success 計數視為 sink 寫回。原始日誌 `combined=N`
-是 debug snapshot 猜測路徑，不能作為合併完成與否的權威訊號。
-- 本 PR 已修正背壓快照把猜測檔名不存在誤報為 `combined=N`；
-  無 Registry `CombBackFN` 時顯示 `UNKNOWN`。該值僅是檔案存在性，
-  不能推論 Row Merger 或 ES/SQL sink 是否已持久完成。等待 CI 與正式驗收。
+## Windows Consumer live-refill physical acceptance
+Physical Windows/H100 and production ES/SQL load remain unverified. A missing HTTP Worker retains RUNNING evidence. Debug snapshot UNKNOWN is not an authoritative merge or sink result.
 ## 2026-11-17 — automatic JSON repair cache safety limitations
 - Source follow-up PR includes Win32 protected ACL validation and Linux local-fs 0700 check, but Hosted acceptance and actual physical workstation/scheduled-service ACL checks remain pending. Cache is plaintext, not secure erasure or at-rest encryption; other local administrator processes, remote block devices, backup/sync and hostile parent-directory modification are outside the guarantee. 72h expiry is opportunistically cleaned on GLM launch/repair/GUI entry; idle deployment may retain expired disk bytes. No automatic Windows↔Linux sync, and no historical raw JSON backfill. Any unsafe path fails closed without affecting ordinary JSON repair or sink ACK.
 - WEB-04A: Hosted synthetic HTTP/Meter tests are not live Linux/GPU or sink readback; use a fresh operator test run with Web mode and compare document stages with local Meter, no production replay. Remote auth/TLS and ES entrypoint acceptance remain open.
@@ -174,3 +166,5 @@ Sink ACK 與正式 Producer 壓力測試。Python Thread 不能安全強制終�
 ## #562 physical evidence and replay scope
 
 The isolated filename collision is reproduced. The operator trace, deployed revision, effective YAML and filesystem are still unknown. Same-workspace resume verifies existing stage receipts. A new data-mode batch skips persisted results and schedules unconfirmed rows anew. For partial ES or CSV sidecar failures, inspect independent storage and retained stage artifacts. Keep #560 HOLD and #536 fixed at eda3d730.
+
+- #570 native two-process synthetic UAT does not attest the reported host's installed SHA, effective cap, shared lease scope or endpoint health. The real deployment remains separate. See docs/usage/endpoint_admission_contention.md.

@@ -1027,8 +1027,9 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
             # any blocked/unacknowledged sources for operator recovery.
             blocked_event = getattr(ctx, "_queue_claim_blocked_event", None)
             blocked_terminal = (
-                stop_event.is_set() and blocked_event is not None
-                and blocked_event.is_set()
+                stop_event.is_set()
+                and ((blocked_event is not None and blocked_event.is_set())
+                     or getattr(ctx, "_endpoint_admission_paused", False))
             )
             if blocked_terminal:
                 if blocked_shutdown_scan_done:
@@ -1068,7 +1069,7 @@ def row_merger_watchdog_generic(ctx, registry, meter_fn, stop_event, sink,
                 if receipt_guard_enabled:
                     if queue_receipt_rows is None:
                         now = time.monotonic()
-                        if now < next_receipt_read_at:
+                        if not blocked_terminal and now < next_receipt_read_at:
                             continue
                         next_receipt_read_at = now + 1.0
                         try:

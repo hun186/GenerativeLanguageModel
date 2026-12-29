@@ -233,6 +233,13 @@ jobs:
         timeout-minutes: 8
         run: python -m pytest -q tests/e2e/test_legacy_multistage_workflow_e2e.py tests/e2e/test_table_writeback_batch_e2e.py tests/test_excel_sink.py --basetemp "$env:RUNNER_TEMP\glm562" --maxfail=1
 
+      - name: Verify competing CLI endpoint admission on native Windows
+        shell: pwsh
+        env:
+          PYTHONNOUSERSITE: "1"
+        timeout-minutes: 8
+        run: python -m pytest -q tests/e2e/test_endpoint_capacity_multiprocess_e2e.py tests/infrastructure/test_ollama_endpoint_admission.py --basetemp "$env:RUNNER_TEMP\glm570" --maxfail=1
+
       - name: Verify Windows ThreadPool round completion order and timeout safety
         shell: pwsh
         env:
