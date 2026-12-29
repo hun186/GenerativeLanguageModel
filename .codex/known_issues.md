@@ -170,3 +170,5 @@ The isolated filename collision is reproduced. The operator trace, deployed revi
 - #570 native two-process synthetic UAT does not attest the reported host's installed SHA, effective cap, shared lease scope or endpoint health. The real deployment remains separate. See docs/usage/endpoint_admission_contention.md.
 
 - #569 field timing is unverified on the reported installation. Same-host claims need a shared local file scope and PID namespace. Lost writeback ACK after bounded retries requires artifact and ES reconciliation.
+
+- #573 (2026-12-29): GUI 0.21 rows/s and 13:32:38 ETA vs 681 ACK/24961s=0.02728 rows/s. Cause/window unverified; no live changes.
