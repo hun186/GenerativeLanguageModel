@@ -125,8 +125,7 @@ Accepted through #239; historical chronology is archived.
 ### optional benchmark subprocess wall-time metric
 - `benchmark_quality_run()`/CLI benchmark_version=1 prior keys; measurements.{memory,sqlite}.median_subprocess_wall_seconds>=0 from parent monotonic subprocess.run() only; median_seconds inner report runtime unchanged. No report-v1/worker stdin/source/archive changes.
 - This value includes process spawn/import, IPC and child exit but excludes parent metadata integrity guards and entire CLI time. It is not performance superiority, a worker-selected metric or a production SLA.
-### Private benchmark protocol
-- Version 1 accepts finite standard JSON and valid nonnegative measurements only. Invalid private data exits 2 with sanitized diagnostics and no partial report. Existing SHA/source parity applies.
+- Private benchmark protocol v1 accepts finite JSON and nonnegative metrics. Invalid input exits 2, with SHA/source parity and no partial report.
 ## Current Elasticsearch multidimensional Event / writeback contracts (accepted)
 - Strict ES `multidim_event` (czjLLM/es_mode/output_profiles/multidim_event.py): required paired article_date_iso valid YYYY-MM-DD or null and article_date_precision day/month/year/unknown; null iff unknown, month requires YYYY-MM-01/year requires YYYY-01-01. Reject missing/mismatched; no inference from event time_raw; publication separate.
 - `slice_merge.py`: select atomic (date, precision) from one slice via conflict policy; no mixed pair, event date or invented validity. Strict profile rejects invalid preserved pair.
@@ -198,3 +197,4 @@ Existing stages, stage_cfg and stage_config_file forms use the same resolver. A 
 
 - #570 capped legacy Worker emits a no-call defer only for typed saturation, lease-lock contention or cancellation. Match current claim and unchanged source before requeue. Queue completion and writeback progress do not advance for that deferral. Real HTTP uncertainty retains RUNNING for review.
 - #569 legacy ES claims are local and owner-checked. Active/uncertain claims do not count as writeback or completed skip. Only a reserved, verified dead local owner can be replaced automatically. Business-key dispatch rechecks the exact realtime target and missing ACK holds evidence.
+- #575 Arena v1 uses a sealed case/model/repetition matrix. Resume runs pending only. Interrupted or transport-uncertain cells remain held. Named/blind ZIP uses fixed entries and SHA256.

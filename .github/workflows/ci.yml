@@ -50,6 +50,8 @@ jobs:
           python -m pip install -r requirements-e2e.txt
       - name: Set PYTHONPATH
         run: echo "PYTHONPATH=$PWD" >> "$GITHUB_ENV"
+      - name: Verify benchmark snapshot and archive boundaries
+        run: python -m pytest -q tests/test_task_benchmark_arena_storage.py --maxfail=1
       - name: Prove offline E2E dependency completeness
         run: python -m pytest --collect-only -q tests/e2e -m e2e
       # Fail fast on synthetic ES/MultiDim contract checks; retain the full
@@ -241,6 +243,13 @@ jobs:
           PYTHONNOUSERSITE: "1"
         timeout-minutes: 8
         run: python -m pytest -q tests/e2e/test_endpoint_capacity_multiprocess_e2e.py tests/infrastructure/test_ollama_endpoint_admission.py --basetemp "$env:RUNNER_TEMP\glm570" --maxfail=1
+
+      - name: Verify Task Benchmark Arena CLI through native Worker and SDK
+        shell: pwsh
+        env:
+          PYTHONNOUSERSITE: "1"
+        timeout-minutes: 8
+        run: python -m pytest -q tests/e2e/test_task_benchmark_arena_e2e.py tests/test_task_benchmark_arena_storage.py --basetemp "$env:RUNNER_TEMP\glm575" --maxfail=1
 
       - name: Verify legacy ES peer ownership and row acknowledgement on native Windows
         shell: pwsh

@@ -16,8 +16,10 @@ class FakeOpenAIServer:
         self.peak_active_requests = 0
         self.delay = 0.0
         self.response_for_prompt = None
+        self.finish_reason_for_request = None
         self.request_started = None
         self.release_response = None
+        self.release_wait_timeout = 10
         self._failure_rules: dict[str, dict[str, int]] = {}
         self._lock = threading.Lock()
         owner = self
@@ -47,7 +49,7 @@ class FakeOpenAIServer:
                     if owner.request_started is not None:
                         owner.request_started.set()
                     if owner.release_response is not None:
-                        owner.release_response.wait(timeout=10)
+                        owner.release_response.wait(timeout=owner.release_wait_timeout)
                     if owner.delay:
                         time.sleep(owner.delay)
                     prompt = "\n".join(
@@ -93,12 +95,14 @@ class FakeOpenAIServer:
                     else:
                         content = "MOCK_RESPONSE"
                     record["response_content"] = content
+                    finish_reason = (owner.finish_reason_for_request(body)
+                                     if owner.finish_reason_for_request else "stop")
                     payload = {
                         "id": "chatcmpl-test",
                         "object": "chat.completion",
                         "created": 0,
                         "model": "e2e-model",
-                        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": finish_reason}],
                         "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
                     }
                     encoded = json.dumps(payload).encode()
