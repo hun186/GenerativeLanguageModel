@@ -4049,12 +4049,13 @@ class PromptAPIPipeline:
                 lease_token = None
                 lease_keeper = None
             # 3) token 警告
-            if response.usage.completion_tokens >= self.max_tokens:
+            completion_tokens = getattr(getattr(response, "usage", None), "completion_tokens", None)
+            if completion_tokens is not None and completion_tokens >= self.max_tokens:
                 log_dir = "logs"
                 os.makedirs(log_dir, exist_ok=True)
                 log_file = os.path.join(log_dir, "Completion_tokens.txt")
                 MES = (
-                    f"⚠️ Warning! Completion tokens reached {response.usage.completion_tokens} "
+                    f"⚠️ Warning! Completion tokens reached {completion_tokens} "
                     f"(max {self.max_tokens})."
                 )
                 print(MES)

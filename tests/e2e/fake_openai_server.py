@@ -17,6 +17,7 @@ class FakeOpenAIServer:
         self.delay = 0.0
         self.response_for_prompt = None
         self.finish_reason_for_request = None
+        self.omit_usage_for_prompt = None
         self.request_started = None
         self.release_response = None
         self.release_wait_timeout = 10
@@ -103,8 +104,9 @@ class FakeOpenAIServer:
                         "created": 0,
                         "model": "e2e-model",
                         "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": finish_reason}],
-                        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
                     }
+                    if not owner.omit_usage_for_prompt or not owner.omit_usage_for_prompt(prompt):
+                        payload["usage"] = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
                     encoded = json.dumps(payload).encode()
                     record["status"] = 200
                     self.send_response(200)

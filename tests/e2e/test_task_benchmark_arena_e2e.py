@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack, redirect_stdout
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import stat
 import subprocess
 import sys
 from threading import Event
+from time import monotonic, sleep
 from zipfile import ZipFile
 
 import pytest
@@ -117,6 +119,7 @@ def test_real_sdk_matrix_cancellation_resume_and_safe_exports(tmp_path):
         first.release_wait_timeout = 30
         first.response_for_prompt = lambda _prompt: "<think>local thought</think>alpha result"
         servers[1].fail_first("ROW_ID=b", status=500)
+        servers[2].omit_usage_for_prompt = lambda prompt: "ROW_ID=b" in prompt
         servers[2].finish_reason_for_request = lambda body: (
             "length" if "ROW_ID=c" in body["messages"][-1]["content"] else "stop"
         )
@@ -159,6 +162,10 @@ def test_real_sdk_matrix_cancellation_resume_and_safe_exports(tmp_path):
         assert first_row["raw_output"].startswith("<think>")
         assert first_row["processed_output"] == "alpha result"
         assert first_row["metrics"]["input_tokens"] == 10
+        missing_usage = [row for row in rows if row["case_id"] == "case-0002" and row["model_id"] == ALIASES[2]]
+        assert len(missing_usage) == 2
+        assert all(row["status"] == "completed" and not row["metrics"] and row["raw_output"]
+                   for row in missing_usage)
         assert all(row.get("metrics", {}).get("ttft_seconds") is None for row in rows)
         for server in servers:
             for request in server.requests:
@@ -215,6 +222,49 @@ def test_interrupted_request_is_held_and_remaining_cases_resume(tmp_path):
         assert rows[0]["status"] == "uncertain"
 
 
+def test_uncapped_endpoint_wait_cancels_without_sdk_dispatch(tmp_path):
+    from czjLLM.benchmark_arena import storage
+    from czjLLM.cli_tools.task_benchmark_arena import main
+    from czjLLM.infrastructure import ollama_lb
+
+    server = FakeOpenAIServer().start()
+    try:
+        catalog = _catalog(tmp_path, [server])
+        profiles = json.loads(catalog.read_text(encoding="utf-8"))
+        del profiles[ALIASES[0]]["max_concurrent_per_endpoint"]
+        catalog.write_text(json.dumps(profiles), encoding="utf-8")
+        run, _, _ = _prepare(catalog, tmp_path, model_names=ALIASES[:1], repetitions=1)
+        load_file = str(run / "logs" / "base_url_load.json")
+        lock_file = ollama_lb._lock_path(load_file)
+        held = ollama_lb._acquire_file_lock(lock_file)
+        child = _start(catalog, "run", "--run-dir", run, "--confirm-run")
+        try:
+            deadline = monotonic() + 20
+            with storage.connect(run, read_only=True) as db:
+                while storage.status(db)["counts"].get("running") != 1:
+                    assert monotonic() < deadline, "Benchmark cell never reached the pre-call phase"
+                    sleep(0.05)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                assert main(["cancel", "--run-dir", str(run)]) == 0
+            assert json.loads(output.getvalue()) == {"cancel_requested": True}
+            # Keep the real ledger lock held until the Worker exits. The
+            # uncapped lock-timeout fallback must not dispatch after cancel.
+            result = _result(child, timeout=15)
+        finally:
+            ollama_lb._release_file_lock(held, lock_file)
+            if child.poll() is None:
+                child.kill()
+                child.communicate(timeout=10)
+        assert result["counts"] == {"pending": 3}
+        assert not server.requests
+        assert not Path(load_file).exists()
+        assert _cli(catalog, "run", "--run-dir", run, "--confirm-run")["counts"] == {"completed": 3}
+        assert len(server.requests) == 3
+    finally:
+        server.close()
+
+
 def test_export_refuses_provider_echo_of_private_configuration(tmp_path):
     server = FakeOpenAIServer().start()
     try:
@@ -228,6 +278,20 @@ def test_export_refuses_provider_echo_of_private_configuration(tmp_path):
                          *flag, expected=2, direct=True)
             assert "restricted export" in error and "dummy-arena-fixture-key" not in error
         assert not output.exists()
+    finally:
+        server.close()
+
+
+def test_non_numeric_loopback_requires_live_approval_and_shared_lease(tmp_path):
+    server = FakeOpenAIServer().start()
+    try:
+        catalog = _catalog(tmp_path, [server], base_url=server.base_url.replace("127.0.0.1", "localhost"))
+        run, _, _ = _prepare(catalog, tmp_path, model_names=ALIASES[:1], repetitions=1)
+        run_args = ("run", "--run-dir", run, "--confirm-run")
+        assert "--allow-live-inference" in _cli(catalog, *run_args, expected=2)
+        assert "--lease-root" in _cli(catalog, *run_args, "--allow-live-inference", expected=2)
+        assert not server.requests
+        assert _cli(catalog, "status", "--run-dir", run, direct=True)["counts"] == {"pending": 3}
     finally:
         server.close()
 

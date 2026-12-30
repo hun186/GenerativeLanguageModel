@@ -178,4 +178,5 @@ Main 3b4e68ef reproduced the Success collision and false completion. #563 isolat
 
 ## #575 Task Benchmark Arena phase one
 - Standalone CLI freezes task/data, executes through the real Worker/SDK with isolated state, and exports complete named or blind case matrices locally. Evidence and operator instructions are in docs/usage/task_benchmark_arena.md. #562/#567/#569/#570 physical checks, #560 HOLD and #536 pin remain open.
+- PR #576 formal review reproduced an uncapped endpoint cancellation admitting one call after cancel. The shared lease selector now honors pre-publication cancellation independent of cap, keeping unsent cells pending. The real loopback test holds the ledger lock across the admission attempt and checks zero requests before resume. Approved live runs use the same lease root as cooperating GLM processes, and absent provider usage remains missing while preserving successful text.
 - Archive-first exact pre-edit snapshots in .codex/archive/: memory.md-20261230-020900.md (ee27605f00feffaa79d4299c435d5bfef7f7fefe), api_contract.md-20261230-020900.md (88c093c669291767cffad8e1baccd7f30e037c09).

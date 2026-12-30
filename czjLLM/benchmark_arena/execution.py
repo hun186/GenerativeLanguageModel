@@ -330,8 +330,11 @@ def run(args):
             raise storage.ArenaError("GLM revision changed. Resume with the original revision.")
         if manifest["lease_scope"] != (storage.digest(str(lease)) if lease else None):
             raise storage.ArenaError("Use the original run's lease scope.")
-        if not args.allow_live_inference and any(not _loopback(url) for spec in specs for url in spec["base_url"]):
-            raise storage.ArenaError("Non-loopback inference requires explicit --allow-live-inference.")
+        if any(not _loopback(url) for spec in specs for url in spec["base_url"]):
+            if not args.allow_live_inference:
+                raise storage.ArenaError("Non-loopback inference requires explicit --allow-live-inference.")
+            if lease is None:
+                raise storage.ArenaError("Non-loopback inference requires the shared GLM --lease-root.")
         cases = {case["case_id"]: case for case in manifest["cases"]}
         budget_ctx = SimpleNamespace(execution_budget_capacity=1)
         attach_execution_budget(budget_ctx)

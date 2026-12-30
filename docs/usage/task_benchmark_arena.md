@@ -40,7 +40,7 @@ python -m czjLLM.cli_tools.task_benchmark_arena status --run-dir "$HOME/glm-aren
 python -m czjLLM.cli_tools.task_benchmark_arena cancel --run-dir "$HOME/glm-arena-run"
 ~~~
 
-先核對計畫的模型、最大請求數與未知成本。預設允許數值 loopback 位址。另經核准的非 loopback 模型須顯式傳入 --allow-live-inference。Arena 載入既有 model_spec 時略過啟動探測。第一階段只執行一個 Worker，SDK 自動重試為 0，維持各模型原有租約 cap。若已核准共用 GLM 的租約，在準備和執行時傳入相同的 --lease-root。設備可用 --hardware-label 標記匿名代號。
+先核對計畫的模型、最大請求數與未知成本。預設允許數值 loopback 位址。另經核准的非 loopback 模型須在準備和執行時傳入與同端點 GLM 程序共用的 --lease-root，並在執行時顯式傳入 --allow-live-inference。Arena 載入既有 model_spec 時略過啟動探測。第一階段只執行一個 Worker，SDK 自動重試為 0，維持各模型原有租約 cap。設備可用 --hardware-label 標記匿名代號。
 
 可由另一程序查進度或請求取消。取消停止領取下一格，可中止尚未取得租約的等待，並讓已開始的 Worker 結算。以原版本、模型配置與租約範圍再次執行 run --confirm-run，從未開始的格子續跑。矩陣鍵為 case、模型和 repetition。終態原樣保留。程序中斷留下的 RUNNING 在續跑時列為 uncertain，SDK 傳輸結果不確定也留待查核。舊租約依 GLM 原期限釋放。若仍無容量，經確認未送出的格子保持 pending，其他模型可續跑。串行 Arena 以單一 SDK 呼叫各自的 transport timeout 運作，不開啟正式批次的 round runner。私有執行目錄分別保留 Token Audit、原始回覆和 GLM 處理後輸出。
 

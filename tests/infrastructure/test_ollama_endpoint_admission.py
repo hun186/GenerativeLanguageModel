@@ -75,7 +75,8 @@ def test_lease_publication_timeout_is_not_an_admission_defer(tmp_path, monkeypat
     assert not isinstance(failure.value, lb.EndpointCapacityUnavailable)
 
 
-def test_cancel_while_waiting_for_lease_lock_never_publishes_lease(tmp_path, monkeypatch):
+@pytest.mark.parametrize("cap", [None, 1])
+def test_cancel_while_waiting_for_lease_lock_never_publishes_lease(tmp_path, monkeypatch, cap):
     load_file = str(tmp_path / "logs" / "base_url_load.json")
     lock_file = lb._lock_path(load_file)
     acquire_lock = lb._acquire_file_lock
@@ -90,7 +91,7 @@ def test_cancel_while_waiting_for_lease_lock_never_publishes_lease(tmp_path, mon
     with ThreadPoolExecutor(max_workers=1) as pool:
         result = pool.submit(
             lb.select_idle_ollama_url, ["http://a.invalid/v1"], str(tmp_path),
-            return_lease_token=True, max_concurrent_per_endpoint=1,
+            return_lease_token=True, max_concurrent_per_endpoint=cap,
             admission_timeout_sec=3, admission_cancel_event=cancel,
         )
         try:
