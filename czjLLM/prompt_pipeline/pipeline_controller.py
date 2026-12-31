@@ -3758,6 +3758,7 @@ class PromptAPIPipeline:
                  json_rule_source_receipt=None,
                  repair_claimed_slice=None,
                  endpoint_admission_cancel_event=None,
+                 benchmark_receipt=None,
 
                  ):
         self.task = task
@@ -3789,6 +3790,7 @@ class PromptAPIPipeline:
         self.audit_path = audit_path
         self.queue_claim_event_id = queue_claim_event_id
         self.endpoint_admission_cancel_event = endpoint_admission_cancel_event
+        self.benchmark_receipt = benchmark_receipt
         self.repair_claimed_slice = repair_claimed_slice
         self.dispatch_item_dir = str(dispatch_item_dir or "")
         self.audit_prompt_tokens = read_prompt_token_metadata(self.promptFile)
@@ -3881,6 +3883,12 @@ class PromptAPIPipeline:
         response = None
         llm_request_attempted = False
         worker_call_id = ""  # Filled only at the real CallLLMAPI boundary.
+        benchmark = getattr(self, "benchmark_receipt", None)
+        if type(benchmark) is dict:
+            benchmark.clear()
+            benchmark["request"] = {}
+        else:
+            benchmark = None
         # Explicit, consumed once on this Worker object. Not dispatch admission.
         repair_claim = getattr(self, "repair_claimed_slice", None)
         self.repair_claimed_slice = None
@@ -3946,6 +3954,10 @@ class PromptAPIPipeline:
                     return_lease_token=True, **admission_options,
                 )
             except EndpointCapacityUnavailable as ex:
+                if benchmark is not None:
+                    benchmark["admission_defer"] = ex.reason
+                    return {"promptFile": self.promptFile, "output": "", "cost": 0.0,
+                            "ok": False, "error": "ENDPOINT_ADMISSION_DEFERRED"}
                 claim = getattr(self, "queue_claim_event_id", "")
                 if (admission_cancel is None or endpoint_cap is None or not claim
                         or verified_claim_observation(self.promptFile, claim) != claim
@@ -3967,11 +3979,15 @@ class PromptAPIPipeline:
                 # Older monkeypatched or external selectors have no lease
                 # ownership receipt; never release a lease on their behalf.
                 base_url = picked
+            if benchmark is not None:
+                benchmark["endpoint_slot"] = self.model_spec["base_url"].index(base_url)
             self.model_spec["base_url"] = base_url
     
             # 2) 呼叫 LLM
             worker_failure_code = "WORKER_LLM_CALL_EXCEPTION"
             worker_call_id = uuid.uuid4().hex
+            if benchmark is not None:
+                benchmark["worker_call_id"] = worker_call_id
             self._record_dispatch_observation(worker_call_id, "assigned")
             try:
                 split_source_verified = verified_queued_prompt_source(
@@ -4009,12 +4025,22 @@ class PromptAPIPipeline:
                     **self._prepare_source_rule_dispatch(),
                     **({"repair_call_observation_out": repair_call_sink}
                        if repair_call_sink is not None else {}),
+                    **({"request_observation_out": benchmark["request"]}
+                       if benchmark is not None else {}),
                     **({"stream_activity_sink": lambda event: self._record_dispatch_observation(
                         worker_call_id, "calling", stream_activity=event,
                     )} if self.model_spec.get("llm_stream_response") is True else {}),
                 )
             call_llm_api_returned = True
             worker_failure_code = "WORKER_RESPONSE_EXCEPTION"
+            if benchmark is not None:
+                benchmark["finish_reason"] = normalized_finish_reason(response)
+                benchmark["raw_output"] = response.choices[0].message.content
+                usage = getattr(response, "usage", None)
+                benchmark["provider_usage_fields"] = [
+                    key for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                    if type(getattr(usage, key, None)) is int
+                ]
             # Release the completed provider call before nested repair.
             # Use only the keeper's exact owned lease token.
             if endpoint_cap is not None:
@@ -4023,12 +4049,13 @@ class PromptAPIPipeline:
                 lease_token = None
                 lease_keeper = None
             # 3) token 警告
-            if response.usage.completion_tokens >= self.max_tokens:
+            completion_tokens = getattr(getattr(response, "usage", None), "completion_tokens", None)
+            if completion_tokens is not None and completion_tokens >= self.max_tokens:
                 log_dir = "logs"
                 os.makedirs(log_dir, exist_ok=True)
                 log_file = os.path.join(log_dir, "Completion_tokens.txt")
                 MES = (
-                    f"⚠️ Warning! Completion tokens reached {response.usage.completion_tokens} "
+                    f"⚠️ Warning! Completion tokens reached {completion_tokens} "
                     f"(max {self.max_tokens})."
                 )
                 print(MES)
@@ -4127,6 +4154,8 @@ class PromptAPIPipeline:
                 _audit_leaf_worker_phase_failure(
                     self.audit_path, self.audit_run_id, quality_code,
                 )
+                if benchmark is not None:
+                    benchmark["failure_code"] = quality_code
             retMES = ""
             ok = False
             err = inference_error_text(ex, self.model_spec.get("model_name") or "")

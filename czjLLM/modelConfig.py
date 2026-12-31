@@ -52,6 +52,8 @@ for module_name, setting_name in CONFIG_TARGETS.items():
             modelSetting[key] = new_cfg
 
 
-modelSetting = filter_available_models(
-    modelSetting, verbose=os.getenv("CZJLLM_MODEL_ENDPOINT_DIAGNOSTICS") == "1",
-)
+# Offline consumers may load named profiles without startup chat probes.
+if os.getenv("CZJLLM_MODEL_ENDPOINT_PROBES") != "off":
+    modelSetting = filter_available_models(
+        modelSetting, verbose=os.getenv("CZJLLM_MODEL_ENDPOINT_DIAGNOSTICS") == "1",
+    )

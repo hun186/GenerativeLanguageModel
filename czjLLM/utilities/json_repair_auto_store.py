@@ -144,7 +144,7 @@ def _win_private_acl(path: Path, user_sid: str) -> bool:
     return owner_granted
 
 
-def _win_create_private(path: Path, user_sid: str) -> None:
+def _win_create_private(path: Path, user_sid: str, *, exclusive=False) -> None:
     adv = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
@@ -169,6 +169,8 @@ def _win_create_private(path: Path, user_sid: str) -> None:
     try:
         attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
         if not kernel.CreateDirectoryW(str(path), ctypes.byref(attributes)):
+            if ctypes.get_last_error() == 183 and exclusive:
+                raise FileExistsError("Private directory already exists")
             if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
                 raise _native_error("WINDOWS_PRIVATE_DIRECTORY_CREATE_FAILED")
     finally:

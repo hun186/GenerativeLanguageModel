@@ -174,9 +174,17 @@ def select_idle_ollama_url(base_urls, PGMSubDir: str = "", *, return_lease_token
     """
     cap = max_concurrent_per_endpoint
     if cap is None:
-        return _select_idle_ollama_url_once(
-            base_urls, PGMSubDir, return_lease_token=return_lease_token,
-        )
+        started = time.monotonic()
+        try:
+            return _select_idle_ollama_url_once(
+                base_urls, PGMSubDir, return_lease_token=return_lease_token,
+                admission_cancel_event=admission_cancel_event,
+            )
+        except _EndpointAdmissionCancelled:
+            raise EndpointCapacityUnavailable(
+                "ENDPOINT_ADMISSION_CANCELLED", reason="ENDPOINT_ADMISSION_CANCELLED",
+                waited_seconds=time.monotonic() - started,
+            ) from None
     if type(cap) is not int or cap <= 0:
         raise ValueError("max_concurrent_per_endpoint must be a positive integer")
     if not return_lease_token:
@@ -240,11 +248,15 @@ def _select_idle_ollama_url_once(base_urls, PGMSubDir: str = "", *,
     """
     if isinstance(base_urls, str):
         base_urls = [base_urls]
+    if admission_cancel_event is not None and admission_cancel_event.is_set():
+        raise _EndpointAdmissionCancelled()
     load_file = os.path.join(PGMSubDir, "logs", "base_url_load.json")
     lock_fp = None
     try:
         lock_fp = _acquire_file_lock(_lock_path(load_file), timeout=lock_timeout)
     except TimeoutError:
+        if admission_cancel_event is not None and admission_cancel_event.is_set():
+            raise _EndpointAdmissionCancelled() from None
         if cap is not None:
             raise _EndpointLeaseLockBusy() from None
         # 降級策略：避免因負載統計鎖競爭導致整個 LLM 呼叫失敗

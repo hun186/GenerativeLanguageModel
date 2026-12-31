@@ -156,3 +156,5 @@ Scheduler holds each row until the business stages finish. Stage-owned TODO/RUNN
 - #570 capped legacy admission uses per-Worker ACK on Windows and POSIX. The Consumer verifies pre-HTTP claim and source, requeues exclusively with exact Meter conservation, and stops on verified cancellation after draining admitted work. Stale Consumer snapshots cannot recreate retired item directories.
 
 - #569 legacy ES uses live per-Worker Queue ACK on Linux. The Producer acquires a sharded, local owner claim before realtime recheck. Row Merger releases it after the existing per-row ES sink ACK.
+
+- #575 Arena CLI owns a private SQLite run and one Worker lease. Its opt-in SDK observations and Token Audit feed a case/model/repetition ZIP. Normal GLM sinks have no Arena caller.

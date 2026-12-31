@@ -210,6 +210,7 @@ def CallLLMAPI(
     source_span_receipt=None,
     source_receipt_out: Optional[dict] = None,
     repair_call_observation_out: Optional[dict] = None,
+    request_observation_out: Optional[dict] = None,
 ) -> Tuple[Any, float]:
     """
     呼叫 OpenAI 相容端點的簡化函式。
@@ -298,14 +299,25 @@ def CallLLMAPI(
                 if stream_enabled else None)
     assembled = False
 
+    messages = [
+        {"role": "system", "content": "You are a helpful assistant"},
+        {"role": "user", "content": content},
+    ]
+    observation = request_observation_out if type(request_observation_out) is dict else None
+    if observation is not None:
+        # Explicit caller-owned evidence. Never attach credentials, endpoint,
+        # SDK request objects or private connection configuration.
+        observation.clear()
+        observation.update(messages=messages, max_output_tokens=max_tokens,
+                           temperature=temperature, reasoning_effort=effort,
+                           stream=stream_enabled, sdk_retries=max_retries,
+                           read_timeout_seconds=request_options.get("timeout", http_client.timeout).read)
+    observed_start = time.monotonic() if observation is not None else None
     status_context = _inference_http_status.set(None)
     try:
         response = client.chat.completions.create(
             model=model,
-            messages=[
-                {"role": "system", "content": "You are a helpful assistant"},
-                {"role": "user", "content": content},
-            ],
+            messages=messages,
             max_tokens=max_tokens,
             temperature=temperature,
             **request_options,
@@ -330,6 +342,8 @@ def CallLLMAPI(
         tlog(endpoint_event("inference", base_url, model, inference_failure(e, model)))
         raise
     finally:
+        if observation is not None:
+            observation["request_seconds"] = time.monotonic() - observed_start
         http_status = _inference_http_status.get()
         _inference_http_status.reset(status_context)
         if activity is not None:

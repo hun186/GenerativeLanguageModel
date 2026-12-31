@@ -67,10 +67,8 @@
 - `.codex/archive/memory.md-20261030-103500.md` — original Git blob `8af2694365bd5202a1533a36c8b7cd4c82f22408`.
 - `.codex/archive/memory.md-20261028-104900.md` — original Git blob `309b57f00fc85f0d03fd12fdb3b7bdfdaa4708d8`.
 - `.codex/archive/memory.md-20261027-213700.md` — original Git blob `72e0fe6912d3c19e46b2c11de4da532e24ed61fd`.
-## TLS Diagnostic Exception (2026-11-17)
-- PR #334 pending: read-only GLM MultiDim Mapping and nested-only sample probes now refuse `--allow-ip-san-mismatch` for DNS hostnames. Only literal IPv4/IPv6 HTTPS origins can use that operator-controlled diagnostic exception. CA chain and certificate validity remain mandatory, no secrets are exported; synthetic CI/Codex still pending. No production ES/LLM/rerun or TLS certificate replacement.
-## 2026-11-17 #310 Source Sync Handoff
-- Draft PR #310 carries original/repaired JSON plaintext capture into the existing GLM GUI only when explicitly opted in; all production capture remains OFF. Accepted main #318–#334 is included in the source branch without removing its ES/SQLite/TLS/Queue CI gates. Native Windows NTFS ACL, nonsynced private folder, retention/consent and independent privacy/security review remain blocking for Merge and live use. Exact prior branch .codex architecture/backlog/known_issues/memory were archived before the accepted-main reconciliation. No actual operator private content or live GPU/ES/SQL was touched.
+## #334 TLS diagnostic and #310 private GUI history
+- Read-only IP-SAN exception requires literal IP HTTPS and intact CA/time validation. #310 plaintext GUI capture remains opt-in, with Windows ACL, nonsynced storage, operator consent and independent privacy acceptance gates.
 ## Windows Legacy Consumer
 - Windows replaced round-wide waits with per-Worker Queue ACK and refill. Split handoff verifies source and child digests. Debug snapshot requires an explicit Registry path. Original incident and test history are archived.
 ## 2026-11-17 — project-local JSON repair cache follow-up
@@ -177,3 +175,8 @@ Main 3b4e68ef reproduced the Success collision and false completion. #563 isolat
 - #571 squash `aaab847962d355ef9f4baf20787d1464d4d1f252` preserves the exact reviewed tree `02b45a7dc37d25695d80cb9ca390911e740fef9b`. #572 transfers to that main; runtime tree parity was checked before adding the unified physical acceptance handbook. The #570 and #569 issue threads retain exact-head and post-merge receipts. See docs/usage/glm_physical_acceptance.md. Physical #562/#570/#569 acceptance stays open. #560 HOLD and #536 pinned.
 
 - Archive-first compaction stored exact pre-edit Git blobs under `.codex/archive/`: memory.md-20261228-112500.md (`63d5e80d0158e42926c255bfc8d1a1db5a83b420`), api_contract.md-20261228-112500.md (`c3ddb1df8cbd93d3fe774303cd4ea602e3ed8e08`).
+
+## #575 Task Benchmark Arena phase one
+- Standalone CLI freezes task/data, executes through the real Worker/SDK with isolated state, and exports complete named or blind case matrices locally. Evidence and operator instructions are in docs/usage/task_benchmark_arena.md. #562/#567/#569/#570 physical checks, #560 HOLD and #536 pin remain open.
+- PR #576 formal review reproduced an uncapped endpoint cancellation admitting one call after cancel. The shared lease selector now honors pre-publication cancellation independent of cap, keeping unsent cells pending. The real loopback test holds the ledger lock across the admission attempt and checks zero requests before resume. Approved live runs use the same lease root as cooperating GLM processes, and absent provider usage remains missing while preserving successful text.
+- Archive-first exact pre-edit snapshots in .codex/archive/: memory.md-20261230-020900.md (ee27605f00feffaa79d4299c435d5bfef7f7fefe), api_contract.md-20261230-020900.md (88c093c669291767cffad8e1baccd7f30e037c09).
