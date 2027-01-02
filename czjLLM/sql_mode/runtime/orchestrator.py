@@ -374,10 +374,10 @@ def _release_terminal_fallback_merge_error(
 # ===========================
 def run_pipeline(ctx, pending_iter: Iterable[Tuple[Any, str]], is_sqlite: bool, sink=None):
     # Keep the legacy computation path unchanged unless explicitly selected.
+    from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
+
     central = None
     try:
-        from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
-
         central = CentralRuntimeMonitor.from_environment(deferred=True)
     except Exception:
         pass

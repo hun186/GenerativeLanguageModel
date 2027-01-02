@@ -121,11 +121,10 @@ if __name__ == '__main__':
     # configuration uses *before* sweeping any raw JSON repair snapshots.
     # Explicit OS env overrides retain precedence. No values are logged.
     from pathlib import Path
+    from czjLLM.job_manager.central_runtime_monitor import announce_mode
     from czjLLM.utilities.env_overrides import load_czjllm_env_files_once
     load_czjllm_env_files_once(base_dir=str(Path(__file__).resolve().parents[1]))
     try:
-        from czjLLM.job_manager.central_runtime_monitor import announce_mode
-
         announce_mode(os.environ)
     except Exception:
         # The optional monitor must never prevent ordinary processing.
