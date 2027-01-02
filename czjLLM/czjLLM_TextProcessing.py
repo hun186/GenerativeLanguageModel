@@ -17,7 +17,7 @@ prepare_env(
 
 ##########################################################################
 import pprint
-#import os
+import os
 #from utils.selector import OptionSelector
 
 from czjLLM.job_manager.job_config import initialize_config
@@ -121,8 +121,14 @@ if __name__ == '__main__':
     # configuration uses *before* sweeping any raw JSON repair snapshots.
     # Explicit OS env overrides retain precedence. No values are logged.
     from pathlib import Path
+    from czjLLM.job_manager.central_runtime_monitor import announce_mode
     from czjLLM.utilities.env_overrides import load_czjllm_env_files_once
     load_czjllm_env_files_once(base_dir=str(Path(__file__).resolve().parents[1]))
+    try:
+        announce_mode(os.environ)
+    except Exception:
+        # The optional monitor must never prevent ordinary processing.
+        pass
 
     # Startup housekeeping also runs for headless Linux schedulers with no
     # GUI and no new JSON repair during this batch. Raw data is never logged.

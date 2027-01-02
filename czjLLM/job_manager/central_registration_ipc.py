@@ -26,6 +26,7 @@ MAX_PACKET_BYTES = 2048
 IO_TIMEOUT = 0.5
 SERVICE_READY = b"GLM-CENTRAL-SERVICE-1"
 DASHBOARD_LINK_REQUEST = b"dashboard-link-v1"
+DASHBOARD_STATUS_REQUEST = b"dashboard-status-v1"
 BOUND_REGISTRATION_PREFIX = b"registry-publish-v1:"
 BOUND_DETAIL_PREFIX = b"registry-detail-v1:"
 _DETAIL_LIMITS = ((comparison.WRITE, comparison.MAX_COMPARISON_PACKET),
@@ -155,7 +156,7 @@ def _apply_bound_registration(registry, packet, registry_config, *, history_admi
     return apply_packet(registry, packet[prefix_len+65:], history_admission=history_admission)
 
 
-def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None, registry_config=None, history_admission=None, require_bound=False):
+def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot=False, dashboard_link=None, dashboard_status=None, registry_config=None, history_admission=None, require_bound=False):
     """One bounded request on a connected same-UID Linux Unix seqpacket.
 
     Return True only if a complete allowed reply was sent. Unauthorized peers receive
@@ -241,8 +242,13 @@ def handle_registration(conn, registry, *, allow_readiness=False, allow_snapshot
             reply = registry_config.encode("ascii")
             return conn.send(reply) == len(reply)
         elif packet == DASHBOARD_LINK_REQUEST and dashboard_link is not None:
-            reply = dashboard_link.encode("ascii")
+            link = dashboard_link() if callable(dashboard_link) else dashboard_link
+            if link is None:
+                return False
+            reply = link.encode("ascii")
             return conn.send(reply) == len(reply)
+        elif packet == DASHBOARD_STATUS_REQUEST and dashboard_status is not None:
+            return conn.send(dashboard_status) == len(dashboard_status)
         elif allow_snapshot and packet == SNAPSHOT_REQUEST:
             reply = encode_snapshot(registry)
             return conn.send(reply) == len(reply)

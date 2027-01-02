@@ -177,6 +177,8 @@ Main 3b4e68ef reproduced the Success collision and false completion. #563 isolat
 - Archive-first compaction stored exact pre-edit Git blobs under `.codex/archive/`: memory.md-20261228-112500.md (`63d5e80d0158e42926c255bfc8d1a1db5a83b420`), api_contract.md-20261228-112500.md (`c3ddb1df8cbd93d3fe774303cd4ea602e3ed8e08`).
 
 ## #575 Task Benchmark Arena phase one
-- Standalone CLI freezes task/data, executes through the real Worker/SDK with isolated state, and exports complete named or blind case matrices locally. Evidence and operator instructions are in docs/usage/task_benchmark_arena.md. #562/#567/#569/#570 physical checks, #560 HOLD and #536 pin remain open.
-- PR #576 formal review reproduced an uncapped endpoint cancellation admitting one call after cancel. The shared lease selector now honors pre-publication cancellation independent of cap, keeping unsent cells pending. The real loopback test holds the ledger lock across the admission attempt and checks zero requests before resume. Approved live runs use the same lease root as cooperating GLM processes, and absent provider usage remains missing while preserving successful text.
+- #576 merged 5f7a169. Arena CLI runs isolated fixed cases through real Worker/SDK with safe cancel, resume and paired ZIP. Windows UAT pending (#575 receipt 8245820010). #562/#567/#569/#570 pending, #560 HOLD, #536 pinned.
 - Archive-first exact pre-edit snapshots in .codex/archive/: memory.md-20261230-020900.md (ee27605f00feffaa79d4299c435d5bfef7f7fefe), api_contract.md-20261230-020900.md (88c093c669291767cffad8e1baccd7f30e037c09).
+
+- #577 adds opt-in setup, Chinese startup evidence and same-UID listener diagnostics. CLI/SDK/sink and Docker fixtures use synthetic data. #523 and LAN/operator UAT pending. Guide docs/usage/web_monitor_central_startup.md.
+- Exact pre-#577 archive memory.md-20270101-577.md (a606456b9f41ff0fe4788b4b343162b7a3f006ec).

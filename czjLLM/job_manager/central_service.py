@@ -17,7 +17,7 @@ from czjLLM.job_manager.central_daemon_candidate import (
 )
 from czjLLM.job_manager.central_registration_ipc import (
     handle_registration, encode_registration, SERVICE_READY, _STATUSES,
-    DASHBOARD_LINK_REQUEST, bind_detail_update,
+    DASHBOARD_LINK_REQUEST, DASHBOARD_STATUS_REQUEST, bind_detail_update,
 )
 from czjLLM.job_manager.central_run_registry import RunRegistry
 from czjLLM.job_manager.central_diagnostics import (
@@ -111,6 +111,17 @@ def _decode_dashboard_link(reply):
 def query_dashboard_link(runtime_dir):
     """Same-UID operator discovery; never starts a service or logs its link."""
     return _decode_dashboard_link(_exchange(runtime_dir, DASHBOARD_LINK_REQUEST))
+
+
+def query_dashboard_status(runtime_dir):
+    """Same-UID listener metadata without requesting the private link."""
+    reply = _exchange(runtime_dir, DASHBOARD_STATUS_REQUEST, max_reply=32)
+    if reply in (b"disabled", b"port_conflict", b"listener_failed"):
+        return reply.decode("ascii"), None
+    match = re.fullmatch(rb"(local|lan|mtls):([1-9][0-9]{0,4})", reply or b"")
+    if match and int(match[2]) <= 65535:
+        return match[1].decode("ascii"), int(match[2])
+    return None
 
 
 def publish_service(runtime_dir, run_id, generation, observation, *, register=False, expected_config=None):
@@ -269,6 +280,7 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
             listener.bind(str(path))
             identity = path.lstat()
             dashboard = None
+            dashboard_status = b"disabled"
             config_digest = None
             history_admission = None
             history_started = False
@@ -316,13 +328,18 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                                                                      if history_started else None),
                                                     _history_health=history_health)
                         dashboard.start_managed()
+                        mode = ("local" if operator_registry is None else
+                                "lan" if type(operator_registry) is LanMonitorTLS else "mtls")
+                        dashboard_status = f"{mode}:{dashboard.server_port}".encode("ascii")
                         if operator_registry is not None:
                             config_digest = managed_config_digest(operator_registry, dashboard_port, history=history_config,
                                 maintenance_days=maintenance_days, maintenance_interval=maintenance_interval)
-                    except (OSError, ValueError, RuntimeError):
+                    except (OSError, ValueError, RuntimeError) as exc:
                         if dashboard is not None:
                             dashboard.close_managed()
                         dashboard = None
+                        dashboard_status = (b"port_conflict" if getattr(exc, "errno", None) == errno.EADDRINUSE
+                                            else b"listener_failed")
                         if operator_registry is not None:
                             return 3
                         if history_config is not None and history_started:
@@ -336,7 +353,9 @@ def run_service(runtime_dir, *, idle_timeout=7200, heartbeat_timeout=20,
                         continue
                     with conn:
                         handle_registration(conn, registry, allow_readiness=True, allow_snapshot=True,
-                                            dashboard_link=(dashboard.available_operator_url if dashboard is not None else None),
+                                            dashboard_link=(lambda: dashboard.available_operator_url
+                                                            if dashboard is not None else None),
+                                            dashboard_status=dashboard_status,
                                             registry_config=config_digest,
                                             history_admission=history_admission,
                                             require_bound=history_config is not None)

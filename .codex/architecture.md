@@ -158,3 +158,4 @@ Scheduler holds each row until the business stages finish. Stage-owned TODO/RUNN
 - #569 legacy ES uses live per-Worker Queue ACK on Linux. The Producer acquires a sharded, local owner claim before realtime recheck. Row Merger releases it after the existing per-row ES sink ACK.
 
 - #575 Arena CLI owns a private SQLite run and one Worker lease. Its opt-in SDK observations and Token Audit feed a case/model/repetition ZIP. Normal GLM sinks have no Arena caller.
+- #577 separates central config and listener probes from compute. Same-UID IPC reports listener metadata, while setup owns an independent low-priority file.

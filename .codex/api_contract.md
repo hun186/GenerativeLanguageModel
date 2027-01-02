@@ -197,4 +197,4 @@ Existing stages, stage_cfg and stage_config_file forms use the same resolver. A 
 
 - #570 capped legacy Worker emits a no-call defer only for typed saturation, lease-lock contention or cancellation. Match current claim and unchanged source before requeue. Queue completion and writeback progress do not advance for that deferral. Real HTTP uncertainty retains RUNNING for review.
 - #569 legacy ES claims are local and owner-checked. Active/uncertain claims do not count as writeback or completed skip. Only a reserved, verified dead local owner can be replaced automatically. Business-key dispatch rechecks the exact realtime target and missing ACK holds evidence.
-- #575 Arena v1 resumes pending cells only, including pre-admission cancellation. Uncertain cells stay held. The paired named/blind ZIP uses fixed entries and SHA256.
+- #575 Arena v1 resumes pending cells only, including pre-admission cancellation. Uncertain cells stay held. The paired named/blind ZIP uses fixed entries and SHA256. #577 central_monitor status/doctor JSON v1 omits bearer and paths.

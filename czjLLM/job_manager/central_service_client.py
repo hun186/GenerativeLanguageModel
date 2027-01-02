@@ -13,7 +13,9 @@ import threading
 import time
 
 from czjLLM.job_manager.central_registration_ipc import encode_registration
-from czjLLM.job_manager.central_service import _path, probe_service, publish_service, query_registry_config
+from czjLLM.job_manager.central_service import (
+    _path, probe_service, publish_service, query_dashboard_status, query_registry_config,
+)
 from czjLLM.job_manager.central_managed_config import validate_maintenance_policy
 from czjLLM.job_manager.central_history_config import managed_config_digest, validate_history_location
 from czjLLM.job_manager.central_pki import PKIUnavailable
@@ -28,7 +30,8 @@ def _valid_timeout(value, minimum, maximum):
 
 def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
                    dashboard_port=None, operator_registry=None,
-                   maintenance_days=None, maintenance_interval=3600, history_config=None):
+                   maintenance_days=None, maintenance_interval=3600, history_config=None,
+                   startup_receipt=None):
     """Reuse authenticated readiness or launch the real singleton service.
 
     No shell, inherited descriptors, or foreground process group. Contending
@@ -57,6 +60,8 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
             actual = query_registry_config(directory)
             return actual is not None and hmac.compare_digest(actual, expected)
         if ready():
+            if startup_receipt is not None:
+                startup_receipt.setdefault("admission", "reused")
             return True
         if expected is not None and probe_service(directory):
             # An existing mismatched/legacy daemon must not be killed,
@@ -87,6 +92,8 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
             cwd=str(Path(__file__).resolve().parents[2]),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)
+        if startup_receipt is not None:
+            startup_receipt["admission"] = "launch_requested"
         threading.Thread(target=child.wait, daemon=True).start()
         while time.monotonic() < deadline:
             if ready():
@@ -102,7 +109,7 @@ def ensure_service(runtime_dir, *, idle_timeout=7200, startup_timeout=5,
 def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
                          idle_timeout=7200, startup_timeout=5, dashboard_port=None,
                          operator_registry=None, maintenance_days=None,
-                         maintenance_interval=3600, history_config=None):
+                         maintenance_interval=3600, history_config=None, startup_receipt=None):
     """Return fixed service status or None; never infer a successful ACK.
 
     The caller owns stable run identity, generation and monotonic sequence.
@@ -128,6 +135,8 @@ def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
     bound = {}
     if history_config is not None:
         policy["history_config"] = history_config
+    if startup_receipt is not None:
+        policy["startup_receipt"] = startup_receipt
     if operator_registry is not None or history_config is not None:
         try:
             bound["expected_config"] = managed_config_digest(
@@ -139,11 +148,17 @@ def publish_reconnecting(runtime_dir, run_id, generation, observation, *,
             runtime_dir, idle_timeout=idle_timeout, startup_timeout=startup_timeout,
             dashboard_port=dashboard_port, operator_registry=operator_registry, **policy):
         return None
+    if startup_receipt is not None and operator_registry is None and history_config is None and dashboard_port:
+        listener = query_dashboard_status(runtime_dir)
+        if listener is not None and listener[1] is not None and listener != ("local", dashboard_port):
+            return "configuration_mismatch"
     status = publish_service(runtime_dir, run_id, generation, observation, **bound)
     if status == "not_registered":
         status = publish_service(runtime_dir, run_id, generation, observation,
                                  register=True, **bound)
     if status is not None:
+        if startup_receipt is not None:
+            startup_receipt.setdefault("admission", "reused")
         return status
     if not ensure_service(runtime_dir, idle_timeout=idle_timeout,
                           startup_timeout=startup_timeout, dashboard_port=dashboard_port,

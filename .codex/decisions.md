@@ -187,3 +187,4 @@ Keep exclusive Worker Success publication and use stage-specific queues. Release
 - #569 keeps the ES Queue and sink acknowledgement order. A scoped local claim prevents duplicate legacy ES dispatch through peer timeout without introducing a distributed lease or forcing ES refresh.
 
 - #575 phase one uses a frozen unsliced prompt, a single Worker and zero automatic SDK retries. Oversize inputs, failed, truncated and uncertain cells remain in the exported matrix. Names and exact messages are confined to the selected modes.
+- #577 setup owns a private low-priority sidecar. Existing dotenv and process settings retain precedence. Web confirmation uses same-UID listener metadata and a local probe. Operator connectivity stays separate.

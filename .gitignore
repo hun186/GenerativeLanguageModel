@@ -37,6 +37,7 @@ data/
 # 內網配置/密鑰
 *.env
 .env.*
+.glm-central.env
 configs/*-secret.yaml
 czjllm.local.yaml
 modelConfig_pri.py
