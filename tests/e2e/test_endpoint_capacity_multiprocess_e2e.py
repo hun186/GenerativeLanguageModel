@@ -25,7 +25,7 @@ def short_run_root(tmp_path_factory):
     return tmp_path_factory.mktemp("w")
 
 
-def _run_cli(shared, job, endpoint, read_timeout):
+def _run_cli(shared, job, endpoint, read_timeout, *, configure=None):
     # The existing E2E setup disables deployment catalog discovery.
     from tests.e2e import conftest  # noqa: F401
     from czjLLM.infrastructure.ollama_lb import EndpointCapacityUnavailable
@@ -38,12 +38,16 @@ def _run_cli(shared, job, endpoint, read_timeout):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(utils_sync, "prepare_env", lambda **_kw: (None, shared, None, None))
         patch.setattr(sys, "argv", [CLI_MODULE, "--config", str(job / "task.yaml")])
-        patch.setenv("GLM_UI_MODE", "desktop")
+        if configure is not None:
+            configure(patch, shared)
+        else:
+            patch.setenv("GLM_UI_MODE", "desktop")
         patch.setenv("HF_HUB_OFFLINE", "1")
         patch.setenv("NO_PROXY", "127.0.0.1,localhost")
-        patch.setattr(runtime_ui, "try_start_gui", lambda **_kw: SimpleNamespace(
-            cancellation_requested=lambda: (job / "cancel").exists(),
-        ))
+        if configure is None:
+            patch.setattr(runtime_ui, "try_start_gui", lambda **_kw: SimpleNamespace(
+                cancellation_requested=lambda: (job / "cancel").exists(),
+            ))
         patch.setattr(job_config, "modelSetting", {
             "capacity-fixture": {
                 "base_url": [endpoint],
@@ -87,7 +91,8 @@ def _run_cli(shared, job, endpoint, read_timeout):
 
         # Alter only the fixture's clock budget. The real selector, lock,
         # Worker, SDK, Queue and file publication all run unchanged.
-        patch.setattr(pipeline_controller, "select_idle_ollama_url", short_real_admission)
+        if configure is None:
+            patch.setattr(pipeline_controller, "select_idle_ollama_url", short_real_admission)
         ctx = runpy.run_module(CLI_MODULE, run_name="__main__")["ctx"]
         (job / "result.json").write_text(json.dumps({
             "pid": os.getpid(),
@@ -96,7 +101,8 @@ def _run_cli(shared, job, endpoint, read_timeout):
         }), encoding="utf-8")
 
 
-def _start_job(stack, root, shared, fake_openai, *keys, read_timeout=35):
+def _start_job(stack, root, shared, fake_openai, *keys, read_timeout=35,
+               runner="tests.e2e.test_endpoint_capacity_multiprocess_e2e", fixture_env=None):
     root.mkdir(exist_ok=True)
     source, target = root / "source.csv", root / "output.csv"
     with source.open("w", encoding="utf-8", newline="") as stream:
@@ -114,9 +120,9 @@ def _start_job(stack, root, shared, fake_openai, *keys, read_timeout=35):
     python_path = os.pathsep.join(filter(None, (str(repo), str(repo.parent), os.environ.get("PYTHONPATH", ""))))
     output = stack.enter_context((root / "cli.log").open("wb"))
     process = subprocess.Popen([
-        sys.executable, "-m", "tests.e2e.test_endpoint_capacity_multiprocess_e2e",
+        sys.executable, "-m", runner,
         str(shared), str(root), fake_openai.base_url, str(read_timeout),
-    ], env={**os.environ, "PYTHONPATH": python_path, "PYTHONUTF8": "1"},
+    ], env={**os.environ, "PYTHONPATH": python_path, "PYTHONUTF8": "1", **(fixture_env or {})},
         stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
 
     def cleanup():

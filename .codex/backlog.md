@@ -176,3 +176,4 @@
 - Exact pre-edit backlog: backlog.md-20261227-090359.md (65a3ea8a0252e07ca1612ab2257dce4bf0887408).
 - [ ] #567 table writeback candidate. Evidence covers Excel grouped serialization and bounded ACK, with owner acceptance tracked in #567.
 - Exact pre-edit backlog: backlog.md-20261227-141305.md (03af98da2c29e1d791de11f84815383a4dab85cb).
+- [ ] #577 Linux operator startup, #523 live ES registration, cross-host HTTPS and browser trust UAT.

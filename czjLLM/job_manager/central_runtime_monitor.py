@@ -1,19 +1,44 @@
 """Opt-in Linux runtime reporter. All transport runs in one daemon thread."""
 import os
-from pathlib import Path
-import stat
 import sys
 import threading
 import time
 import uuid
 
 from czjLLM.job_manager.central_run_registry import RunObservation
-from czjLLM.job_manager.central_managed_config import registry_from_environment, maintenance_from_environment, lan_managed_from_environment
-from czjLLM.job_manager.central_pki import PKIUnavailable
-from czjLLM.job_manager.central_history_config import history_from_environment, managed_config_digest
+from czjLLM.job_manager.central_history_config import managed_config_digest
 from czjLLM.job_manager.central_service_client import publish_reconnecting
 from czjLLM.job_manager.central_lan_tls import LanMonitorTLS
-from czjLLM.job_manager.central_lan_startup import observe_lan_startup, emit_lan_notice
+from czjLLM.job_manager.central_lan_startup import observe_lan_startup, emit_lan_notice, _write_notice_best_effort
+from czjLLM.job_manager.central_startup_status import (
+    COMMAND, MODE_LABELS, observe, requested_mode, runtime_directory, select_runtime, summary,
+)
+
+
+def _notice(message):
+    _write_notice_best_effort(f"[GLM 中控臺] {message}\n".encode("utf-8"))
+
+
+def _schedule_notice(message):
+    try:
+        threading.Thread(target=_notice, args=(message,), daemon=True).start()
+    except RuntimeError:
+        pass
+
+
+def announce_mode(env):
+    """One CLI notice, independent of tqdm, the registry writer and compute."""
+    if sys.platform != "linux":
+        return
+    from czjLLM.utilities.env_overrides import czjllm_env_source
+    mode = requested_mode(env)
+    source = czjllm_env_source("GLM_UI_MODE")
+    label = {"process": "程序環境", "setup": "一次性設定", "env": "環境設定檔",
+             "environment": "指定環境設定檔", "local": "本機覆寫", "default": "預設"}.get(source, "預設")
+    if mode in ("local", "lan", "mtls"):
+        _schedule_notice(f"{MODE_LABELS[mode]}（{label}）。資料分析開始後將請求中央服務。")
+    else:
+        _schedule_notice(f"{MODE_LABELS[mode]}（{label}）。啟用或診斷：{COMMAND} --help")
 
 
 class CentralRuntimeMonitor:
@@ -21,7 +46,8 @@ class CentralRuntimeMonitor:
 
     def __init__(self, runtime_dir, *, interval=5, idle_timeout=7200,
                  dashboard_port=None, operator_registry=None,
-                 maintenance_days=None, maintenance_interval=3600, history_config=None):
+                 maintenance_days=None, maintenance_interval=3600, history_config=None,
+                 startup_options=None, deferred=False):
         self.runtime_dir = runtime_dir
         self.interval = interval
         self.idle_timeout = idle_timeout
@@ -30,6 +56,10 @@ class CentralRuntimeMonitor:
         self.history_config = history_config
         self.maintenance_days = maintenance_days
         self.maintenance_interval = maintenance_interval
+        self.startup_options = startup_options
+        self._deferred = deferred
+        self._document_sources = None
+        self._startup_receipt = {}
         self.run_id = uuid.uuid4().hex
         self.generation = uuid.uuid4().hex
         self._wake = threading.Event()
@@ -47,58 +77,44 @@ class CentralRuntimeMonitor:
         self._lan_notice_thread = None
 
     @classmethod
-    def from_environment(cls):
+    def from_environment(cls, *, deferred=False):
         if sys.platform != "linux" or os.environ.get(
                 "GLM_UI_MODE", "auto").strip().lower() != "central":
             return None
-        try:
-            # A deterministic per-UID directory under a root-owned sticky
-            # /tmp. The daemon independently validates the final directory.
-            root = Path("/tmp")
-            info = root.lstat()
-            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
-                    or not info.st_mode & stat.S_ISVTX):
-                return None
-            runtime = root / ("glm-central-" + str(os.geteuid()))
-            lan = lan_managed_from_environment(os.environ, runtime)
-            if lan is not None:
-                transport, port = lan
-                history = history_from_environment(os.environ, runtime, dashboard_port=port,
-                                                   pki_dir=transport.directory)
-                return cls(runtime, dashboard_port=port, operator_registry=transport,
-                           history_config=history)
-            if "GLM_CENTRAL_LAN_PKI_DIR" in os.environ:
-                raise ValueError("LAN PKI directory requires LAN mode")
-            configured = registry_from_environment(os.environ)
-            days, maintenance_interval = maintenance_from_environment(
-                os.environ, registry_configured=configured is not None)
-            if configured is not None:
-                registry, port = configured
-                history = history_from_environment(os.environ, runtime, dashboard_port=port,
-                                                   pki_dir=registry.directory)
-                return cls(runtime, dashboard_port=port, operator_registry=registry,
-                           maintenance_days=days, maintenance_interval=maintenance_interval,
-                           history_config=history)
-            port = None
-            if (os.environ.get("GLM_WEB_REMOTE", "off") == "off"
-                    and os.environ.get("GLM_WEB_HOST", "127.0.0.1") == "127.0.0.1"):
-                try:
-                    candidate = int(os.environ.get("GLM_WEB_PORT", "9010"))
-                    if 1 <= candidate <= 65535:
-                        port = candidate
-                except ValueError:
-                    pass
-            history = history_from_environment(os.environ, runtime, dashboard_port=port)
-            return cls(runtime, dashboard_port=port, history_config=history)
-        except (OSError, ValueError, RuntimeError, PKIUnavailable):
-            if os.environ.get("GLM_WEB_REMOTE") == "lan":
-                # Even a blocked stderr must not delay the compute caller.
-                try:
-                    threading.Thread(target=emit_lan_notice, args=("configuration_rejected",),
-                                     name="glm-central-lan-notice", daemon=True).start()
-                except RuntimeError:
-                    pass
+        if deferred:
+            return cls(None, deferred=True)
+        options = cls._read_options()
+        if options is None:
             return None
+        return cls(options.runtime, dashboard_port=options.port, operator_registry=options.transport,
+                   maintenance_days=options.maintenance_days, maintenance_interval=options.maintenance_interval,
+                   history_config=options.history, startup_options=options)
+
+    @staticmethod
+    def _read_options():
+        try:
+            options = select_runtime(os.environ, runtime_directory())
+        except (OSError, ValueError, RuntimeError):
+            options = None
+        if options is None:
+            _schedule_notice(f"中央設定無法套用。請執行 {COMMAND} doctor。")
+        return options
+
+    def _observe_startup(self):
+        options = self.startup_options
+        try:
+            report = observe(options, registration_status=self.last_status or "unconfirmed")
+            state = (report["status"], report["registration"], self._startup_receipt.get("admission"))
+            if state in self._lan_notice_seen or self._stop.is_set():
+                return False
+            self._lan_notice_seen.add(state)
+            action = {"reused": "已連上既有中央服務",
+                      "launch_requested": "已送出啟動請求"}.get(state[2], "中央服務狀態")
+            registration = "Registry 已確認本次註冊" if state[1] == "confirmed" else "本次註冊未確認"
+            _notice(f"{action}。{registration}。{summary(report)} {COMMAND} doctor")
+            return report["listener"] == "verified" and state[1] == "confirmed"
+        except Exception:
+            return False
 
     def _observe_lan_startup(self):
         if type(self.operator_registry) is not LanMonitorTLS:
@@ -119,10 +135,14 @@ class CentralRuntimeMonitor:
         while not self._stop.is_set() and self._terminal is None:
             self._lan_notice_wake.wait(30)
             self._lan_notice_wake.clear()
-            if self._stop.is_set() or self._terminal is not None:
+            if self._stop.is_set():
                 return
             if self.last_observation is not None:
-                self._observe_lan_startup()
+                if self.startup_options is not None:
+                    if self._observe_startup():
+                        return
+                else:
+                    self._observe_lan_startup()
             if "local_https_verified" in self._lan_notice_seen:
                 return
 
@@ -130,6 +150,12 @@ class CentralRuntimeMonitor:
         """Bind the producer's exact run-local sources before starting."""
         if self._thread is not None or self._document_reporter is not None:
             return
+        if self._deferred:
+            self._document_sources = (meter_path, audit_path)
+            return
+        self._bind_documents(meter_path, audit_path)
+
+    def _bind_documents(self, meter_path, audit_path):
         binding = {}
         if self.operator_registry is not None or self.history_config is not None:
             binding["expected_config"] = managed_config_digest(
@@ -150,7 +176,11 @@ class CentralRuntimeMonitor:
             target=self._run, args=(scheduled_bar, completed_bar),
             name="glm-central-reporter", daemon=True)
         self._thread.start()
-        if type(self.operator_registry) is LanMonitorTLS:
+        if not self._deferred:
+            self._start_observers()
+
+    def _start_observers(self):
+        if self.startup_options is not None or type(self.operator_registry) is LanMonitorTLS:
             try:
                 self._lan_notice_thread = threading.Thread(
                     target=self._lan_notice_loop, name="glm-central-lan-notice", daemon=True)
@@ -169,6 +199,20 @@ class CentralRuntimeMonitor:
                 pass
 
     def _run(self, scheduled_bar, completed_bar):
+        if self._deferred:
+            options = self._read_options()
+            if options is None or self._stop.is_set():
+                return
+            self.startup_options = options
+            self.runtime_dir, self.dashboard_port = options.runtime, options.port
+            self.operator_registry, self.history_config = options.transport, options.history
+            self.maintenance_days, self.maintenance_interval = options.maintenance_days, options.maintenance_interval
+            if self._document_sources is not None:
+                try:
+                    self._bind_documents(*self._document_sources)
+                except Exception:
+                    pass
+            self._start_observers()
         previous = None
         sequence = 0
         while not self._stop.is_set():
@@ -203,6 +247,8 @@ class CentralRuntimeMonitor:
                 self.last_status = publish_reconnecting(
                     self.runtime_dir, self.run_id, self.generation, obs,
                     idle_timeout=self.idle_timeout, dashboard_port=self.dashboard_port,
+                    **({"startup_receipt": self._startup_receipt}
+                       if self.startup_options is not None else {}),
                     **({"operator_registry": self.operator_registry} if self.operator_registry is not None else {}),
                     **({"history_config": self.history_config} if self.history_config is not None else {}),
                     **({"maintenance_days": self.maintenance_days,
@@ -210,10 +256,10 @@ class CentralRuntimeMonitor:
                        if self.maintenance_days is not None else {}))
             except Exception:
                 self.last_status = None
+            if self.startup_options is not None or type(self.operator_registry) is LanMonitorTLS:
+                self._lan_notice_wake.set()
             if state != "running":
                 return
-            if type(self.operator_registry) is LanMonitorTLS:
-                self._lan_notice_wake.set()
             # A terminal request received during IPC wakes the single writer.
             if self._terminal is None:
                 self._wake.wait(self.interval)

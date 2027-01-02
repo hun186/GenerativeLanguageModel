@@ -3221,15 +3221,15 @@ def test_lan_invalid_configuration_notice_is_not_compute_thread(monkeypatch):
     entered, release = threading.Event(), threading.Event()
     def invalid(*args):
         raise ValueError("private test detail")
-    def notice(status, *_args):
-        assert status == "configuration_rejected"
+    def notice(message):
+        assert "中央設定無法套用" in message and "private test detail" not in message
         assert threading.current_thread() is not threading.main_thread()
         entered.set()
         release.wait(5)
     monkeypatch.setenv("GLM_UI_MODE", "central")
     monkeypatch.setenv("GLM_WEB_REMOTE", "lan")
-    monkeypatch.setattr(monitor, "lan_managed_from_environment", invalid)
-    monkeypatch.setattr(monitor, "emit_lan_notice", notice)
+    monkeypatch.setattr(monitor, "select_runtime", invalid)
+    monkeypatch.setattr(monitor, "_notice", notice)
     try:
         assert monitor.CentralRuntimeMonitor.from_environment() is None
         assert entered.wait(3)

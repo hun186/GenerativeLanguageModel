@@ -608,7 +608,7 @@ def test_central_runtime_wrapper_preserves_original_keyboard_interrupt(monkeypat
             raise RuntimeError("monitor unavailable")
         def close(self):
             calls.append("close")
-    monkeypatch.setattr(CentralRuntimeMonitor, "from_environment", lambda: Reporter())
+    monkeypatch.setattr(CentralRuntimeMonitor, "from_environment", lambda **_: Reporter())
     def interrupted(*args):
         raise KeyboardInterrupt("original")
     monkeypatch.setattr(orchestrator, "_run_pipeline", interrupted)
@@ -656,7 +656,7 @@ def test_central_runtime_real_sigint_preserves_other_run():
                 from czjLLM.job_manager.central_runtime_monitor import CentralRuntimeMonitor
                 Path(sys.argv[4]).write_text('imported', encoding='ascii')
                 reporter = CentralRuntimeMonitor(sys.argv[1], interval=0.05)
-                CentralRuntimeMonitor.from_environment = staticmethod(lambda: reporter)
+                CentralRuntimeMonitor.from_environment = staticmethod(lambda **_: reporter)
                 def work(ctx, pending, sqlite, sink, central):
                     sched, done = SimpleNamespace(total=20128, n=80), SimpleNamespace(n=71)
                     Path(sys.argv[4]).write_text('registering', encoding='ascii')
